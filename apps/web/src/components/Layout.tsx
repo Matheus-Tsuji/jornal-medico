@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { EditionDto, SubscriptionDto } from '@jm/contracts';
 import { api, fmtLongDate, useConfig, useMe, useTopics } from '../lib/api';
 import ScrollRow from './ScrollRow';
+import { startSiteMotion } from '../lib/motion';
 import { useReadingPrefs } from '../lib/prefs';
 
 export type LayoutCtx = ReturnType<typeof useReadingPrefs>;
@@ -257,6 +258,8 @@ export default function Layout() {
   const cfg = useConfig();
   const loc = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => (mainRef.current ? startSiteMotion(mainRef.current) : undefined), []);
   return (
     <>
       <a href="#conteudo" className="skip-link">Pular para o conteúdo</a>
@@ -265,7 +268,7 @@ export default function Layout() {
       {cfg.data && !cfg.data.realContent && !loc.pathname.startsWith('/admin') && (
         <p className="sr-only">Este site está exibindo uma edição de demonstração com estudos fictícios.</p>
       )}
-      <main id="conteudo" tabIndex={-1} className="outline-none">
+      <main ref={mainRef} id="conteudo" tabIndex={-1} className="outline-none">
         <div key={loc.pathname} className="page-enter"><Outlet context={prefs} /></div>
       </main>
       <Footer />

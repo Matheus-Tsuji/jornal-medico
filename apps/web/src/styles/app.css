@@ -414,7 +414,12 @@ section[id] { scroll-margin-top: 4.5rem; }
    No celular vira folha que sobe de baixo (Figma 13.7 · expansão inferior). */
 .ref-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(32rem, 100%); max-width: none; height: 100dvh; max-height: none; padding: 1.25rem 1.5rem 1.25rem 2rem; border: 0; border-left: 1px solid var(--color-line); border-radius: 0.75rem 0 0 0.75rem; background: var(--color-surface); color: var(--color-ink); overflow-y: auto; box-shadow: -12px 0 40px rgb(20 18 15 / 0.18); }
 /* Alça na borda esquerda (Figma 13.7 · painel lateral). Com o transform da animação, o "fixed" fica preso ao painel e não rola junto. */
-.ref-panel::before { content: ''; position: fixed; left: 0.55rem; top: 50%; width: 4px; height: 2.5rem; margin-top: -1.25rem; border-radius: 999px; background: var(--color-line); }
+/* Grabber: área de toque larga, barra fina visível; arrastar redimensiona ou fecha (Aprofundamento.tsx). */
+.ref-grabber { position: fixed; left: 0; top: 50%; width: 1.4rem; height: 4.5rem; margin-top: -2.25rem; display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: 0.5rem; }
+.ref-grabber::before { content: ''; width: 4px; height: 2.5rem; border-radius: 999px; background: var(--color-line); transition: background-color .15s ease, height .2s ease; }
+.ref-grabber:hover::before, .ref-grabber:focus-visible::before, .ref-grabber.is-dragging::before { background: var(--color-primary); height: 3rem; }
+.ref-grabber.is-dragging { cursor: grabbing; }
+.ref-panel.is-dragging { transition: none; user-select: none; }
 .ref-panel::backdrop { background: rgb(20 18 15 / 0.55); }
 /* Entrada pela direita com curva suave (ease-out exponencial); a saída faz o caminho inverso. */
 .ref-panel { transform: translateX(100%); transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), overlay 0.45s allow-discrete, display 0.45s allow-discrete; }
@@ -427,7 +432,9 @@ section[id] { scroll-margin-top: 4.5rem; }
   .ref-panel { inset: auto 0 0 0; width: 100%; height: auto; max-height: 85dvh; padding: 1.75rem 1.25rem 1.25rem; border-left: 0; border-top: 1px solid var(--color-line); border-radius: 1rem 1rem 0 0; transform: translateY(100%); }
   .ref-panel[open] { transform: translateY(0); }
   @starting-style { .ref-panel[open] { transform: translateY(100%); } }
-  .ref-panel::before { left: 50%; top: 0.6rem; width: 2.5rem; height: 4px; margin: 0 0 0 -1.25rem; }
+  .ref-grabber { left: 50%; top: 0; width: 4.5rem; height: 1.6rem; margin: 0 0 0 -2.25rem; }
+  .ref-grabber::before { width: 2.5rem; height: 4px; }
+  .ref-grabber:hover::before, .ref-grabber.is-dragging::before { height: 4px; width: 3rem; }
 }
 @media (prefers-reduced-motion: reduce) { .ref-panel, .ref-panel::backdrop { transition: none; } }
 /* Tudo o que é clicável mostra a mãozinha (o reset do Tailwind deixa botão com cursor padrão). */
@@ -454,3 +461,15 @@ button:not(:disabled), [role='button'], summary, label:has(> input[type='checkbo
 .topic-chip.is-box { border-radius: 0.5rem; }
 .topic-chip.is-tag.is-on, .topic-chip.is-box.is-on { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .topic-search.is-flat { min-height: 45px; border-radius: 0.5rem; }
+
+/* Micro-interações: botões respondem ao toque; cartões de estudo sobem levemente no hover. */
+.btn { transition: transform .15s var(--ease-ios), background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease; }
+.btn:not(:disabled):active { transform: scale(.97); }
+.pf-tile, .congress-card { transition: transform .25s var(--ease-ios), box-shadow .25s ease, border-color .2s ease; }
+.pf-tile:hover, .congress-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgb(20 18 15 / .08); }
+@media (prefers-reduced-motion: reduce) { .btn, .pf-tile, .congress-card { transition: none; } .btn:active, .pf-tile:hover, .congress-card:hover { transform: none; } }
+/* Popups (excluir conta etc.): entram com leve escala e o fundo escurece aos poucos. */
+.modal-pop[open] { animation: jm-pop .32s var(--ease-ios) both; }
+.modal-pop[open]::backdrop { animation: jm-fade .3s ease both; }
+@keyframes jm-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .modal-pop[open], .modal-pop[open]::backdrop { animation: none; } }

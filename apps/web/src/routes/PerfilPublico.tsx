@@ -1,8 +1,8 @@
 // Perfil de outro leitor (tela "17 · Perfil público" do Figma). Só existe para quem tornou o perfil público.
-import { InterestPills, SocialLinks } from '../components/ProfileBits';
+import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { PublicProfile } from '@jm/contracts';
+import type { ProfileListItem, PublicProfile } from '@jm/contracts';
 import { api } from '../lib/api';
 import { Loading } from '../components/ui';
 
@@ -30,7 +30,7 @@ export default function PerfilPublico() {
       <div className="grid gap-5">
         <div className="pf-card">
           <header className="pf-head">
-            <span className="pf-avatar" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
+            <Avatar name={p.displayName} url={p.avatarUrl} />
             <div className="grid min-w-0 flex-1 gap-1">
               <h1 className="m-0 text-3xl font-bold">{p.displayName}</h1>
               <p className="m-0 text-sm text-primary">{[p.headline, 'Perfil público'].filter(Boolean).join(' · ')}</p>
@@ -77,12 +77,12 @@ export default function PerfilPublico() {
 
 /** TEMPORÁRIO (2026-11-26): aba "Perfis (teste)" para abrir os perfis públicos e testar as telas. Remover depois. */
 export function ListaPerfis() {
-  const q = useQuery({ queryKey: ['/profiles'], queryFn: () => api<{ items: { id: string; displayName: string; headline: string | null }[] }>('/profiles') });
+  const q = useQuery({ queryKey: ['/profiles'], queryFn: () => api<{ items: ProfileListItem[] }>('/profiles') });
   return (
     <div className="mx-auto grid max-w-6xl gap-4 px-4 py-8">
       <header className="grid gap-1">
         <h1 className="m-0 font-serif text-3xl font-bold">Perfis (teste)</h1>
-        <p className="m-0 text-sm text-muted">Aba temporária para testar as telas. Aparecem só os perfis marcados como públicos. <Link to="/perfil" className="link">Abrir o meu perfil</Link></p>
+        <p className="m-0 text-sm text-muted">Aba temporária para testar as telas. Aparecem todas as contas; só os perfis públicos abrem. <Link to="/perfil" className="link">Abrir o meu perfil</Link></p>
       </header>
       {q.isLoading ? <Loading /> : (q.data?.items.length ?? 0) === 0
         ? <p className="pf-card m-0 text-sm text-muted">Nenhum perfil público ainda. Em <Link to="/perfil" className="link">Meu perfil</Link>, marque "Perfil público" para o seu aparecer aqui.</p>
@@ -90,10 +90,17 @@ export function ListaPerfis() {
           <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
             {q.data!.items.map((p) => (
               <li key={p.id}>
-                <Link to={`/perfil/${p.id}`} className="pf-tile">
-                  <span className="pf-tile-letter" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
-                  <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">{p.headline ?? 'Sem especialidade informada'}</span></span>
-                </Link>
+                {p.isPublic ? (
+                  <Link to={`/perfil/${p.id}`} className="pf-tile">
+                    <span className="pf-tile-letter overflow-hidden" aria-hidden>{p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-full object-cover" /> : p.displayName[0]!.toUpperCase()}</span>
+                    <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">{p.headline ?? 'Sem especialidade informada'}</span></span>
+                  </Link>
+                ) : (
+                  <div className="pf-tile opacity-70" aria-label={`${p.displayName}: perfil privado`}>
+                    <span className="pf-tile-letter" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
+                    <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">Perfil privado</span></span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

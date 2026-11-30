@@ -126,14 +126,14 @@ export function CentralAjuda() {
         </section>
 
         <aside className="grid content-start gap-6">
-          <section aria-labelledby="mais-lidos">
-            <h2 id="mais-lidos" className="m-0 mb-2 font-serif text-xl font-semibold">Artigos mais procurados</h2>
-            <ol className="m-0 grid list-none gap-1 p-0">{MOST_READ.map((s, i) => <li key={s} className="flex gap-3 border-b border-line py-2 text-sm"><span className="text-muted tnum">{i + 1}</span><Link to={`/ajuda/artigos/${s}`} className="hover:underline">{byslug(s)!.title}</Link></li>)}</ol>
-          </section>
           <section className="rounded-lg border border-line bg-surface p-4">
             <h2 className="m-0 font-serif text-lg font-semibold">Ainda precisa de ajuda?</h2>
             <p className="mt-1 text-sm text-muted">Abra uma solicitação. Você recebe um protocolo e acompanha a resposta por aqui.</p>
             <div className="flex flex-wrap gap-2"><Link to="/ajuda/solicitacao" className="btn btn-primary !min-h-10 text-sm no-underline">Abrir solicitação</Link><Link to="/ajuda/solicitacoes" className="btn btn-ghost !min-h-10 text-sm no-underline">Minhas solicitações</Link></div>
+          </section>
+          <section aria-labelledby="mais-lidos">
+            <h2 id="mais-lidos" className="m-0 mb-2 font-serif text-xl font-semibold">Artigos mais procurados</h2>
+            <ol className="m-0 grid list-none gap-1 p-0">{MOST_READ.map((s, i) => <li key={s} className="flex gap-3 border-b border-line py-2 text-sm"><span className="text-muted tnum">{i + 1}</span><Link to={`/ajuda/artigos/${s}`} className="hover:underline">{byslug(s)!.title}</Link></li>)}</ol>
           </section>
           <section className="text-xs text-muted">
             <p className="kicker m-0 mb-1">Atendimento</p>

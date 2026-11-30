@@ -1,7 +1,7 @@
 // Rotas do leitor autenticado: perfil, preferências, acervo pessoal, eventos, privacidade.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, type Me, type PublicProfile } from '@jm/contracts';
+import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, avatarInput, AVATAR_MAX_BYTES, type Me, type ProfileListItem, type PublicProfile } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { revokeAllSessions } from '../modules/auth.ts';
@@ -9,11 +9,14 @@ import { entitled } from '../modules/billing.ts';
 import { cardMap, visibleAnalysisIdsForArticles } from '../modules/content.ts';
 import { requireUser, setSessionCookie, type Ctx } from './app.ts';
 import { takeSlot } from '../lib/rate-limits.ts';
-import { createTicket, getTicket, lgpdSubject, listMine, readerClose, readerReply } from '../modules/support.ts';
+import { createTicket, getTicket, lgpdSubject, listMine, readerClose, readerReply, sniffMime } from '../modules/support.ts';
 
 const MAX_REPORTS_PER_DAY = 10;
 
 /** JSON gravado → perfil válido; qualquer coisa fora do contrato volta vazia em vez de quebrar a página. */
+/** Caminho da foto (com versão para o cache do navegador) ou null. */
+const avatarUrlOf = (id: string, at: string | null) => (at ? `/api/v1/users/${id}/avatar?v=${encodeURIComponent(at)}` : null);
+
 function detailsOf(raw: string | null) {
   if (!raw) return emptyProfileDetails;
   try {
@@ -38,6 +41,7 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       personalizationEnabled: u.personalization_enabled === 1,
       onboarded: !!u.onboarded_at,
       entitled: entitled(db, cfg, { id: userId, role: u.role as string }),
+      avatarUrl: avatarUrlOf(u.id as string, u.avatar_updated_at as string | null),
       preferences: {
         topics: db.all<{ slug: string }>('SELECT t.slug FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ? AND p.follow = 1', userId).map((r) => r.slug),
         sources: db.all<{ slug: string }>('SELECT s.slug FROM user_preferences p JOIN sources s ON s.id = p.source_id WHERE p.user_id = ? AND p.follow = 1', userId).map((r) => r.slug),
@@ -57,23 +61,53 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return me(u.id);
   });
 
-  // TEMPORÁRIO (2026-11-26): lista de perfis públicos para testar as telas. Só quem ligou "Perfil público"; sem e-mail.
-  app.get('/profiles', async () => ({
-    items: db.all<{ id: string; display_name: string | null; profile_details: string | null }>(
-      "SELECT id, display_name, profile_details FROM users WHERE profile_public = 1 AND is_guest = 0 AND status = 'active' ORDER BY display_name LIMIT 100",
-    ).map((u) => ({ id: u.id, displayName: u.display_name ?? 'Leitor do Indi', headline: detailsOf(u.profile_details).headline })),
+  // TEMPORÁRIO (aba "Perfis (teste)"): todas as contas com e-mail, para testar as telas (pedido do Matheus, 2026-11-30).
+  // Sem e-mail; quem não ligou "Perfil público" aparece só com o nome, e a página dele continua fechada.
+  app.get('/profiles', async (): Promise<{ items: ProfileListItem[] }> => ({
+    items: db.all<{ id: string; display_name: string | null; profile_details: string | null; profile_public: number; avatar_updated_at: string | null }>(
+      "SELECT id, display_name, profile_details, profile_public, avatar_updated_at FROM users WHERE is_guest = 0 AND status = 'active' ORDER BY profile_public DESC, display_name LIMIT 200",
+    ).map((u) => ({
+      id: u.id, displayName: u.display_name ?? 'Leitor do Indi', isPublic: u.profile_public === 1,
+      headline: u.profile_public === 1 ? detailsOf(u.profile_details).headline : null,
+      avatarUrl: u.profile_public === 1 ? avatarUrlOf(u.id, u.avatar_updated_at) : null,
+    })),
   }));
+
+  // Foto do perfil: o próprio leitor envia (já reduzida no navegador) ou remove.
+  app.put('/me/avatar', { bodyLimit: 1024 * 1024 }, async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Crie sua conta para colocar uma foto.');
+    const b = avatarInput.parse(req.body);
+    const buf = Buffer.from(b.dataBase64, 'base64');
+    if (!buf.length || buf.length > AVATAR_MAX_BYTES) throw new AppError(413, 'too_large', 'A foto pode ter no máximo 600 KB.');
+    if (sniffMime(buf) !== b.mime) throw new AppError(400, 'bad_file', 'Use uma imagem PNG, JPEG ou WebP.');
+    db.run('UPDATE users SET avatar_mime = ?, avatar_data_base64 = ?, avatar_updated_at = ? WHERE id = ?', b.mime, buf.toString('base64'), nowIso(), u.id);
+    return me(u.id);
+  });
+  app.delete('/me/avatar', async (req) => {
+    const u = requireUser(req);
+    db.run('UPDATE users SET avatar_mime = NULL, avatar_data_base64 = NULL, avatar_updated_at = NULL WHERE id = ?', u.id);
+    return me(u.id);
+  });
+  // A foto aparece para o dono e, se o perfil for público, para todos.
+  app.get('/users/:id/avatar', async (req, reply) => {
+    const { id: uid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const r = db.get<{ avatar_mime: string | null; avatar_data_base64: string | null; profile_public: number }>("SELECT avatar_mime, avatar_data_base64, profile_public FROM users WHERE id = ? AND status = 'active'", uid);
+    if (!r?.avatar_mime || !r.avatar_data_base64 || (r.profile_public !== 1 && req.user?.id !== uid)) throw new AppError(404, 'not_found', 'Sem foto.');
+    reply.header('content-type', r.avatar_mime).header('cache-control', r.profile_public === 1 ? 'public, max-age=86400' : 'private, max-age=86400').header('x-content-type-options', 'nosniff');
+    return reply.send(Buffer.from(r.avatar_data_base64, 'base64'));
+  });
 
   // Perfil de outro usuário: só existe para quem o tornou público. Nunca expõe e-mail nem atividade de leitura.
   app.get('/profiles/:id', async (req): Promise<PublicProfile> => {
     const { id: pid } = z.object({ id: z.string().max(64) }).parse(req.params);
-    const u = db.get<{ id: string; display_name: string | null; profile_details: string | null }>(
-      "SELECT id, display_name, profile_details FROM users WHERE id = ? AND is_guest = 0 AND status = 'active' AND profile_public = 1", pid,
+    const u = db.get<{ id: string; display_name: string | null; profile_details: string | null; avatar_updated_at: string | null }>(
+      "SELECT id, display_name, profile_details, avatar_updated_at FROM users WHERE id = ? AND is_guest = 0 AND status = 'active' AND profile_public = 1", pid,
     );
     if (!u) throw new AppError(404, 'not_found', 'Perfil não encontrado ou não é público.');
     const d = detailsOf(u.profile_details);
     return {
-      id: u.id, displayName: u.display_name ?? 'Leitor do Indi', headline: d.headline, about: d.about, education: d.education,
+      id: u.id, displayName: u.display_name ?? 'Leitor do Indi', avatarUrl: avatarUrlOf(u.id, u.avatar_updated_at), headline: d.headline, about: d.about, education: d.education,
       certificates: d.certificates, publications: d.publications, socials: d.socials,
       interests: db.all<{ slug: string; label_pt: string }>('SELECT t.slug, t.label_pt FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ? AND p.follow = 1 ORDER BY t.sort', u.id)
         .map((t) => ({ slug: t.slug, label: t.label_pt })),

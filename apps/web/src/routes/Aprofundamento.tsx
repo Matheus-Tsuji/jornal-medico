@@ -291,6 +291,48 @@ function Resultados({ s, d, a }: { s: Section; d: DeepDive; a: ArticleDetail }) 
   );
 }
 
+/** Alça do painel (grabber): no desktop, arrastar para os lados muda a largura e soltar longe à direita fecha;
+ *  no celular, arrastar para baixo fecha. Setas do teclado também ajustam a largura. */
+function Grabber({ panel, onClose }: { panel: React.RefObject<HTMLDialogElement | null>; onClose: () => void }) {
+  const mobile = () => window.matchMedia('(max-width: 767px)').matches;
+  const clampW = (w: number) => Math.min(Math.max(w, 320), window.innerWidth * 0.9);
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = panel.current;
+    if (!el) return;
+    const grip = e.currentTarget;
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add('is-dragging');
+    el.classList.add('is-dragging');
+    const start = { x: e.clientX, y: e.clientY, w: el.getBoundingClientRect().width };
+    const move = (ev: PointerEvent) => {
+      if (mobile()) { gsap.set(el, { y: Math.max(0, ev.clientY - start.y) }); return; }
+      const dx = ev.clientX - start.x;
+      const w = start.w - dx;
+      if (w < 320) gsap.set(el, { width: 320, x: 320 - w }); // passou do mínimo: começa a sair
+      else gsap.set(el, { width: clampW(w), x: 0 });
+    };
+    const up = (ev: PointerEvent) => {
+      grip.removeEventListener('pointermove', move);
+      grip.classList.remove('is-dragging');
+      el.classList.remove('is-dragging');
+      const closing = mobile() ? ev.clientY - start.y > 120 : start.w - (ev.clientX - start.x) < 320 - 120;
+      if (closing) { gsap.set(el, { clearProps: 'transform' }); onClose(); gsap.delayedCall(0.5, () => gsap.set(el, { clearProps: 'width' })); }
+      else if (mobile()) gsap.to(el, { y: 0, duration: 0.35, ease: 'power3.out', clearProps: 'transform' });
+      else gsap.set(el, { x: 0, clearProps: 'transform' });
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+    grip.addEventListener('pointercancel', up, { once: true });
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const el = panel.current;
+    if (!el || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    gsap.set(el, { width: clampW(el.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 40 : -40)) });
+  };
+  return <div className="ref-grabber" role="separator" aria-orientation="vertical" aria-label="Alça do painel: arraste para ajustar a largura ou para fora para fechar" tabIndex={0} onPointerDown={down} onKeyDown={key} />;
+}
+
 /** Referências: o abstract não traz a bibliografia do artigo; mostramos a deste artigo, com o painel lateral do Figma. */
 function Referencias({ a }: { a: ArticleDetail }) {
   const [open, setOpen] = useState(false);
@@ -319,6 +361,7 @@ function Referencias({ a }: { a: ArticleDetail }) {
         </span>
       </button>
       <dialog ref={ref} aria-labelledby="ref-titulo" className="ref-panel" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === ref.current) setOpen(false); }}>
+        <Grabber panel={ref} onClose={() => setOpen(false)} />
         <div className="flex items-start justify-between gap-3">
           <p className="kicker m-0 text-muted">Referência 01 · {designLabels[a.studyDesign]}</p>
           <button type="button" aria-label="Fechar" className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted transition-colors hover:bg-paper hover:text-ink" onClick={() => setOpen(false)}><X size={18} aria-hidden /></button>
@@ -483,8 +526,8 @@ function StepNav({ step, go }: { step: StepKey; go: (k: StepKey) => void }) {
         {STEPS.slice(from, to).map((s, i) => (
           <li key={s.key}>
             <button type="button" aria-current={step === s.key ? 'step' : undefined} onClick={() => go(s.key)}
-              className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold ${step === s.key ? 'bg-primary-soft text-primary' : 'hover:bg-surface'}`}>
-              <span className="grid size-7 shrink-0 place-items-center rounded bg-surface tnum">{from + i + 1}</span>{s.label}
+              className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm font-semibold transition-colors ${step === s.key ? 'bg-primary-soft text-primary' : 'hover:bg-surface'}`}>
+              <span className="grid size-6 shrink-0 place-items-center rounded bg-surface text-xs tnum">{from + i + 1}</span>{s.label}
             </button>
           </li>
         ))}
@@ -492,10 +535,10 @@ function StepNav({ step, go }: { step: StepKey; go: (k: StepKey) => void }) {
     </div>
   );
   return (
-    <nav aria-label="Leitura guiada" className="grid content-start gap-6 lg:sticky lg:top-[calc(var(--deep-top,0px)+var(--deep-head,0px)+1.5rem)] lg:max-h-[calc(100dvh-var(--deep-top,0px)-var(--deep-head,0px)-2rem)] lg:self-start lg:overflow-y-auto">
+    <nav aria-label="Leitura guiada" className="grid content-start gap-4 lg:sticky lg:top-[calc(var(--deep-top,0px)+var(--deep-head,0px)+1.5rem)] lg:max-h-[calc(100dvh-var(--deep-top,0px)-var(--deep-head,0px)-2rem)] lg:self-start lg:overflow-y-auto">
       <p className="kicker m-0 text-muted">Leitura guiada</p>
       {group('Compreensão da publicação', 0, 7)}
-      <div className="border-t border-line pt-5">{group('Interação e consolidação', 7, 10)}</div>
+      <div className="border-t border-line pt-4">{group('Interação e consolidação', 7, 10)}</div>
     </nav>
   );
 }

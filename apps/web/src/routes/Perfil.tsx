@@ -1,10 +1,10 @@
 // Perfil do leitor (tela 17 do Figma): identidade, perfil profissional editável no lugar (sobre, formação,
 // certificados, publicações, redes), fontes, interesses, atalhos, aparência e conta.
-import { InterestPills, SocialLinks } from '../components/ProfileBits';
-import { useState } from 'react';
+import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Link2, LogOut, Monitor, Moon, Sun, Type } from 'lucide-react';
+import { Eye, Link2, LogOut, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
 import { emptyProfileDetails, type ArticleCard, type Me, type ProfileDetails, type Source } from '@jm/contracts';
 import { api } from '../lib/api';
 import { useMe, useTopics } from '../lib/api';
@@ -66,7 +66,7 @@ export default function Perfil() {
 
   if (me.isLoading) return <div className="mx-auto max-w-6xl px-4"><Loading /></div>;
   // Sem sessão: perfil de visitante (tudo vazio), em vez de mandar para o login.
-  const u: Me = me.data ?? { id: 'visitante', email: '', isGuest: true, role: 'reader', profile: null, displayName: null, details: emptyProfileDetails, personalizationEnabled: false, onboarded: false, entitled: false, preferences: { topics: [], sources: [] } };
+  const u: Me = me.data ?? { id: 'visitante', email: '', isGuest: true, role: 'reader', profile: null, displayName: null, details: emptyProfileDetails, personalizationEnabled: false, onboarded: false, entitled: false, preferences: { topics: [], sources: [] }, avatarUrl: null };
   const hasSession = !!me.data;
   const canEdit = hasSession && !u.isGuest;
   const d = u.details ?? emptyProfileDetails;
@@ -85,7 +85,7 @@ export default function Perfil() {
       {/* Identidade + perfil profissional */}
       <div className="pf-card">
         <header className="pf-head">
-          <span className="pf-avatar" aria-hidden>{name[0]!.toUpperCase()}</span>
+          <Avatar name={name} url={u.avatarUrl} editable={canEdit} />
           <div className="grid min-w-0 flex-1 gap-0.5">
             <h1 className="m-0 font-serif text-3xl font-bold">{name}</h1>
             {d.headline && <p className="m-0 text-sm text-primary">{d.headline}</p>}
@@ -203,6 +203,7 @@ export default function Perfil() {
         {u.role !== 'reader' ? <Link to="/admin" className="link">Painel editorial</Link> : <span />}
         {hasSession && <button type="button" onClick={logout} className="btn btn-danger"><LogOut size={16} aria-hidden /> Sair</button>}
       </div>
+      {hasSession && !u.isGuest && <ContaDados role={u.role} />}
       </aside>
     </div>
   );
@@ -255,5 +256,48 @@ function PublicationsEditor({ value, onSave, onCancel, saving }: { value: Profil
       <button type="button" className="pf-add justify-self-start" onClick={() => setList([...list, { title: '', venue: null, year: null, url: null }])}>+ Outra publicação</button>
       <div className="flex gap-2"><button className="btn btn-primary" disabled={saving}>Salvar</button><button type="button" className="btn btn-ghost" onClick={onCancel}>Cancelar</button></div>
     </form>
+  );
+}
+
+/** Seus dados (LGPD) no fim do perfil: exportar, apagar histórico, encerrar sessões e excluir a conta (com confirmação em popup). */
+function ContaDados({ role }: { role: Me['role'] }) {
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const ref = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => { if (open) ref.current?.showModal(); else ref.current?.close(); }, [open]);
+  const clearHistory = useMutation({ mutationFn: () => api('/me/history', { method: 'DELETE' }), onSuccess: () => { setMsg('Histórico e sinais de leitura apagados.'); void qc.invalidateQueries(); } });
+  const logoutAll = useMutation({ mutationFn: () => api('/auth/logout-all', { method: 'POST' }), onSuccess: () => { qc.clear(); nav('/entrar'); } });
+  const del = useMutation({ mutationFn: () => api('/me', { method: 'DELETE', body: { confirm: 'EXCLUIR' } }), onSuccess: () => { qc.clear(); nav('/'); } });
+  return (
+    <section aria-labelledby="seus-dados" className="grid gap-2 border-t border-line pt-4 text-sm">
+      <h2 id="seus-dados" className="pf-section-title">Seus dados</h2>
+      <p className="m-0 flex flex-wrap gap-x-3 gap-y-1">
+        <a className="link" href="/api/v1/me/export" download>Exportar meus dados</a>
+        <button type="button" className="link" onClick={() => clearHistory.mutate()}>Apagar histórico</button>
+        <button type="button" className="link" onClick={() => logoutAll.mutate()}>Encerrar todas as sessões</button>
+      </p>
+      {msg && <p role="status" className="m-0 text-xs text-primary">{msg}</p>}
+      {role === 'reader'
+        ? <button type="button" className="btn btn-ghost mt-2 w-fit !border-danger !text-danger hover:!bg-danger-soft" onClick={() => setOpen(true)}><Trash2 size={16} aria-hidden /> Excluir conta</button>
+        : <p className="m-0 text-xs text-muted">Contas da equipe editorial são encerradas pelo administrador.</p>}
+      <dialog ref={ref} aria-labelledby="excluir-titulo" className="modal-pop m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-line bg-surface p-6 text-ink backdrop:bg-black/55" onClose={() => { setOpen(false); setConfirm(''); }} onClick={(e) => { if (e.target === ref.current) setOpen(false); }}>
+        <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (confirm === 'EXCLUIR') del.mutate(); }}>
+          <div className="flex items-start justify-between gap-3">
+            <h2 id="excluir-titulo" className="m-0 text-xl font-bold text-danger">Excluir conta</h2>
+            <button type="button" aria-label="Fechar" className="grid size-9 place-items-center rounded-md text-muted hover:bg-paper hover:text-ink" onClick={() => setOpen(false)}><X size={18} aria-hidden /></button>
+          </div>
+          <p className="m-0 text-sm">Apaga sua conta, preferências, salvos, comentários e histórico. Não pode ser desfeito. Digite <strong>EXCLUIR</strong> para confirmar.</p>
+          <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirmação" autoComplete="off" />
+          {del.isError && <p role="alert" className="m-0 text-sm text-danger">{del.error.message}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Cancelar</button>
+            <button className="btn btn-danger" disabled={confirm !== 'EXCLUIR' || del.isPending}>{del.isPending ? 'Excluindo…' : 'Excluir minha conta'}</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
   );
 }

@@ -66,6 +66,7 @@ export const emptyProfileDetails: ProfileDetails = {
 export interface PublicProfile {
   id: string;
   displayName: string;
+  avatarUrl: string | null;
   headline: string | null;
   about: string | null;
   education: string[];
@@ -265,6 +266,8 @@ export interface Me {
   onboarded: boolean;
   entitled: boolean;
   preferences: { topics: string[]; sources: string[] };
+  /** Caminho da foto do perfil (servida pela API) ou null. */
+  avatarUrl: string | null;
 }
 
 export interface Topic {
@@ -619,3 +622,11 @@ export const supportAttachmentInput = z.strictObject({
   dataBase64: z.string().min(4).max(Math.ceil(SUPPORT_ATTACHMENT_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
 });
 export interface SupportAttachmentDto { id: string; filename: string; mime: string; sizeBytes: number; author: 'leitor' | 'equipe'; createdAt: string }
+
+// ---------- Foto do perfil ----------
+export const AVATAR_MAX_BYTES = 600_000;
+export const avatarInput = z.strictObject({
+  mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  dataBase64: z.string().min(4).max(Math.ceil(AVATAR_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
+});
+export interface ProfileListItem { id: string; displayName: string; headline: string | null; avatarUrl: string | null; isPublic: boolean }

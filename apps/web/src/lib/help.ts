@@ -115,7 +115,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     slug: 'exportar-ou-excluir-dados', category: 'privacidade', title: 'Como exportar ou excluir os meus dados?', minutes: 1,
     answer: 'Em Preferências você exporta seus dados (JSON) ou exclui a conta na hora. Para outros pedidos, use o pedido do titular.',
     action: { label: 'Abrir pedido LGPD', to: '/ajuda/lgpd' },
-    steps: ['Abra Preferências e use “Exportar meus dados” ou “Excluir conta”.', 'Para corrigir dados, revogar consentimento ou saber com quem compartilhamos, faça o pedido do titular.', 'Confirmamos a identidade pelo e-mail da conta antes de atender.'],
+    steps: ['Abra seu Perfil e, no fim da página, use “Exportar meus dados” ou “Excluir conta”.', 'Para corrigir dados, revogar consentimento ou saber com quem compartilhamos, faça o pedido do titular.', 'Confirmamos a identidade pelo e-mail da conta antes de atender.'],
   },
 ];
 

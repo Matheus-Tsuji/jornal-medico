@@ -109,3 +109,21 @@ describe('backend das telas novas', () => {
     expect((await app.inject({ url: `/api/v1/support/attachments/${up.json().id}`, cookies: b })).statusCode).toBe(404);
   });
 });
+
+describe('foto do perfil e lista de perfis', () => {
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
+  it('dono envia e remove a foto; outros só veem se o perfil for público; lista mostra todas as contas', async () => {
+    const { app, db } = await setup();
+    const a = await login(app, db, 'foto@example.com');
+    const b = await login(app, db, 'outra@example.com');
+    expect((await app.inject({ method: 'PUT', url: '/api/v1/me/avatar', headers: H, cookies: a, payload: { mime: 'image/jpeg', dataBase64: PNG } })).statusCode).toBe(400);
+    const me = (await app.inject({ method: 'PUT', url: '/api/v1/me/avatar', headers: H, cookies: a, payload: { mime: 'image/png', dataBase64: PNG } })).json();
+    expect(me.avatarUrl).toMatch(/^\/api\/v1\/users\/.+\/avatar\?v=/);
+    expect((await app.inject({ url: me.avatarUrl, cookies: a })).statusCode).toBe(200);
+    expect((await app.inject({ url: me.avatarUrl, cookies: b })).statusCode).toBe(404); // perfil privado
+    const list = (await app.inject({ url: '/api/v1/profiles' })).json().items;
+    expect(list.find((x: { id: string }) => x.id === me.id)).toMatchObject({ isPublic: false, avatarUrl: null, headline: null });
+    expect(list.every((x: Record<string, unknown>) => !('email' in x))).toBe(true);
+    expect((await app.inject({ method: 'DELETE', url: '/api/v1/me/avatar', headers: H, cookies: a })).json().avatarUrl).toBeNull();
+  });
+});

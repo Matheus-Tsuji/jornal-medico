@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Source } from '@jm/contracts';
 import { api, useMe, useTopics } from '../lib/api';
@@ -11,11 +11,9 @@ export default function Configuracoes() {
   const topics = useTopics();
   const sources = useQuery({ queryKey: ['sources'], queryFn: () => api<Source[]>('/sources') });
   const qc = useQueryClient();
-  const nav = useNavigate();
   const [sel, setSel] = useState<string[]>([]);
   const [srcSel, setSrcSel] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
-  const [confirm, setConfirm] = useState('');
   useEffect(() => {
     if (me.data) { setSel(me.data.preferences.topics); setSrcSel(me.data.preferences.sources); }
   }, [me.data]);
@@ -28,9 +26,6 @@ export default function Configuracoes() {
     mutationFn: (v: boolean) => api('/me', { method: 'PATCH', body: { personalizationEnabled: v } }),
     onSuccess: () => qc.invalidateQueries(),
   });
-  const clearHistory = useMutation({ mutationFn: () => api('/me/history', { method: 'DELETE' }), onSuccess: () => { setMsg('Histórico e sinais de leitura apagados.'); qc.invalidateQueries(); } });
-  const logoutAll = useMutation({ mutationFn: () => api('/auth/logout-all', { method: 'POST' }), onSuccess: () => { qc.clear(); nav('/entrar'); } });
-  const del = useMutation({ mutationFn: () => api('/me', { method: 'DELETE', body: { confirm: 'EXCLUIR' } }), onSuccess: () => { qc.clear(); nav('/'); } });
 
   if (me.isLoading || topics.isLoading) return <div className="mx-auto max-w-4xl px-4"><Loading /></div>;
   if (!me.data) return <Navigate to="/entrar" replace />;
@@ -65,7 +60,7 @@ export default function Configuracoes() {
           </section>
         </div>
 
-        <aside aria-label="Personalização e dados" className="grid gap-4 lg:sticky lg:top-6">
+        <aside aria-label="Personalização" className="grid gap-4 lg:sticky lg:top-6">
           <section aria-labelledby="pers" className="rounded-lg border border-line bg-surface p-4">
             <h2 id="pers" className="m-0 mb-3 text-xl font-semibold">Personalização</h2>
             <label className="flex items-start gap-3 border-b border-line pb-3 font-semibold">
@@ -75,23 +70,6 @@ export default function Configuracoes() {
             <p className="m-0 mt-3 text-sm text-muted">Usa seus interesses e leituras para ordenar os artigos. Ao desativar, você vê a seleção geral. A capa editorial é igual para todos. Não inferimos condições de saúde nem compartilhamos sinais de leitura com terceiros.</p>
           </section>
           <p className="m-0 px-1 text-xs"><Link to="/privacidade" className="link">Privacidade e termos</Link> · <Link to="/assinatura" className="link">Assinatura</Link> · Suporte: <span className="text-muted">canal a definir [pendente]</span></p>
-          {/* Figma 20 deixa "Seus dados" oculto; mantido aqui (recolhido) porque exportar e excluir são direitos do titular (LGPD). */}
-          <details className="rounded-lg border border-line bg-surface p-4">
-            <summary id="dados" className="cursor-pointer text-base font-semibold">Seus dados</summary>
-            <div className="mt-3 grid gap-2">
-              <a className="btn btn-ghost" href="/api/v1/me/export" download>Exportar meus dados (JSON)</a>
-              <button type="button" className="btn btn-ghost" onClick={() => clearHistory.mutate()}>Apagar histórico e sinais</button>
-              <button type="button" className="btn btn-ghost" onClick={() => logoutAll.mutate()}>Encerrar todas as sessões</button>
-            </div>
-            {me.data.role === 'reader' && (
-              <form className="mt-4 grid gap-2 border border-danger p-3" onSubmit={(e) => { e.preventDefault(); del.mutate(); }}>
-                <h3 className="m-0 text-base font-bold text-danger">Excluir conta</h3>
-                <p className="m-0 text-sm">Apaga sua conta, preferências, salvos e histórico. Não pode ser desfeito. Digite <strong>EXCLUIR</strong> para confirmar.</p>
-                <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirmação" />
-                <button className="btn btn-danger" disabled={confirm !== 'EXCLUIR' || del.isPending}>Excluir minha conta</button>
-              </form>
-            )}
-          </details>
         </aside>
       </div>
     </div>
