@@ -48,7 +48,8 @@ export default function Entrar() {
       if (mode === 'register' && password !== password2) throw new ApiError(400, 'validation_error', 'As senhas não conferem.');
       return api<{ onboarded: boolean }>(mode === 'register' ? '/auth/register' : '/auth/login', { method: 'POST', body: parsed.data });
     },
-    onSuccess: done,
+    // Logo depois de criar a conta vem o cadastro estendido (Figma FINAL, seção 05).
+    onSuccess: async (r) => { if (mode === 'register') { nav('/cadastro/dados', { replace: true }); void qc.invalidateQueries(); } else await done(r); },
     onError: (e) => {
       // Sem banco permanente (vitrine), contas criadas antes de uma atualização do site deixam de existir.
       if (e instanceof ApiError && e.code === 'invalid_credentials' && cfg.data?.ephemeral) {

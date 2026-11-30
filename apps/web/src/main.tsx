@@ -10,6 +10,7 @@ import Jornal from './routes/Jornal';
 import Artigo from './routes/Artigo';
 import Explorar from './routes/Explorar';
 import Busca from './routes/Busca';
+import { DadosPessoais, FormacaoExperiencia, InteressesCientificos, SecaoFormacao } from './routes/Cadastro';
 import Aprofundamento from './routes/Aprofundamento';
 import { AbrirSolicitacao, ArtigoAjuda, CentralAjuda, ComparativoSuporte, MinhasSolicitacoes, PedidoLgpd, Transparencia } from './routes/Ajuda';
 import { RecuperarSenha, RedefinirSenha } from './routes/Senha';
@@ -59,6 +60,10 @@ const router = createBrowserRouter([
       { path: '/areas/:area/:subarea', element: <Explorar /> },
       { path: '/temas/:slug', element: <Explorar /> },
       { path: '/perfil', element: <Perfil /> },
+      { path: '/cadastro/dados', element: <DadosPessoais /> },
+      { path: '/perfil/formacao', element: <FormacaoExperiencia /> },
+      { path: '/perfil/formacao/:secao', element: <SecaoFormacao /> },
+      { path: '/perfil/interesses', element: <InteressesCientificos /> },
       { path: '/perfil/:id', element: <PerfilPublico /> },
       { path: '/perfis', element: <ListaPerfis /> },
       { path: '/salvos', element: <Salvos /> },

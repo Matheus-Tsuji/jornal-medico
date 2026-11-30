@@ -128,7 +128,25 @@ test('conta com senha: cria, sai e entra de novo', async ({ page }) => {
   await page.getByLabel('Senha', { exact: true }).fill('senha-forte-1');
   await page.getByLabel('Repita a senha').fill('senha-forte-1');
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
-  await expect(page).toHaveURL(/boas-vindas/);
+  // Depois de criar a conta vem o cadastro estendido (Figma FINAL, seção 05).
+  await expect(page).toHaveURL(/cadastro\/dados/);
+  await page.getByLabel('Data de nascimento').fill('31/02/1990');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Informe uma data de nascimento válida.')).toBeVisible();
+  await page.getByLabel('Data de nascimento').fill('15/03/1990');
+  await page.getByLabel('País de origem').fill('Brasil');
+  await page.getByLabel('Estado').selectOption('SP');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('heading', { name: 'Formação e experiência' })).toBeVisible();
+  await page.getByRole('link', { name: /Graduação/ }).click();
+  await page.getByLabel('Tipo de instituição').selectOption('Privada');
+  await page.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(page.getByRole('link', { name: /Graduação.*Privada/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Continuar para interesses' }).click();
+  await page.getByText('Medicina e cuidado em saúde').click();
+  await page.getByRole('button', { name: 'Clínica médica', exact: true }).click();
+  await page.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(page.getByText('Alterações salvas com sucesso.')).toBeVisible();
   await page.context().clearCookies();
   await page.goto('/entrar');
   await page.getByLabel('E-mail').fill(email);
