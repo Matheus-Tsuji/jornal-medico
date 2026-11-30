@@ -1,5 +1,6 @@
 // Perfil do leitor (tela 17 do Figma): identidade, perfil profissional editável no lugar (sobre, formação,
 // certificados, publicações, redes), fontes, interesses, atalhos, aparência e conta.
+import { InterestPills, SocialLinks } from '../components/ProfileBits';
 import { useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -91,7 +92,7 @@ export default function Perfil() {
             <p className="m-0 text-sm text-muted">{u.isGuest ? 'Sessão de visitante, sem e-mail' : u.email}</p>
             <p className="m-0 text-xs text-primary">{role} · {u.entitled ? 'Assinante' : 'Plano gratuito'}</p>
             {socials.length > 0 && (
-              <p className="pf-socials">{socials.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer">{k === 'orcid' ? 'ORCID' : k === 'linkedin' ? 'LinkedIn' : k[0]!.toUpperCase() + k.slice(1)}</a>)}</p>
+              <SocialLinks socials={d.socials} />
             )}
             {canEdit && editing !== 'socials' && (
               <button type="button" className="pf-add inline-flex items-center gap-1" onClick={() => setEditing('socials')}><Link2 size={13} aria-hidden /> {socials.length ? 'Editar redes e especialidade' : 'Adicionar redes sociais'}</button>
@@ -166,7 +167,7 @@ export default function Perfil() {
       <section aria-labelledby="interesses" className="grid gap-1">
         <h2 id="interesses" className="pf-section-title">Seus interesses</h2>
         {interests.length
-          ? <p className="m-0 flex flex-wrap gap-2 pt-1">{interests.map((t, i) => <Link key={t.slug} to={`/temas/${t.slug}`} className={`pf-pill ${i === 0 ? 'pf-pill-solid' : ''}`}>{t.label}</Link>)}</p>
+          ? <InterestPills items={interests} />
           : <p className="m-0 text-xs text-muted">Nenhum tema escolhido. Escolha temas para personalizar sua capa.</p>}
         <Link to="/perfil/interesses" className="pf-add">Editar interesses</Link>
       </section>

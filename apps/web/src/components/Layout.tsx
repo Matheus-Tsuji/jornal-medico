@@ -3,8 +3,8 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Bookmark, Star, ChevronRight, Clock, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { DISCLAIMER, IndiLogo, IndiMark } from './Brand';
 import { useQuery } from '@tanstack/react-query';
-import type { SubscriptionDto } from '@jm/contracts';
-import { api, useConfig, useMe, useTopics } from '../lib/api';
+import type { EditionDto, SubscriptionDto } from '@jm/contracts';
+import { api, fmtLongDate, useConfig, useMe, useTopics } from '../lib/api';
 import ScrollRow from './ScrollRow';
 import { useReadingPrefs } from '../lib/prefs';
 
@@ -140,6 +140,31 @@ function MobileAction() {
   return !me.data || me.data.isGuest ? <LoginButton /> : <UpgradeButton />;
 }
 
+/** Faixa fina acima do cabeçalho (data da edição e estudos do dia) nas páginas principais do jornal.
+ *  Fica fora de painel, cadastro, checkout, entrada e modo aprofundamento, que têm cabeçalho próprio. */
+function EditionStrip() {
+  const path = useLocation().pathname;
+  const me = useMe();
+  const hidden = /^\/(admin|entrar|cadastro|senha|boas-vindas|assinatura\/checkout|perfil\/(formacao|interesses))|\/aprofundamento$/.test(path);
+  // Mesma chave da capa (Jornal): uma requisição só, reaproveitada em todas as páginas.
+  const q = useQuery({
+    queryKey: ['edition', 'latest', me.data?.id ?? 'anon'],
+    queryFn: () => api<{ edition: EditionDto | null }>('/editions/latest'),
+    enabled: !hidden && !me.isLoading,
+    staleTime: 5 * 60_000,
+  });
+  const e = q.data?.edition;
+  if (hidden || !e) return null;
+  return (
+    <div className="border-b border-line">
+      <div className="tnum mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-1.5 text-xs text-muted">
+        <span className="first-letter:uppercase">{fmtLongDate(e.date)}</span>
+        {e.todayCount !== undefined && <span>{e.todayCount} {e.todayCount === 1 ? 'estudo analisado' : 'estudos analisados'} hoje</span>}
+      </div>
+    </div>
+  );
+}
+
 function Masthead({ prefs }: { prefs: LayoutCtx }) {
   const path = useLocation().pathname;
   const internal = path.startsWith('/admin'); // painel interno: sem a barra de seções (Figma 23–33). No artigo ela fica (pedido do Matheus, 2026-11-30).
@@ -235,8 +260,7 @@ export default function Layout() {
   return (
     <>
       <a href="#conteudo" className="skip-link">Pular para o conteúdo</a>
-      {/* Faixa fina acima do cabeçalho; a edição de hoje (Jornal) preenche via portal. */}
-      <div id="edition-strip" className="border-b border-line empty:hidden" />
+      <EditionStrip />
       <Masthead prefs={prefs} />
       {cfg.data && !cfg.data.realContent && !loc.pathname.startsWith('/admin') && (
         <p className="sr-only">Este site está exibindo uma edição de demonstração com estudos fictícios.</p>

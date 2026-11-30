@@ -1,11 +1,11 @@
 // Perfil de outro leitor (tela "17 · Perfil público" do Figma). Só existe para quem tornou o perfil público.
+import { InterestPills, SocialLinks } from '../components/ProfileBits';
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { PublicProfile } from '@jm/contracts';
 import { api } from '../lib/api';
 import { Loading } from '../components/ui';
 
-const socialLabel: Record<string, string> = { linkedin: 'LinkedIn', instagram: 'Instagram', orcid: 'ORCID', lattes: 'Lattes' };
 
 export default function PerfilPublico() {
   const { id = '' } = useParams();
@@ -35,7 +35,7 @@ export default function PerfilPublico() {
               <h1 className="m-0 text-3xl font-bold">{p.displayName}</h1>
               <p className="m-0 text-sm text-primary">{[p.headline, 'Perfil público'].filter(Boolean).join(' · ')}</p>
               {socials.length > 0 && (
-                <p className="pf-socials">{socials.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer nofollow">{socialLabel[k] ?? k}</a>)}</p>
+                <SocialLinks socials={p.socials} nofollow />
               )}
             </div>
           </header>
@@ -67,7 +67,7 @@ export default function PerfilPublico() {
         <aside className="pf-card" aria-label="Áreas de interesse">
           <section className="pf-block">
             <h2 className="m-0 text-lg font-bold">Áreas de interesse</h2>
-            <p className="m-0 flex flex-wrap gap-2 pt-2">{p.interests.map((t, i) => <Link key={t.slug} to={`/temas/${t.slug}`} className={`pf-pill ${i === 0 ? 'pf-pill-solid' : ''}`}>{t.label}</Link>)}</p>
+            <InterestPills items={p.interests} />
           </section>
         </aside>
       )}
