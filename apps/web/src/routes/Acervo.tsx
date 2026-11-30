@@ -1,6 +1,6 @@
 import { Link, Navigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import type { ArticleCard, EditionSummary } from '@jm/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { designLabels, type ArticleCard, type EditionSummary } from '@jm/contracts';
 import { api, fmtLongDate, useMe } from '../lib/api';
 import { ListRow } from '../components/ArticleCard';
 import { Empty, ErrorState, Loading, PageTitle } from '../components/ui';
@@ -16,8 +16,27 @@ function PersonalList({ path, title, empty, kicker }: { path: string; title: str
       {q.isLoading && <Loading />}
       {q.error && <ErrorState error={q.error} retry={() => q.refetch()} />}
       {q.data && q.data.items.length === 0 && <Empty title={empty}><Link to="/jornal" className="link">Ir para a edição de hoje</Link></Empty>}
-      <ul className="m-0 list-none p-0">{q.data?.items.map((a) => <ListRow key={a.id} a={a} />)}</ul>
+      {q.data && q.data.items.length > 0 && (
+        <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+          <p className="m-0 mb-3 text-sm text-muted">{q.data.items.length} {q.data.items.length === 1 ? 'estudo' : 'estudos'} {path === '/bookmarks' ? 'salvos' : 'lidos'}</p>
+          <ul className="m-0 grid list-none gap-3 p-0">{q.data.items.map((a) => <SavedCard key={a.id} a={a} removable={path === '/bookmarks'} />)}</ul>
+        </section>
+      )}
     </Wrap>
+  );
+}
+
+/** Cartão do acervo pessoal (Figma FINAL 18): área e desenho, título, resumo, "Ler análise" e "Remover dos salvos". */
+function SavedCard({ a, removable }: { a: ArticleCard; removable: boolean }) {
+  const qc = useQueryClient();
+  const remove = useMutation({ mutationFn: () => api(`/bookmarks/${a.id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['/bookmarks'] }) });
+  return (
+    <li className="rounded-md border border-line bg-paper p-4">
+      <p className="kicker m-0 text-primary">{[a.topics[0]?.label, designLabels[a.studyDesign]].filter(Boolean).join(' · ')}</p>
+      <h2 className="mt-1 mb-1 text-xl font-semibold leading-snug"><Link to={`/artigos/${a.slug}`} className="headline-link text-ink hover:underline">{a.headline}</Link></h2>
+      {a.inShort && <p className="m-0 text-sm text-muted">{a.inShort}</p>}
+      <p className="mt-2 mb-0 text-sm"><Link to={`/artigos/${a.slug}`} className="link">Ler análise</Link>{removable && <> · <button type="button" className="link" disabled={remove.isPending} onClick={() => remove.mutate()}>Remover dos salvos</button></>}</p>
+    </li>
   );
 }
 
@@ -34,9 +53,9 @@ export function Edicoes() {
       {q.isLoading && <Loading />}
       {q.error && <ErrorState error={q.error} retry={() => q.refetch()} />}
       {q.data && q.data.items.length === 0 && <Empty title="Nenhuma edição publicada ainda" />}
-      <ul className="m-0 list-none p-0">
+      <ul className="m-0 list-none rounded-lg border border-line bg-surface p-4 empty:hidden sm:p-5">
         {q.data?.items.map((e) => (
-          <li key={e.date} className="border-t border-line py-4">
+          <li key={e.date} className="border-b border-line py-4 last:border-b-0">
             <Link to={`/edicoes/${e.date}`} className="headline-link grid gap-1">
               <span className="kicker text-muted">Edição nº {e.number} · {e.items} {e.items === 1 ? 'estudo' : 'estudos'}{e.isDemo ? ' · demonstração' : ''}</span>
               <h2 className="m-0 font-serif text-xl font-bold first-letter:uppercase">{fmtLongDate(e.date)}</h2>

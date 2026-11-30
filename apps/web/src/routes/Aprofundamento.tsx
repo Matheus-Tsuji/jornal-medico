@@ -311,6 +311,35 @@ function StepNav({ step, go }: { step: StepKey; go: (k: StepKey) => void }) {
   );
 }
 
+/** Celular (Figma 13 · menu de seções): cartão "Leitura guiada" com a seção atual; ao tocar, abre a lista das 10 partes. */
+function SectionMenu({ step, go }: { step: StepKey; go: (k: StepKey) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const cur = STEPS.find((x) => x.key === step)!;
+  return (
+    <div className="mt-4 lg:hidden">
+      <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()} className="flex w-full items-center justify-between rounded-lg bg-primary-soft px-4 py-3 text-left">
+        <span><span className="kicker block text-[0.65rem] text-muted">Leitura guiada</span><span className="font-semibold text-primary">{cur.label}</span></span>
+        <ChevronDown size={16} aria-hidden className="text-primary" />
+      </button>
+      <dialog ref={ref} aria-labelledby="secoes-titulo" className="m-auto w-[min(26rem,calc(100%-1.5rem))] max-w-none rounded-xl border border-line bg-paper p-5 text-ink backdrop:bg-black/50" onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
+        <div className="flex items-start justify-between gap-3">
+          <div><h2 id="secoes-titulo" className="m-0 font-serif text-2xl font-semibold">Seções da leitura</h2><p className="mt-1 mb-0 text-sm text-muted">Escolha uma parte para continuar.</p></div>
+          <button type="button" aria-label="Fechar" className="grid size-9 place-items-center text-muted" onClick={() => ref.current?.close()}><X size={18} aria-hidden /></button>
+        </div>
+        <ol className="m-0 mt-4 grid list-none gap-2 p-0">
+          {STEPS.map((x, i) => (
+            <li key={x.key}>
+              <button type="button" aria-current={step === x.key ? 'step' : undefined} onClick={() => { go(x.key); ref.current?.close(); }} className={`flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left text-sm font-semibold ${step === x.key ? 'border-primary bg-primary-soft text-primary' : 'border-line bg-surface'}`}>
+                <span className="tnum">{String(i + 1).padStart(2, '0')}</span>{x.label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </dialog>
+    </div>
+  );
+}
+
 export default function Aprofundamento() {
   const { slug = '' } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -371,11 +400,7 @@ export default function Aprofundamento() {
         <Link to={`/artigos/${slug}`} className="btn btn-ghost border-primary text-primary no-underline">Sair do modo aprofundamento</Link>
       </header>
 
-      <label className="mt-4 grid gap-1 text-sm font-semibold lg:hidden">Seção
-        <select className="input font-normal" value={step} onChange={(e) => go(e.target.value as StepKey)}>
-          {STEPS.map((s, i) => <option key={s.key} value={s.key}>{i + 1}. {s.label}</option>)}
-        </select>
-      </label>
+      <SectionMenu step={step} go={go} />
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="hidden lg:block lg:border-r lg:border-line lg:pr-6"><StepNav step={step} go={go} /></div>

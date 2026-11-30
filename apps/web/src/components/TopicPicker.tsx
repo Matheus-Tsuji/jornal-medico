@@ -17,7 +17,7 @@ function Chip({ t, checked, onToggle, strong = false }: { t: Topic; checked: boo
 }
 
 /** Seleção de interesses (área → subárea → tema). Só itens habilitados aparecem. */
-export default function TopicPicker({ topics, value, onChange }: { topics: Topic[]; value: string[]; onChange: (v: string[]) => void }) {
+export default function TopicPicker({ topics, value, onChange, variant = 'abas' }: { topics: Topic[]; value: string[]; onChange: (v: string[]) => void; variant?: 'abas' | 'lista' }) {
   const sel = new Set(value);
   const toggle = (slug: string) => {
     const n = new Set(sel);
@@ -72,6 +72,27 @@ export default function TopicPicker({ topics, value, onChange }: { topics: Topic
           <div className="flex flex-wrap gap-2">{hits.map((t) => <Chip key={t.slug} t={t} checked={sel.has(t.slug)} onToggle={toggle} />)}</div>
         </div>
       ) : (
+        variant === 'lista' ? (
+          /* Todas as áreas de uma vez, em cartões (Figma FINAL 20 · Preferências). */
+          <div className="grid gap-4">
+            {areas.map((a) => (
+              <section key={a.slug} aria-label={a.label} className="rounded-lg border border-line bg-surface p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Chip t={a} checked={sel.has(a.slug)} onToggle={toggle} strong />
+                  <button type="button" className="link text-xs" onClick={() => toggle(a.slug)}>{sel.has(a.slug) ? 'Remover a área toda' : 'Selecionar toda a área'}</button>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {children(a.slug).map((sa) => (
+                    <div key={sa.slug} className={`topic-card ${sel.has(sa.slug) ? 'is-on' : ''}`}>
+                      <Chip t={sa} checked={sel.has(sa.slug)} onToggle={toggle} strong />
+                      {children(sa.slug).length > 0 && <div className="flex flex-wrap gap-1.5">{children(sa.slug).map((t) => <Chip key={t.slug} t={t} checked={sel.has(t.slug)} onToggle={toggle} />)}</div>}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
         <>
           {/* Áreas em abas */}
           <div role="tablist" aria-label="Áreas" className="topic-tabs scroll-x">
@@ -104,6 +125,7 @@ export default function TopicPicker({ topics, value, onChange }: { topics: Topic
             </div>
           )}
         </>
+        )
       )}
     </div>
   );

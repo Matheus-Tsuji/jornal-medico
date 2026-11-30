@@ -79,7 +79,8 @@ export default function Perfil() {
   const err = save.error instanceof Error ? save.error.message : null;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-5 px-4 py-8">
+    <div className="mx-auto grid max-w-6xl gap-5 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start">
+      <div className="grid min-w-0 gap-5">
       {/* Identidade + perfil profissional */}
       <div className="pf-card">
         <header className="pf-head">
@@ -159,6 +160,8 @@ export default function Perfil() {
         </div>
       )}
 
+      </div>
+      <aside aria-label="Atalhos do perfil" className="grid content-start gap-5">
       {/* Interesses */}
       <section aria-labelledby="interesses" className="grid gap-1">
         <h2 id="interesses" className="pf-section-title">Seus interesses</h2>
@@ -176,7 +179,7 @@ export default function Perfil() {
           <p className="m-0 text-primary"><Link to="/configuracoes" className="text-primary">Preferências</Link> · <Link to="/assinatura" className="text-primary">Assinatura</Link></p>
         </section>
       </div>
-      <section aria-label="Atalhos" className="hidden gap-2 sm:grid sm:grid-cols-2">
+      <section aria-label="Atalhos" className="hidden gap-2 sm:grid sm:grid-cols-2 lg:grid-cols-1">
         <Tile to="/salvos" letter="S" title="Salvos" hint={`${saved.data?.items.length ?? 0} estudos guardados`} />
         <Tile to="/historico" letter="H" title="Histórico" hint={`${history.data?.items.length ?? 0} leituras`} />
         <Tile to="/configuracoes" letter="P" title="Preferências" hint="Temas, fontes e personalização" />
@@ -199,6 +202,7 @@ export default function Perfil() {
         {u.role !== 'reader' ? <Link to="/admin" className="link">Painel editorial</Link> : <span />}
         {hasSession && <button type="button" onClick={logout} className="btn btn-danger"><LogOut size={16} aria-hidden /> Sair</button>}
       </div>
+      </aside>
     </div>
   );
 }

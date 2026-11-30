@@ -149,11 +149,11 @@ function Actions({ a }: { a: ArticleDetail }) {
   return (
     <aside aria-label="Ações" className="grid content-start gap-2 xl:sticky xl:top-16 xl:self-start">
       {a.canonicalUrl ? (
-        <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>
+        <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary max-xl:hidden"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>
       ) : (
         <p className="m-0 border border-dashed border-line p-2 text-xs text-muted">Sem link original: item fictício de demonstração.</p>
       )}
-      {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost border-primary text-primary no-underline"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
+      {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-ghost" aria-pressed={!!a.bookmarked} onClick={() => !need() && save.mutate()} disabled={save.isPending}>
           {a.bookmarked ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
@@ -286,6 +286,11 @@ export default function Artigo() {
             </dl>
             </div>
           </details>
+          <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:hidden">
+            {a.canonicalUrl && <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>}
+            {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost no-underline"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
+          </div>
+
           {/* Imagem só quando o artigo tiver (comentário do Figma, 2026-11-30). */}
           {a.image && (
             <figure className="m-0 mb-8">

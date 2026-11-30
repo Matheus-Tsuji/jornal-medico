@@ -36,7 +36,7 @@ export default function Configuracoes() {
   if (!me.data) return <Navigate to="/entrar" replace />;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-10">
+    <div className="mx-auto max-w-6xl px-4 pb-10">
       <PageTitle kicker="Conta" title="Preferências" />
       {me.data.isGuest && (
         <p className="border-l-4 border-warning bg-warning-soft px-3 py-2 text-sm">
@@ -45,9 +45,12 @@ export default function Configuracoes() {
       )}
       {msg && <p role="status" className="border-l-4 border-primary bg-primary-soft px-3 py-2 text-sm">{msg}</p>}
 
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+      <div className="min-w-0">
       <section aria-labelledby="int" className="py-4">
-        <h2 id="int" className="m-0 mb-3 font-serif text-2xl font-bold">Temas que você segue</h2>
-        {topics.data && <TopicPicker topics={topics.data} value={sel} onChange={setSel} />}
+        <h2 id="int" className="m-0 mb-1 font-serif text-2xl font-bold">Temas que você segue</h2>
+        <p className="m-0 mb-3 text-sm text-muted">Escolha áreas inteiras, subáreas ou temas específicos para acompanhar.</p>
+        {topics.data && <TopicPicker topics={topics.data} value={sel} onChange={setSel} variant="lista" />}
         <h3 className="kicker mt-6 mb-2">Fontes seguidas</h3>
         <div className="flex flex-wrap gap-3">
           {(sources.data ?? []).filter((s) => s.enabled).map((s) => (
@@ -57,15 +60,6 @@ export default function Configuracoes() {
           ))}
         </div>
         <button type="button" className="btn btn-primary mt-4" onClick={() => savePrefs.mutate()} disabled={savePrefs.isPending}>Salvar interesses</button>
-      </section>
-
-      <section aria-labelledby="pers" className="rule-top py-6">
-        <h2 id="pers" className="m-0 mb-2 font-serif text-2xl font-bold">Personalização</h2>
-        <label className="flex min-h-11 items-center gap-3">
-          <input type="checkbox" className="size-5" checked={me.data.personalizationEnabled} onChange={(e) => personalization.mutate(e.target.checked)} />
-          Usar meus interesses e leituras para ordenar “Para você”
-        </label>
-        <p className="m-0 text-sm text-muted">Desligado, você recebe a seleção geral. A capa editorial é a mesma para todos. Não inferimos condições de saúde e não compartilhamos sinais de leitura com terceiros.</p>
       </section>
 
       <section aria-labelledby="dados" className="rule-top py-6">
@@ -84,6 +78,17 @@ export default function Configuracoes() {
           </form>
         )}
       </section>
+      </div>
+      <aside aria-labelledby="pers" className="h-fit rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-16">
+        <h2 id="pers" className="m-0 mb-2 font-serif text-xl font-bold">Personalização</h2>
+        <label className="flex min-h-11 items-center gap-3">
+          <input type="checkbox" className="size-5" checked={me.data.personalizationEnabled} onChange={(e) => personalization.mutate(e.target.checked)} />
+          Usar meus interesses e leituras para ordenar “Para você”
+        </label>
+        <p className="m-0 text-sm text-muted">Desligado, você recebe a seleção geral. A capa editorial é a mesma para todos. Não inferimos condições de saúde e não compartilhamos sinais de leitura com terceiros.</p>
+      </aside>
+
+      </div>
       <p className="rule-top pt-4 text-sm"><Link to="/privacidade" className="link">Privacidade e termos</Link> · <Link to="/assinatura" className="link">Assinatura</Link> · Suporte: <span className="text-muted">canal a definir [pendente]</span></p>
     </div>
   );

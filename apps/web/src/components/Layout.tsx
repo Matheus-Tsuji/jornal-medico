@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Bookmark, ChevronRight, Clock, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
+import { Bookmark, Star, ChevronRight, Clock, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { DISCLAIMER, IndiLogo, IndiMark } from './Brand';
 import { useQuery } from '@tanstack/react-query';
 import type { SubscriptionDto } from '@jm/contracts';
@@ -120,7 +120,11 @@ function UpgradeButton() {
   if (me.isLoading) return null;
   if (cfg.data?.paywall && me.data?.entitled) return null;
   if (sub.data && ['active', 'trialing'].includes(sub.data.status)) return null;
-  return <Link to="/assinatura" className="btn btn-primary !min-h-10 !px-3.5 text-sm no-underline">Fazer upgrade</Link>;
+  return (
+    <Link to="/assinatura" className="btn btn-primary !min-h-10 !px-3.5 text-sm whitespace-nowrap no-underline max-md:!border-primary max-md:!bg-transparent max-md:!text-primary">
+      <Star size={15} aria-hidden className="md:hidden" /><span className="md:hidden">Planos</span><span className="max-md:hidden">Fazer upgrade</span>
+    </Link>
+  );
 }
 
 /** Visitante: botão "Entrar" do Figma ("Cabeçalho · botão de login"). */
@@ -143,7 +147,7 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 pt-4 pb-4 md:flex-wrap md:items-end md:pt-7 md:pb-6">
         {/* Encolhe com a rolagem só por transform (CSS, sem JS): a altura não muda, então o Safari não pisca. */}
         <Link to="/jornal" className="masthead-logo no-underline" aria-label="Indi — Index Discovery, edição de hoje"><span className="md:hidden"><IndiLogo height={48} /></span><span className="hidden md:block"><IndiLogo /></span></Link>
-        <div className="flex items-center gap-2 md:hidden"><span className="max-[359px]:hidden"><Link to="/busca" className="btn btn-ghost !min-h-11 !px-3 no-underline" aria-label="Pesquisar artigos"><Search size={20} aria-hidden /></Link></span><MobileAction /><MobileMenu prefs={prefs} /></div>
+        <div className="flex items-center gap-2 md:hidden"><MobileAction /><MobileMenu prefs={prefs} /></div>
         <div className="hidden flex-wrap items-center gap-4 md:flex">
           <div className="flex items-center gap-1.5">
             <Link to="/busca" className="btn btn-ghost !min-h-11 !px-3 no-underline" aria-label="Pesquisar artigos" title="Pesquisar artigos"><Search size={18} aria-hidden /></Link>
