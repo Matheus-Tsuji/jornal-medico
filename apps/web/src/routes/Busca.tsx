@@ -38,6 +38,27 @@ function PeriodChart({ months, from, to }: { months: Month[]; from: string; to: 
   );
 }
 
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const fmtMes = (m: string) => `${MES[Number(m.slice(5, 7)) - 1]}/${m.slice(0, 4)}`;
+
+/** Duas alças sobre o gráfico (Figma 07): início e fim do período, em meses. Nas pontas = sem limite. */
+function RangeSlider({ months, from, to, onChange }: { months: Month[]; from: string; to: string; onChange: (from: string, to: string) => void }) {
+  const last = months.length - 1;
+  const idx = (m: string, fallback: number) => { const i = months.findIndex((x) => x.month >= m.slice(0, 7)); return m ? (i < 0 ? last : i) : fallback; };
+  const lo = idx(from, 0);
+  const hi = to ? Math.max(0, months.findLastIndex((x) => x.month <= to.slice(0, 7))) : last;
+  const set = (l: number, h: number) => onChange(l > 0 ? `${months[l]!.month}-01` : '', h < last ? `${months[h]!.month}-31` : '');
+  return (
+    <div className="grid gap-1">
+      <div className="range-dual">
+        <input type="range" min={0} max={last} value={lo} aria-label="Início do período" aria-valuetext={fmtMes(months[lo]!.month)} onChange={(e) => set(Math.min(Number(e.target.value), hi), hi)} />
+        <input type="range" min={0} max={last} value={hi} aria-label="Fim do período" aria-valuetext={fmtMes(months[hi]!.month)} onChange={(e) => set(lo, Math.max(Number(e.target.value), lo))} />
+      </div>
+      <p className="m-0 text-xs text-muted">{lo === 0 && hi === last ? 'Todo o período' : `${fmtMes(months[lo]!.month)} a ${fmtMes(months[hi]!.month)}`}</p>
+    </div>
+  );
+}
+
 function SaveButton({ a }: { a: ArticleCard }) {
   const me = useMe();
   const nav = useNavigate();
@@ -177,26 +198,22 @@ export default function Busca() {
               <fieldset className="m-0 grid gap-2 border-0 p-0">
                 <legend className="mb-2 text-sm font-semibold">Período</legend>
                 {timeline.isLoading ? <div className="skeleton h-14" aria-hidden /> : <PeriodChart months={months} from={draft.from ?? ''} to={draft.to ?? ''} />}
-                <div className="grid gap-2">
-                  <label className="grid gap-1 text-xs text-muted">De<input type="month" className="input !min-h-10 text-sm" min={months[0]?.month} max={months.at(-1)?.month} value={draft.from?.slice(0, 7) ?? ''} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value ? `${e.target.value}-01` : '' }))} /></label>
-                  <label className="grid gap-1 text-xs text-muted">Até<input type="month" className="input !min-h-10 text-sm" min={months[0]?.month} max={months.at(-1)?.month} value={draft.to?.slice(0, 7) ?? ''} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value ? `${e.target.value}-31` : '' }))} /></label>
-                </div>
-                <p className="m-0 text-xs text-muted">{draft.from || draft.to ? 'Período selecionado' : 'Todo o período'}</p>
+                {months.length > 1 && <RangeSlider months={months} from={draft.from ?? ''} to={draft.to ?? ''} onChange={(from, to) => setDraft((d) => ({ ...d, from, to }))} />}
               </fieldset>
               <label className="grid gap-1 text-sm font-semibold">Especialidade
-                <select className="input font-normal" value={draft.topic ?? ''} onChange={(e) => setDraft((d) => ({ ...d, topic: e.target.value }))}>
+                <select className="input text-sm font-normal" value={draft.topic ?? ''} onChange={(e) => setDraft((d) => ({ ...d, topic: e.target.value }))}>
                   <option value="">Todas as especialidades</option>
                   {areas.map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}
                 </select>
               </label>
               <label className="grid gap-1 text-sm font-semibold">Tipo de estudo
-                <select className="input font-normal" value={draft.design ?? ''} onChange={(e) => setDraft((d) => ({ ...d, design: e.target.value }))}>
+                <select className="input text-sm font-normal" value={draft.design ?? ''} onChange={(e) => setDraft((d) => ({ ...d, design: e.target.value }))}>
                   <option value="">Todos os tipos</option>
                   {(Object.keys(designLabels) as StudyDesign[]).map((k) => <option key={k} value={k}>{designLabels[k]}</option>)}
                 </select>
               </label>
               <label className="grid gap-1 text-sm font-semibold">Fonte
-                <select className="input font-normal" value={draft.source ?? ''} onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value }))}>
+                <select className="input text-sm font-normal" value={draft.source ?? ''} onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value }))}>
                   <option value="">Todas as fontes</option>
                   {sources.data?.filter((s) => s.enabled).map((s) => <option key={s.slug} value={s.slug}>{s.name}</option>)}
                 </select>

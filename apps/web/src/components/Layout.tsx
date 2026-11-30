@@ -142,7 +142,7 @@ function MobileAction() {
 
 function Masthead({ prefs }: { prefs: LayoutCtx }) {
   const path = useLocation().pathname;
-  const internal = path.startsWith('/admin');
+  const internal = path.startsWith('/admin') || /^\/artigos\/[^/]+$/.test(path); // painel interno e artigo: sem a barra de seções (Figma 10 e 23–33)
   // Cadastro e modo aprofundamento: no celular o Figma mostra só o logo (sem Planos, menu nem barra de seções).
   const lean = /^\/cadastro|^\/perfil\/(formacao|interesses)|\/aprofundamento$/.test(path); 
   return (

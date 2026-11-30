@@ -23,50 +23,53 @@ export default function PerfilPublico() {
   const p = q.data;
   const first = p.displayName.replace(/^(dr|dra)\.?\s+/i, '').split(' ')[0];
   const socials = Object.entries(p.socials).filter(([, v]) => v) as [string, string][];
+  const empty = !p.about && !p.education.length && !p.certificates.length;
   return (
-    <div className="mx-auto grid max-w-6xl gap-5 px-4 py-8">
-      <div className="pf-card">
-        <header className="pf-head">
-          <span className="pf-avatar" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
-          <div className="grid min-w-0 flex-1 gap-1">
-            <h1 className="m-0 font-serif text-3xl font-bold">{p.displayName}</h1>
-            {p.headline && <p className="m-0 text-sm text-muted">{p.headline}</p>}
-            <p className="m-0 text-xs font-semibold text-primary">Perfil público</p>
-            {socials.length > 0 && (
-              <p className="pf-socials">{socials.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer nofollow">{socialLabel[k] ?? k}</a>)}</p>
-            )}
+    // Figma "17 · Perfil público": cartão principal à esquerda; áreas de interesse num cartão à direita.
+    <div className="mx-auto grid max-w-6xl items-start gap-5 px-4 py-8 lg:grid-cols-[1fr_17rem]">
+      <div className="grid gap-5">
+        <div className="pf-card">
+          <header className="pf-head">
+            <span className="pf-avatar" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
+            <div className="grid min-w-0 flex-1 gap-1">
+              <h1 className="m-0 text-3xl font-bold">{p.displayName}</h1>
+              <p className="m-0 text-sm text-primary">{[p.headline, 'Perfil público'].filter(Boolean).join(' · ')}</p>
+              {socials.length > 0 && (
+                <p className="pf-socials">{socials.map(([k, v]) => <a key={k} href={v} target="_blank" rel="noopener noreferrer nofollow">{socialLabel[k] ?? k}</a>)}</p>
+              )}
+            </div>
+          </header>
+          {p.about && <section className="pf-block pf-block-soft"><h2 className="pf-block-title">Sobre {first}</h2><p className="m-0 whitespace-pre-line text-sm text-muted">{p.about}</p></section>}
+          {p.education.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Formação e especializações</h2><p className="m-0 text-sm font-medium">{p.education.join(' · ')}</p></section>}
+          {p.certificates.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Certificados</h2><ul className="m-0 grid list-none gap-0.5 p-0 text-sm">{p.certificates.map((c) => <li key={c}>{c}</li>)}</ul></section>}
+          {empty && <p className="pf-block-hint px-1">Este leitor ainda não preencheu o perfil profissional.</p>}
+        </div>
+
+        {p.publications.length > 0 && (
+          <div className="pf-card">
+            <section className="pf-block">
+              <h2 className="pf-block-title">Publicações externas</h2>
+              <ul className="m-0 grid list-none gap-4 p-0 pt-1">
+                {p.publications.map((x, i) => (
+                  <li key={i}>
+                    {x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer nofollow" className="text-lg font-semibold link">{x.title}</a> : <span className="text-lg font-semibold">{x.title}</span>}
+                    <span className="block text-xs text-muted">{[x.venue, x.year].filter(Boolean).join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="m-0 pt-2 text-xs text-muted">Informadas pelo próprio leitor; o Index Discovery não confere estas publicações.</p>
+            </section>
           </div>
-        </header>
-        {p.about && <section className="pf-block pf-block-soft"><h2 className="pf-block-title">Sobre {first}</h2><p className="m-0 whitespace-pre-line text-sm">{p.about}</p></section>}
-        {p.education.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Formação e especializações</h2><p className="m-0 text-sm">{p.education.join(' · ')}</p></section>}
-        {p.certificates.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Certificados</h2><ul className="pf-inline-list">{p.certificates.map((c) => <li key={c}>{c}</li>)}</ul></section>}
-        {!p.about && !p.education.length && !p.certificates.length && <p className="pf-block-hint px-1">Este leitor ainda não preencheu o perfil profissional.</p>}
+        )}
       </div>
 
       {p.interests.length > 0 && (
-        <div className="pf-card">
+        <aside className="pf-card" aria-label="Áreas de interesse">
           <section className="pf-block">
-            <h2 className="pf-block-title">Áreas de interesse</h2>
-            <p className="m-0 flex flex-wrap gap-2 pt-1">{p.interests.map((t, i) => <Link key={t.slug} to={`/temas/${t.slug}`} className={`pf-pill ${i === 0 ? 'pf-pill-solid' : ''}`}>{t.label}</Link>)}</p>
+            <h2 className="m-0 text-lg font-bold">Áreas de interesse</h2>
+            <p className="m-0 flex flex-wrap gap-2 pt-2">{p.interests.map((t, i) => <Link key={t.slug} to={`/temas/${t.slug}`} className={`pf-pill ${i === 0 ? 'pf-pill-solid' : ''}`}>{t.label}</Link>)}</p>
           </section>
-        </div>
-      )}
-
-      {p.publications.length > 0 && (
-        <div className="pf-card">
-          <section className="pf-block">
-            <h2 className="pf-block-title">Publicações externas</h2>
-            <ul className="m-0 grid list-none gap-4 p-0">
-              {p.publications.map((x, i) => (
-                <li key={i}>
-                  {x.url ? <a href={x.url} target="_blank" rel="noopener noreferrer nofollow" className="font-serif text-lg font-semibold link">{x.title}</a> : <span className="font-serif text-lg font-semibold">{x.title}</span>}
-                  <span className="block text-xs text-muted">{[x.venue, x.year].filter(Boolean).join(' · ')}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="m-0 pt-2 text-xs text-muted">Informadas pelo próprio leitor; o Index Discovery não confere estas publicações.</p>
-          </section>
-        </div>
+        </aside>
       )}
     </div>
   );

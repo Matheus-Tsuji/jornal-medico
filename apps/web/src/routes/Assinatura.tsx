@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Barcode, Check, ChevronDown, ChevronLeft, Copy, CreditCard, Lock, Printer, QrCode, Tag } from 'lucide-react';
 import type { Coupon, Plan, SubscriptionDto } from '@jm/contracts';
-import { api, ApiError, fmtBRL, fmtDate, useConfig, useMe } from '../lib/api';
+import { api, ApiError, fmtBRL, fmtDate, useMe } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
 import { IndiLogo } from '../components/Brand';
 
@@ -37,6 +37,7 @@ const FAQ: [string, string][] = [
   ['O plano gratuito pede cartão?', 'Não. Basta criar a conta com e-mail e senha.'],
 ];
 
+const brl0 = (cents: number) => (cents % 100 === 0 ? `R$ ${cents / 100}` : fmtBRL(cents));
 const priceAfter = (p: Plan, c: Coupon | null) => Math.max(0, p.priceCents - (c?.discountCents ?? 0));
 
 function TestModeBanner({ children }: { children?: ReactNode }) {
@@ -64,7 +65,6 @@ function CurrentSubscription() {
 
 export function Assinatura() {
   const me = useMe();
-  const cfg = useConfig();
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => api<PlansResponse>('/billing/plans') });
   const c = plans.data?.launchCoupon ?? null;
   const bySlug = (s: string) => plans.data?.items.find((p) => p.slug === s);
@@ -77,23 +77,22 @@ export function Assinatura() {
   return (
     <div className="mx-auto max-w-5xl px-4 pt-8 pb-16">
       <p className="kicker m-0 text-muted">Assinatura</p>
-      <h1 className="mt-1 mb-0 font-serif text-4xl font-semibold">Escolha o seu plano</h1>
-      <p className="mt-2 mb-0 font-serif text-muted">Sem anúncios em nenhum plano: o jornal é mantido por quem lê. Comece grátis e assine quando quiser.{!cfg.data?.paywall && ' Durante o beta, todo o conteúdo está liberado.'}</p>
+      <h1 className="mt-1 mb-0 text-4xl font-bold tracking-tight">Escolha o seu plano</h1>
+      <p className="mt-2 mb-0 max-w-md font-serif text-muted">Sem anúncios em nenhum plano: o jornal é mantido por quem lê. Comece grátis e assine quando quiser.</p>
       <CurrentSubscription />
       {c && (
         <div className="mt-6 rounded-md border border-primary/40 bg-primary-soft px-4 py-3 text-sm">
-          <p className="m-0 flex items-center gap-2 text-primary"><Tag size={15} aria-hidden /><span><strong>Oferta de lançamento:</strong> cupom <strong>{c.code}</strong> já aplicado. {fmtBRL(c.discountCents)} a menos por mês no Basic e no Pro{c.duration === 'forever' ? ', para sempre' : ''}.</span></p>
+          <p className="m-0 flex items-center gap-2 text-primary"><Tag size={15} aria-hidden /><span><strong>Oferta de lançamento:</strong> cupom <strong>{c.code}</strong> já aplicado. {brl0(c.discountCents)} a menos por mês no Basic e no Pro{c.duration === 'forever' ? ', para sempre' : ''}.</span></p>
           <p className="mt-1 mb-0 text-xs text-muted">Válido para quem assinar até {c.validUntil ? fmtDate(c.validUntil) : '[DATA FINAL DA OFERTA]'}.</p>
         </div>
       )}
-      {plans.data?.sandbox && <div className="mt-3"><TestModeBanner /></div>}
       {plans.isLoading && <Loading />}
       {plans.error && <ErrorState error={plans.error} />}
 
       {plans.data && (
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           <section className="flex flex-col rounded-lg border border-line bg-surface p-5">
-            <h2 className="m-0 font-serif text-2xl font-semibold">Gratuito</h2>
+            <h2 className="m-0 text-xl font-semibold">Gratuito</h2>
             <p className="mt-1 text-sm text-muted">Para conhecer o jornal e ler os destaques do dia.</p>
             <p className="mt-auto mb-3 pt-6 font-serif text-3xl font-semibold tnum">R$ 0 <span className="font-sans text-sm font-normal text-muted">para sempre</span></p>
             {me.data && !me.data.isGuest ? <span className="btn btn-ghost w-full" aria-disabled>Incluído na sua conta</span> : <Link to="/entrar" className="btn btn-ghost w-full no-underline">Criar conta grátis</Link>}
@@ -106,7 +105,7 @@ export function Assinatura() {
             return (
               <section key={slug} className={`relative flex flex-col rounded-lg border p-5 ${hot ? 'border-primary bg-primary text-on-primary' : 'border-line bg-surface'}`}>
                 {hot && <p className="kicker absolute inset-x-0 -top-px m-0 rounded-t-lg bg-primary-soft py-1 text-center text-[0.65rem] text-primary">Mais escolhido</p>}
-                <h2 className={`m-0 font-serif text-2xl font-semibold ${hot ? 'mt-4' : ''}`}>{p.name}</h2>
+                <h2 className={`m-0 text-xl font-semibold ${hot ? 'mt-4' : ''}`}>{p.name}</h2>
                 <p className={`mt-1 text-sm ${hot ? 'opacity-85' : 'text-muted'}`}>{slug === 'basico' ? 'Para quem quer a análise completa dos estudos do dia.' : 'Para acompanhar a ciência e o que muda na saúde pública.'}</p>
                 <div className="mt-auto pt-6">
                   {c && <p className={`m-0 text-xs line-through ${hot ? 'opacity-75' : 'text-muted'}`}>{fmtBRL(p.priceCents)} por mês</p>}
@@ -121,19 +120,33 @@ export function Assinatura() {
         </div>
       )}
       {plans.data && (
-        <p className="mt-3 text-xs text-muted">Valores mensais em reais. Preço cheio: {[bySlug('basico'), bySlug('pro')].filter(Boolean).map((p) => `${p!.name} ${fmtBRL(p!.priceCents)}`).join(' e ')}.{c ? ` Com o ${c.code}, o valor pago na assinatura vira o seu preço mensal enquanto ela estiver ativa.` : ''}</p>
+        <p className="mt-3 text-xs text-muted">Valores mensais em reais. Preço cheio: {[bySlug('basico'), bySlug('pro')].filter(Boolean).map((p) => `${p!.name} ${fmtBRL(p!.priceCents)}`).join(' e ')}.{c ? ` Com o ${c.code}, o valor pago na assinatura vira o seu preço mensal enquanto ela estiver ativa, sem reajuste.` : ''}</p>
       )}
 
-      <h2 className="mt-12 mb-3 font-serif text-2xl font-semibold">Compare os planos</h2>
+      <h2 className="mt-12 mb-3 text-2xl font-bold">Compare os planos</h2>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-          <thead><tr className="border-b border-line text-xs uppercase"><th scope="col" className="py-2 pr-3">Recurso</th><th scope="col" className="py-2 text-center">Gratuito</th><th scope="col" className="bg-primary-soft py-2 text-center text-primary">Basic</th><th scope="col" className="py-2 text-center">Pro</th></tr></thead>
-          <tbody>{COMPARE.map(([r, ...v]) => <tr key={r} className="border-b border-line"><th scope="row" className="py-2 pr-3 font-normal">{r}</th>{v.map((ok, i) => <td key={i} className={`py-2 text-center ${i === 1 ? 'bg-primary-soft' : ''}`}>{ok ? <Check size={15} className="inline text-primary" aria-label="Incluído" /> : <span className="text-muted" aria-label="Não incluído">—</span>}</td>)}</tr>)}</tbody>
+          <thead><tr className="border-b-2 border-ink bg-surface">
+            <th scope="col" className="px-3 py-3 text-xs uppercase">Recurso</th>
+            {(['gratis', 'basico', 'pro'] as const).map((slug) => {
+              const pl = bySlug(slug);
+              const name = slug === 'gratis' ? 'Gratuito' : pl?.name ?? (slug === 'basico' ? 'Basic' : 'Pro');
+              return (
+                <th key={slug} scope="col" className={`px-3 py-3 text-center ${slug === 'basico' ? 'bg-primary-soft text-primary' : ''}`}>
+                  <span className="block font-serif text-base font-semibold">{name}</span>
+                  <span className="block text-xs font-normal text-muted tnum">
+                    {slug === 'gratis' ? 'R$ 0' : pl ? <>{c && <s className="mr-1">{fmtBRL(pl.priceCents)}</s>}{fmtBRL(priceAfter(pl, c))}/mês</> : null}
+                  </span>
+                </th>
+              );
+            })}
+          </tr></thead>
+          <tbody>{COMPARE.map(([r, ...v]) => <tr key={r} className="border-b border-line"><th scope="row" className="px-3 py-3 font-normal">{r}</th>{v.map((ok, i) => <td key={i} className={`py-3 text-center ${i === 1 ? 'bg-primary-soft' : ''}`}>{ok ? <Check size={15} className="inline text-primary" aria-label="Incluído" /> : <span className="text-muted" aria-label="Não incluído">—</span>}</td>)}</tr>)}</tbody>
         </table>
       </div>
 
-      <h2 className="mt-12 mb-3 font-serif text-2xl font-semibold">Perguntas sobre os planos</h2>
-      <div className="border-t border-line">
+      <h2 className="mt-12 mb-3 text-2xl font-bold">Perguntas sobre os planos</h2>
+      <div className="max-w-2xl border-t border-line">
         {FAQ.map(([q, a]) => (
           <details key={q} className="group border-b border-line">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">{q}<ChevronDown size={16} aria-hidden className="text-muted transition-transform group-open:rotate-180" /></summary>

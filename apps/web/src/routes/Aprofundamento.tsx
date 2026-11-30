@@ -390,14 +390,14 @@ export default function Aprofundamento() {
 
   return (
     <article className="mx-auto max-w-6xl px-4 pb-16">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pt-6 pb-6">
-        <div className="grid min-w-0 gap-2">
+      <header className="flex flex-col gap-4 border-b border-line pt-6 pb-6 md:flex-row md:items-end md:justify-between md:gap-8">
+        <div className="grid min-w-0 gap-2 md:flex-1">
           <p className="kicker m-0 text-muted">{designLabels[a.studyDesign]} · {a.publicationType}</p>
           <h1 className="m-0 font-serif text-2xl leading-tight font-semibold text-balance md:text-3xl">{a.headline}</h1>
           <span className="inline-flex flex-wrap items-center gap-1.5"><StatusChips a={a} /><span className="chip">{a.sourceName.replace(/\s*\(.*\)$/, '')}</span>{a.pubDate && <span className="chip">{fmtDate(a.pubDate)}</span>}</span>
           {a.journal && <p className="m-0 text-sm text-muted italic">{a.journal}</p>}
         </div>
-        <Link to={`/artigos/${slug}`} className="btn btn-ghost border-primary text-primary no-underline">Sair do modo aprofundamento</Link>
+        <Link to={`/artigos/${slug}`} className="btn btn-ghost shrink-0 self-start border-primary text-primary no-underline md:self-end">Sair do modo aprofundamento</Link>
       </header>
 
       <SectionMenu step={step} go={go} />

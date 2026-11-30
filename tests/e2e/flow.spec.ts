@@ -255,8 +255,8 @@ test('leitura ampliada no celular mantém resultados acessíveis', async ({ page
 });
 
 test('barra de seções fica presa no topo sem mudar a altura do cabeçalho ao rolar', async ({ page }) => {
-  await page.goto('/artigos/demo-001');
-  await expect(page.locator('table.results-table')).toBeVisible();
+  await page.goto('/jornal'); // o artigo não tem a barra de seções (Figma 10), então o teste usa a capa
+  await expect(page.getByRole('navigation', { name: 'Seções' })).toBeVisible();
   const h = () => page.evaluate(() => document.body.scrollHeight);
   const before = await h();
   await page.evaluate(() => window.scrollTo(0, 400));

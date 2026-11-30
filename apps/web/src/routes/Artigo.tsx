@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
 import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/contracts';
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
@@ -11,10 +11,26 @@ import { abntReference } from '../lib/abnt';
 
 const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
 
+/** Linhas rótulo | valor num cartão claro (Figma: Desenho e população; Limitações, vieses e conflitos). */
+function FactTable({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="m-0 overflow-hidden rounded-sm bg-surface">
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid gap-1 border-b border-line px-4 py-3 last:border-b-0 sm:grid-cols-[12.5rem_1fr] sm:gap-4">
+          <dt className="text-sm text-muted">{k}</dt>
+          <dd className="m-0">{v ?? <span className="text-muted">Não informado</span>}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const subTitle = 'm-0 mt-5 mb-1 font-sans text-base font-semibold';
+
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="rule-top py-6">
-      <h2 id={id} className="m-0 mb-3 font-serif text-2xl font-bold">{title}</h2>
+    <section aria-labelledby={id} className="rule-top scroll-mt-20 py-8">
+      <h2 id={id} className="m-0 mb-3 font-serif text-2xl font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -128,7 +144,7 @@ function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () =
   );
 }
 
-function Actions({ a }: { a: ArticleDetail }) {
+function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
   const me = useMe();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -147,7 +163,7 @@ function Actions({ a }: { a: ArticleDetail }) {
     try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(''), 2000); } catch { setCopied('erro'); }
   };
   return (
-    <aside aria-label="Ações" className="grid content-start gap-2 xl:sticky xl:top-16 xl:self-start">
+    <aside aria-label="Ações" className="grid content-start gap-2 xl:sticky xl:top-16 xl:self-start [&_.btn]:!px-2 [&_.btn]:text-sm">
       {a.canonicalUrl ? (
         <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary max-xl:hidden"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>
       ) : (
@@ -167,8 +183,8 @@ function Actions({ a }: { a: ArticleDetail }) {
       <div className="rule-top mt-2 pt-3">
         <p className="kicker m-0 mb-2 text-muted">Este estudo foi útil para você?</p>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn btn-ghost" aria-pressed={fb === 'relevant'} onClick={() => !need() && feedback.mutate('relevant')}><ThumbsUp size={16} aria-hidden /> Útil</button>
-          <button type="button" className="btn btn-ghost" aria-pressed={fb === 'less_of_topic'} onClick={() => !need() && feedback.mutate('less_of_topic')}><ThumbsDown size={16} aria-hidden /> Menos deste tema</button>
+          <button type="button" className="btn btn-ghost" aria-pressed={fb === 'relevant'} onClick={() => !need() && feedback.mutate('relevant')}>Útil</button>
+          <button type="button" className="btn btn-ghost" aria-pressed={fb === 'less_of_topic'} onClick={() => !need() && feedback.mutate('less_of_topic')}>Menos deste tema</button>
         </div>
         {fb && <p role="status" className="m-0 mt-2 text-xs text-muted">Obrigado: isso ajusta apenas a ordem da sua seleção pessoal.</p>}
       </div>
@@ -176,9 +192,17 @@ function Actions({ a }: { a: ArticleDetail }) {
       {(save.error || done.error || feedback.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error || done.error || feedback.error)?.message} Tente novamente.</p>}
       {copied === 'erro' && <p role="alert" className="m-0 text-sm text-danger">Não foi possível copiar. Selecione o texto e copie manualmente.</p>}
       {report && <ReportDialog articleId={a.id} onClose={() => setReport(false)} />}
+      {toc.length > 1 && (
+        <nav aria-label="Neste artigo" className="mt-3 rounded-lg border border-line bg-surface p-4 max-xl:hidden">
+          <p className="m-0 mb-2 text-lg font-semibold text-primary">Neste artigo</p>
+          <ul className="m-0 grid list-none gap-0 p-0 text-sm">
+            {toc.map(([id, label]) => <li key={id}><a href={`#${id}`} className="block py-2 text-ink no-underline hover:text-primary hover:underline">{label}</a></li>)}
+          </ul>
+        </nav>
+      )}
       <div className="rule-top mt-2 pt-3">
         <p className="kicker m-0 mb-1 text-muted">Comentários</p>
-        <p className="m-0 rounded border border-dashed border-line px-3 py-3 text-sm text-muted">Em breve você poderá comentar e discutir este estudo com outros leitores.</p>
+        <p className="m-0 text-sm text-muted">Em breve você poderá comentar e discutir este estudo com outros leitores.</p>
       </div>
     </aside>
   );
@@ -217,6 +241,10 @@ export default function Artigo() {
       ? { id: `${a.id}:v${a.analysisVersion}`, context: 'Artigo científico', title: 'Esta análise foi atualizada', lead: 'Publicamos uma nova versão da análise depois da inclusão deste artigo no INDI.', status: `Nova versão (v${a.analysisVersion})`, document: lastFix ? `${fmtDate(lastFix.date)}: ${lastFix.note}` : 'Nota de correção da equipe editorial' }
       : null;
 
+  const toc: [string, string][] = [['rapida', 'Leitura rápida']];
+  if (a.keyResult) toc.push(['pico', 'Pergunta do estudo (PICO/PECO)']);
+  if (an && !prefs.quick) toc.push(['contexto', 'Contexto e pergunta'], ['desenho', 'Desenho e população'], ['resultados', 'Resultados'], ['importancia', 'Importância clínica e aplicabilidade'], ['limitacoes', 'Limitações, vieses e conflitos']);
+
   return (
     <article className="mx-auto max-w-6xl px-4 pb-10">
       <EditorialNotice notice={notice} />
@@ -242,11 +270,11 @@ export default function Artigo() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_16.5rem]">
         <div className="article-reading min-w-0">
           <header className="grid gap-3 pb-6">
             <p className="kicker m-0 text-muted">{designLabels[a.studyDesign]} · {a.publicationType}</p>
-            <h1 className="m-0 font-serif text-3xl leading-tight font-bold tracking-tight text-balance sm:text-[2.6rem]">{a.headline}</h1>
+            <h1 className="m-0 font-serif text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-[2.6rem]">{a.headline}</h1>
             <span className="inline-flex flex-wrap items-center gap-1.5">
               <StatusChips a={a} />
               <span className="chip" title="Base onde o estudo foi encontrado">{a.sourceName.replace(/\s*\(.*\)$/, '')}</span>
@@ -259,7 +287,7 @@ export default function Artigo() {
           <details id="sobre" className="publication-details mb-6 border-y border-line py-2">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
               Sobre a publicação · autores, DOI e classificação
-              <span className="publication-toggle ml-auto inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-muted">
+              <span className="publication-toggle ml-auto inline-flex items-center gap-1 text-xs font-normal text-muted">
                 <span className="publication-toggle-label" />
                 <ChevronDown size={14} aria-hidden />
               </span>
@@ -300,14 +328,14 @@ export default function Artigo() {
           )}
 
           {/* Camada 1: leitura rápida */}
-          <section aria-labelledby="rapida" className="rule-strong pt-4">
-            <h2 id="rapida" className="kicker m-0 mb-3 text-ink">Leitura rápida</h2>
+          <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
+            <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 border-l-4 border-primary bg-primary-soft px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
             {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} evidence={a.evidence} design={a.studyDesign} /></div>}
             {an && <div className="mb-5 border-y border-line py-4">
-              <h3 className="m-0 mb-2 font-serif text-xl font-bold">Limitações em destaque</h3>
+              <h3 className="m-0 mb-3 font-serif text-2xl font-semibold">Limitações em destaque</h3>
               {an.limitations.length
-                ? <ul className="m-0 grid gap-2 pl-5">{an.limitations.slice(0, 2).map((l) => <li key={l}>{l}</li>)}</ul>
+                ? <ul className="m-0 grid list-none gap-4 p-0">{an.limitations.slice(0, 2).map((l) => <li key={l}>• {l}</li>)}</ul>
                 : <Missing>Limitações não informadas no material disponível.</Missing>}
               {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-sm">Ver limitações, vieses e conflitos</a>}
             </div>}
@@ -332,23 +360,19 @@ export default function Artigo() {
           {an && !prefs.quick && (
             <div className="mt-6">
               <Section id="contexto" title="Contexto e pergunta">
-                <h3 className="kicker m-0 mb-1 text-muted">Contexto</h3><Text v={an.context} />
-                <h3 className="kicker m-0 mt-4 mb-1 text-muted">Objetivo</h3><Text v={an.objective} />
+                <h3 className="m-0 mb-1 font-sans text-base font-semibold">Contexto</h3><Text v={an.context} />
+                <h3 className={subTitle}>Objetivo</h3><Text v={an.objective} />
               </Section>
               <Section id="desenho" title="Desenho e população">
-                <dl className="m-0 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-                  {[
-                    ['Desenho', designLabels[an.studyDesign]],
-                    ['População', an.population.description],
-                    ['Amostra', an.population.sampleSize?.toLocaleString('pt-BR')],
-                    ['Seguimento', an.population.followUp],
-                    ['Intervenção / exposição', an.interventionOrExposure],
-                    ['Comparador', an.comparator],
-                  ].map(([k, v]) => (
-                    <div key={k}><dt className="kicker text-muted">{k}</dt><dd className="m-0">{v ?? <span className="text-muted italic">não informado</span>}</dd></div>
-                  ))}
-                </dl>
-                <h3 className="kicker m-0 mt-4 mb-1 text-muted">Métodos</h3><Text v={an.methods} />
+                <FactTable rows={[
+                  ['Desenho', designLabels[an.studyDesign]],
+                  ['População', an.population.description],
+                  ['Amostra', an.population.sampleSize?.toLocaleString('pt-BR')],
+                  ['Seguimento', an.population.followUp],
+                  ['Intervenção / exposição', an.interventionOrExposure],
+                  ['Comparador', an.comparator],
+                ]} />
+                <h3 className={subTitle}>Métodos</h3><Text v={an.methods} />
               </Section>
               <Section id="resultados" title="Resultados">
                 <ResultsTable results={an.results} />
@@ -357,16 +381,16 @@ export default function Artigo() {
               </Section>
               <Section id="importancia" title="Importância clínica e aplicabilidade">
                 <Text v={an.clinicalImplications} />
-                <h3 className="kicker m-0 mt-4 mb-1 text-muted">A quem se aplica</h3><Text v={an.applicability} />
+                <h3 className={subTitle}>A quem se aplica</h3><Text v={an.applicability} />
                 <p className="m-0 mt-3 text-xs text-muted">Conteúdo informativo. Não constitui recomendação de conduta para pacientes nem indica mudança de protocolo.</p>
               </Section>
               <Section id="limitacoes" title="Limitações, vieses e conflitos">
-                {an.limitations.length ? <ul className="m-0 grid gap-1 pl-5">{an.limitations.map((l) => <li key={l}>{l}</li>)}</ul> : <Missing />}
-                <dl className="m-0 mt-4 grid gap-3 sm:grid-cols-3">
-                  <div><dt className="kicker text-muted">Risco de viés</dt><dd className="m-0">{an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale : 'Não avaliado formalmente.'}</dd></div>
-                  <div><dt className="kicker text-muted">Financiamento</dt><dd className="m-0">{an.funding ?? <span className="text-muted italic">não informado</span>}</dd></div>
-                  <div><dt className="kicker text-muted">Conflitos de interesse</dt><dd className="m-0">{an.conflictsOfInterest ?? <span className="text-muted italic">não informado</span>}</dd></div>
-                </dl>
+                {an.limitations.length ? <ul className="m-0 grid list-none gap-4 p-0">{an.limitations.map((l) => <li key={l}>• {l}</li>)}</ul> : <Missing />}
+                <div className="mt-5"><FactTable rows={[
+                  ['Risco de viés', an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale : 'Não avaliado formalmente.'],
+                  ['Financiamento', an.funding],
+                  ['Conflitos de interesse', an.conflictsOfInterest],
+                ]} /></div>
               </Section>
             </div>
           )}
@@ -377,7 +401,7 @@ export default function Artigo() {
             </p>
           )}
         </div>
-        <Actions a={a} />
+        <Actions a={a} toc={toc} />
       </div>
     </article>
   );
