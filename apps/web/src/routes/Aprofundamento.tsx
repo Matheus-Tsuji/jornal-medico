@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, BookmarkCheck, ChevronDown, Copy, ExternalLink, Info, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Info, X } from 'lucide-react';
 import { designLabels, explainInput, type ArticleDetail, type DeepBlocks, type DeepDive, type DeepDiveDto, type ExplainFeedback, type KeyResult } from '@jm/contracts';
 import { api, ApiError, fmtDate, fmtVal, useMe } from '../lib/api';
+import { gsap } from 'gsap';
 import { abntReference } from '../lib/abnt';
 import { ErrorState, Loading, PicoTable, StatusChips } from '../components/ui';
-import { Card, CausalityModels, CohortExample, ConfoundingDiagram, MethodFlow, PrecisionTargets, ScopeDiagram } from '../components/DeepDiagrams';
+import { Card, CausalityModels, CohortExample, ConfoundingDiagram, ExternalValidityDots, MethodFlow, PrecisionTargets, RandomizationDiagram, ScopeDiagram } from '../components/DeepDiagrams';
 
 const STEPS = [
   { key: 'resumo', label: 'Resumo', kicker: 'Resumo' },
@@ -199,13 +200,10 @@ function Discussao({ s, b, a }: { s: Section; b: DeepBlocks; a: ArticleDetail })
           </table>
         </Card>
       )}
-      <ConfoundingDiagram c={b.confounding} design={a.studyDesign} />
-      {b.biases.length > 0 && (
-        <>
-          <Sub>Entendendo os vieses</Sub>
-          <div className="grid gap-4">{b.biases.map((x) => <div key={x.title}><p className="m-0 font-semibold text-primary">{x.title}</p><p className="mt-1 mb-0 max-w-[72ch]">{x.text}</p></div>)}</div>
-        </>
-      )}
+      {!b.confounding && (a.studyDesign === 'rct' || a.studyDesign === 'cluster_rct') ? <RandomizationDiagram /> : <ConfoundingDiagram c={b.confounding} design={a.studyDesign} />}
+      <Sub>Entendendo os vieses</Sub>
+      {b.biases.length > 0 && <div className="grid gap-4">{b.biases.map((x) => <div key={x.title}><p className="m-0 font-semibold text-primary">{x.title}</p><p className="mt-1 mb-0 max-w-[72ch]">{x.text}</p></div>)}</div>}
+      <ExternalValidityDots />
       {b.discussionNotes.length > 0 && <div className="mt-8"><TitledList items={b.discussionNotes} /></div>}
     </>
   );
@@ -393,15 +391,20 @@ function Quiz({ quiz, onDone }: { quiz: DeepDive['quiz']; onDone: () => void }) 
       <h3 className="mt-2 mb-4 font-serif text-xl font-semibold">{q.question}</h3>
       <div role="radiogroup" aria-label="Opções" className="grid gap-3">
         {q.options.map((o, j) => {
-          const state = checked ? (j === q.correctIndex ? 'border-primary bg-primary-soft' : j === pick ? 'border-danger bg-danger-soft' : 'border-line bg-surface') : pick === j ? 'border-primary bg-primary-soft' : 'border-line bg-surface';
+          // Depois de conferir: verde = resposta certa, vermelho = a escolha errada (com ícone, não só cor).
+          const right = checked && j === q.correctIndex;
+          const wrong = checked && j === pick && j !== q.correctIndex;
+          const state = right ? 'border-2 border-success bg-success-soft' : wrong ? 'border-2 border-danger bg-danger-soft' : !checked && pick === j ? 'border-2 border-primary bg-primary-soft' : checked ? 'border-line bg-surface opacity-60' : 'border-line bg-surface hover:border-primary';
           return (
-            <button key={o} type="button" role="radio" aria-checked={pick === j} disabled={checked} onClick={() => setPick(j)} className={`flex items-start gap-4 rounded-md border p-4 text-left ${state}`}>
-              <span className="font-semibold text-primary">{'ABCD'[j]}</span><span>{o}</span>
+            <button key={o} type="button" role="radio" aria-checked={pick === j} disabled={checked} onClick={() => setPick(j)} className={`flex items-start gap-4 rounded-md border p-4 text-left transition-colors ${state}`}>
+              <span className={`font-semibold ${right ? 'text-success' : wrong ? 'text-danger' : 'text-primary'}`}>{'ABCD'[j]}</span><span className="flex-1">{o}</span>
+              {right && <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-success"><Check size={16} aria-hidden />Correta</span>}
+              {wrong && <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-danger"><X size={16} aria-hidden />Sua resposta</span>}
             </button>
           );
         })}
       </div>
-      {checked && <p role="status" className="mt-4 mb-0 max-w-[72ch]"><strong>{pick === q.correctIndex ? 'Correto. ' : `Resposta correta: ${'ABCD'[q.correctIndex]}. `}</strong>{q.explanation}</p>}
+      {checked && <p role="status" className={`mt-4 mb-0 max-w-[72ch] rounded-md border-l-4 px-4 py-3 ${pick === q.correctIndex ? 'border-success bg-success-soft' : 'border-danger bg-danger-soft'}`}><strong className={pick === q.correctIndex ? 'text-success' : 'text-danger'}>{pick === q.correctIndex ? 'Você acertou. ' : `Resposta correta: ${'ABCD'[q.correctIndex]}. `}</strong>{q.explanation}</p>}
       <div className="mt-6 flex items-center justify-between gap-3">
         <span className="text-sm text-muted">{checked && last ? `Você acertou ${score} de ${quiz.length}.` : ''}</span>
         {!checked
@@ -414,23 +417,59 @@ function Quiz({ quiz, onDone }: { quiz: DeepDive['quiz']; onDone: () => void }) 
   );
 }
 
+const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Flashcards: o cartão vira em 3D (GSAP, curva power3) e o próximo entra deslizando. */
 function Flashcards({ cards }: { cards: DeepDive['flashcards'] }) {
   const [queue, setQueue] = useState(cards.map((_, i) => i));
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const inner = useRef<HTMLDivElement>(null);
   if (!queue.length) return <div className="rounded-lg bg-primary-soft p-6"><p className="m-0 font-semibold">Revisão concluída.</p><p className="mt-1 mb-0 text-sm">Você revisou {done} cartões deste estudo.</p><button type="button" className="btn btn-ghost mt-4" onClick={() => { setQueue(cards.map((_, i) => i)); setDone(0); }}>Revisar de novo</button></div>;
   const c = cards[queue[0]!]!;
-  const next = (later: boolean) => { setFlipped(false); setQueue(([h, ...rest]) => (later ? [...rest, h!] : rest)); if (!later) setDone((n) => n + 1); };
+  const k = reduceMotion() ? 0 : 1;
+  const flip = () => {
+    const to = !flipped;
+    setFlipped(to);
+    gsap.to(inner.current, { rotationY: to ? 180 : 0, duration: 0.7 * k, ease: 'power3.inOut' });
+  };
+  const next = (later: boolean) => {
+    const el = inner.current;
+    if (!el || busy) return;
+    setBusy(true);
+    gsap.to(el, {
+      x: later ? 80 : -80, opacity: 0, duration: 0.22 * k, ease: 'power2.in',
+      onComplete: () => {
+        gsap.set(el, { rotationY: 0, x: later ? -80 : 80 });
+        setFlipped(false);
+        setQueue(([h, ...rest]) => (later ? [...rest, h!] : rest));
+        if (!later) setDone((n) => n + 1);
+        gsap.to(el, { x: 0, opacity: 1, duration: 0.4 * k, ease: 'power3.out', onComplete: () => setBusy(false) });
+      },
+    });
+  };
+  const face = 'col-start-1 row-start-1 grid min-h-64 place-items-center rounded-lg p-8 text-center [backface-visibility:hidden]';
   return (
     <>
-      <div className={`grid min-h-64 place-items-center rounded-lg p-8 text-center ${flipped ? 'bg-primary-soft text-ink' : 'bg-primary text-on-primary'}`} aria-live="polite">
-        <p className="kicker m-0 w-full border-b border-current/30 pb-3 text-left opacity-90">{flipped ? 'Resposta' : `Cartão ${done + 1} de ${cards.length}`} · {c.topic}</p>
-        <p className="my-6 max-w-[40ch] font-serif text-2xl leading-snug font-semibold">{flipped ? c.back : c.front}</p>
-        <button type="button" className="btn bg-surface text-ink" onClick={() => setFlipped((f) => !f)}>{flipped ? 'Ver pergunta' : 'Virar cartão'}</button>
+      <div className="[perspective:1200px]">
+        <div ref={inner} className="grid [transform-style:preserve-3d]">
+          <div className={`${face} bg-primary text-on-primary`} aria-hidden={flipped}>
+            <p className="kicker m-0 w-full border-b border-current/30 pb-3 text-left opacity-90">Cartão {done + 1} de {cards.length} · {c.topic}</p>
+            <p className="my-6 max-w-[40ch] font-serif text-2xl leading-snug font-semibold">{c.front}</p>
+            <button type="button" tabIndex={flipped ? -1 : 0} className="btn bg-surface text-ink" onClick={flip}>Virar cartão</button>
+          </div>
+          <div className={`${face} border-2 border-primary bg-surface text-ink [transform:rotateY(180deg)]`} aria-hidden={!flipped}>
+            <p className="kicker m-0 w-full border-b border-line pb-3 text-left text-primary">Resposta · {c.topic}</p>
+            <p className="my-6 max-w-[40ch] font-serif text-2xl leading-snug font-semibold">{c.back}</p>
+            <button type="button" tabIndex={flipped ? 0 : -1} className="btn btn-ghost" onClick={flip}>Ver pergunta</button>
+          </div>
+        </div>
       </div>
+      <p className="sr-only" aria-live="polite">{flipped ? `Resposta: ${c.back}` : `Pergunta: ${c.front}`}</p>
       <div className="mt-4 flex justify-between gap-3">
-        <button type="button" className="btn btn-ghost" onClick={() => next(true)}>Revisar depois</button>
-        <button type="button" className="btn btn-primary" onClick={() => next(false)}>{queue.length === 1 ? 'Concluir revisão' : 'Próximo cartão'}</button>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => next(true)}>Revisar depois</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => next(false)}>{queue.length === 1 ? 'Concluir revisão' : 'Próximo cartão'}</button>
       </div>
     </>
   );
@@ -453,7 +492,7 @@ function StepNav({ step, go }: { step: StepKey; go: (k: StepKey) => void }) {
     </div>
   );
   return (
-    <nav aria-label="Leitura guiada" className="grid content-start gap-6 lg:sticky lg:top-16 lg:self-start">
+    <nav aria-label="Leitura guiada" className="grid content-start gap-6 lg:sticky lg:top-[calc(var(--deep-top,0px)+var(--deep-head,0px)+1.5rem)] lg:max-h-[calc(100dvh-var(--deep-top,0px)-var(--deep-head,0px)-2rem)] lg:self-start lg:overflow-y-auto">
       <p className="kicker m-0 text-muted">Leitura guiada</p>
       {group('Compreensão da publicação', 0, 7)}
       <div className="border-t border-line pt-5">{group('Interação e consolidação', 7, 10)}</div>
@@ -495,9 +534,26 @@ export default function Aprofundamento() {
   const [sp, setSp] = useSearchParams();
   const me = useMe();
   const step = (STEPS.find((s) => s.key === sp.get('secao'))?.key ?? 'resumo') as StepKey;
-  const go = (k: StepKey) => { setSp({ secao: k }, { replace: true }); window.scrollTo({ top: 0 }); };
+  const go = (k: StepKey) => { setSp({ secao: k }, { replace: true }); window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' }); };
   const article = useQuery({ queryKey: ['article', slug, me.data?.id ?? 'anon'], queryFn: () => api<ArticleDetail>(`/articles/${slug}`) });
   const deep = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!article.data && !article.data.locked, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
+  const pageRef = useRef<HTMLElement>(null);
+  const headRef = useRef<HTMLElement>(null);
+  // Mede a barra de seções do site e o cabeçalho do estudo para empilhar os elementos fixos sem sobreposição.
+  useEffect(() => {
+    const page = pageRef.current, head = headRef.current;
+    if (!page || !head) return;
+    const nav = document.querySelector<HTMLElement>('[data-sticky-nav]');
+    const sync = () => {
+      page.style.setProperty('--deep-top', `${nav && getComputedStyle(nav).position === 'sticky' ? nav.offsetHeight : 0}px`);
+      page.style.setProperty('--deep-head', `${head.offsetHeight}px`);
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(head);
+    if (nav) ro.observe(nav);
+    return () => ro.disconnect();
+  });
   const qc = useQueryClient();
   const gen = useMutation({
     mutationFn: () => api<{ status: string }>(`/articles/${slug}/aprofundamento`, { method: 'POST' }),
@@ -525,7 +581,7 @@ export default function Aprofundamento() {
     const sec = step in d.sections ? d.sections[step as keyof DeepDive['sections']] : null;
     const b = d.blocks;
     body = step === 'resultados' && sec ? <Resultados s={sec} d={d} a={a} />
-      : step === 'resumo' && sec ? <SectionBody s={sec} after={b.resumoClosing && <div className="mt-6"><Paras items={[b.resumoClosing]} /></div>} />
+      : step === 'resumo' && sec ? <SectionBody s={sec} after={<>{!sec.highlight && a.keyResult && <EffectScale k={a.keyResult} kind={a.analysis?.results.find((r) => r.outcome === a.keyResult?.outcome)?.measureKind} />}{b.resumoClosing && <div className="mt-6"><Paras items={[b.resumoClosing]} /></div>}</>} />
       : step === 'introducao' && sec ? <Introducao s={sec} b={b} a={a} />
       : step === 'metodologia' && sec ? <Metodologia s={sec} b={b} a={a} />
       : step === 'discussao' && sec ? <Discussao s={sec} b={b} a={a} />
@@ -541,11 +597,12 @@ export default function Aprofundamento() {
   const idx = STEPS.findIndex((s) => s.key === step);
 
   return (
-    <article className="mx-auto max-w-6xl px-4 pb-16">
-      <header className="flex flex-col gap-4 border-b border-line pt-6 pb-6 md:flex-row md:items-end md:justify-between md:gap-8">
+    <article ref={pageRef} className="mx-auto max-w-6xl px-4 pb-16">
+      {/* No desktop, título e barra lateral ficam fixos; só o corpo da seção rola (pedido do Matheus, 2026-11-30). */}
+      <header ref={headRef} className="flex flex-col gap-4 border-b border-line bg-paper pt-6 pb-6 md:flex-row md:items-end md:justify-between md:gap-8 lg:sticky lg:top-[var(--deep-top,0px)] lg:z-10">
         <div className="grid min-w-0 gap-2 md:flex-1">
           <p className="kicker m-0 text-muted">{designLabels[a.studyDesign]} · {a.publicationType}</p>
-          <h1 className="m-0 font-serif text-2xl leading-tight font-semibold text-balance md:text-3xl">{a.headline}</h1>
+          <h1 title={a.headline} className="m-0 font-serif text-2xl leading-tight font-semibold text-balance md:text-3xl lg:line-clamp-2">{a.headline}</h1>
           <span className="inline-flex flex-wrap items-center gap-1.5"><StatusChips a={a} /><span className="chip">{a.sourceName.replace(/\s*\(.*\)$/, '')}</span>{a.pubDate && <span className="chip">{fmtDate(a.pubDate)}</span>}</span>
           {a.journal && <p className="m-0 text-sm text-muted italic">{a.journal}</p>}
         </div>

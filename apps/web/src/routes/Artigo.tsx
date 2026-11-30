@@ -5,7 +5,7 @@ import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDo
 import { designLabels, type ArticleDetail, type CommentDto, type EvidenceResultDto } from '@jm/contracts';
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
-import { ErrorState, KeyResultPanel, Loading, PicoTable, StatusChips } from '../components/ui';
+import { ErrorState, KeyResultPanel, Loading, StatusChips } from '../components/ui';
 import { EditorialNotice, type NoticeContent } from '../components/EditorialNotice';
 import { abntReference } from '../lib/abnt';
 
@@ -283,7 +283,6 @@ export default function Artigo() {
       : null;
 
   const toc: [string, string][] = [['rapida', 'Leitura rápida']];
-  if (a.keyResult) toc.push(['pico', 'Pergunta do estudo (PICO/PECO)']);
   if (an && !prefs.quick) toc.push(['contexto', 'Contexto e pergunta'], ['desenho', 'Desenho e população'], ['resultados', 'Resultados'], ['importancia', 'Importância clínica e aplicabilidade'], ['limitacoes', 'Limitações, vieses e conflitos']);
 
   return (
@@ -382,7 +381,6 @@ export default function Artigo() {
                 : <Missing>Limitações não informadas no material disponível.</Missing>}
               {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-sm">Ver limitações, vieses e conflitos</a>}
             </div>}
-            {a.keyResult && <PicoTable k={a.keyResult} design={a.studyDesign} />}
             <div className="prose-jm font-serif text-[1.08rem]"><p>{a.summary}</p></div>
             <p className="m-0 text-xs text-muted">
               {an?.inputScope === 'abstract_only' || a.accessStatus === 'abstract_only' ? 'Análise baseada somente no abstract.' : an?.inputScope === 'full_text' ? 'Análise baseada no texto integral autorizado.' : ''}

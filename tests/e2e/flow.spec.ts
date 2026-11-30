@@ -52,11 +52,9 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
   const metrics = mainResult.getByRole('table', { name: 'Dados do resultado geral' });
   await expect(metrics.getByRole('columnheader')).toHaveText(['HR', 'IC 95%', 'p-valor']);
   await expect(metrics).toContainText('0,64 a 0,95');
-  const pico = page.getByRole('table', { name: /Pergunta do estudo no formato/ });
-  await expect(pico.getByRole('rowheader', { name: 'População' })).toBeVisible();
+  // O PICO/PECO saiu da página do artigo (fica no modo aprofundamento).
+  await expect(page.getByRole('table', { name: /Pergunta do estudo no formato/ })).toHaveCount(0);
   await expect(mainResult.getByRole('table')).toHaveCount(1);
-  const limitations = page.getByRole('heading', { name: 'Limitações em destaque' });
-  expect((await pico.boundingBox())!.y).toBeGreaterThan((await limitations.boundingBox())!.y);
   await page.getByRole('link', { name: 'Ver limitações, vieses e conflitos' }).click();
   await expect(page).toHaveURL(/#limitacoes$/);
   await expect(page.getByRole('heading', { name: 'Limitações, vieses e conflitos' })).toBeInViewport();
@@ -274,7 +272,7 @@ test('modo aprofundamento: leitura guiada, quiz e flashcards do estudo de demons
   await page.goto('/artigos/demo-001/aprofundamento?secao=quiz');
   await page.getByRole('radio', { name: /ritmo menor no grupo intensivo/ }).click();
   await page.getByRole('button', { name: 'Conferir resposta' }).click();
-  await expect(page.getByText('Correto.', { exact: false })).toBeVisible();
+  await expect(page.getByText(/Você acertou\.|Resposta correta:/)).toBeVisible();
   await page.goto('/artigos/demo-001/aprofundamento?secao=flashcards');
   await page.getByRole('button', { name: 'Virar cartão' }).click();
   await expect(page.getByRole('button', { name: 'Ver pergunta' })).toBeVisible();

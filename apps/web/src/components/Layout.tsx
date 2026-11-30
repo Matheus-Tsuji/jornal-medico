@@ -142,7 +142,7 @@ function MobileAction() {
 
 function Masthead({ prefs }: { prefs: LayoutCtx }) {
   const path = useLocation().pathname;
-  const internal = path.startsWith('/admin') || /^\/artigos\/[^/]+$/.test(path); // painel interno e artigo: sem a barra de seções (Figma 10 e 23–33)
+  const internal = path.startsWith('/admin'); // painel interno: sem a barra de seções (Figma 23–33). No artigo ela fica (pedido do Matheus, 2026-11-30).
   // Cadastro e modo aprofundamento: no celular o Figma mostra só o logo (sem Planos, menu nem barra de seções).
   const lean = /^\/cadastro|^\/perfil\/(formacao|interesses)|\/aprofundamento$/.test(path); 
   return (
@@ -167,7 +167,7 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
         </div>
       </div>
     </header>
-    {!internal && <div className={`sticky top-0 z-20 border-b border-line bg-paper ${lean ? 'max-lg:hidden' : ''}`}>
+    {!internal && <div data-sticky-nav className={`sticky top-0 z-20 border-b border-line bg-paper ${lean ? 'max-lg:hidden' : ''}`}>
       <div className="mx-auto flex max-w-6xl items-center">
         <Link to="/jornal" className="nav-seal shrink-0 pl-3" aria-label="Indi — edição de hoje" tabIndex={-1}><IndiMark height={30} /></Link>
         <div className="min-w-0 flex-1"><AreaNav /></div>

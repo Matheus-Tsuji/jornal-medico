@@ -166,3 +166,43 @@ export function PrecisionTargets() {
     </div>
   );
 }
+
+/** Ensaios randomizados (Figma 13.5, leitura crítica): o sorteio distribui os fatores de confusão entre os grupos. */
+export function RandomizationDiagram() {
+  return (
+    <Card kicker="Leitura crítica · ensaio randomizado" title="Por que o sorteio protege contra o confundimento?" sub="Fatores conhecidos e desconhecidos tendem a se distribuir igualmente entre os grupos."
+      caption="Ainda assim, perdas de seguimento, falta de cegamento e desvios do protocolo podem introduzir vieses depois do sorteio.">
+      <div className="mx-auto grid max-w-lg gap-2">
+        <Box strong>Participantes elegíveis</Box>
+        <Arrow down />
+        <div className="mx-auto w-44"><Box sub="Randomização">Sorteio</Box></div>
+        <div className="grid grid-cols-2 text-center text-primary" aria-hidden><span>↙</span><span>↘</span></div>
+        <div className="grid grid-cols-2 gap-6"><Box sub="Intervenção">Grupo A</Box><Box sub="Comparador">Grupo B</Box></div>
+        <div className="grid grid-cols-2 gap-6" aria-hidden>{[0, 1].map((g) => <Dots key={g} n={10} tone="bg-muted/60" />)}</div>
+        <p className="m-0 text-center text-sm font-semibold">Grupos comparáveis no início do estudo</p>
+      </div>
+    </Card>
+  );
+}
+
+/** Entendendo os vieses (Figma 13.5): desempenho na população original × população independente. */
+export function ExternalValidityDots() {
+  const grid = (seed: number, faded: boolean) => (
+    <div className="grid grid-cols-6 gap-3 rounded-lg bg-line/50 p-5" aria-hidden>
+      {Array.from({ length: 24 }, (_, i) => {
+        const hit = (i * 7 + seed) % 5 < 2;
+        return <span key={i} className={`size-3.5 rounded-full ${hit ? (faded && i % 3 === 0 ? 'bg-primary/40' : 'bg-primary') : 'bg-muted/50'}`} />;
+      })}
+    </div>
+  );
+  return (
+    <figure className="m-0 mt-4">
+      <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
+        <div className="grid gap-2 text-center">{grid(1, false)}<span className="text-sm font-semibold">População original</span></div>
+        <span aria-hidden className="text-center text-xl text-primary max-sm:rotate-90">→</span>
+        <div className="grid gap-2 text-center">{grid(4, true)}<span className="text-sm font-semibold">População independente</span><span className="text-xs text-primary">Desempenho a verificar</span></div>
+      </div>
+      <figcaption className="mt-3 text-xs text-muted">Representação conceitual da validade externa: um resultado obtido numa população pode não se repetir em outra.</figcaption>
+    </figure>
+  );
+}
