@@ -31,7 +31,7 @@ export default function Congressos() {
       <h1 className="m-0 font-serif text-4xl font-bold">Congressos</h1>
       <p className="mt-2 text-muted">Congressos médicos no Brasil com data confirmada. Confira sempre no site oficial antes de se inscrever ou viajar.</p>
       {[...porMes].map(([mes, lista]) => (
-        <section key={mes} className="rule-strong mt-6 pt-3" aria-label={mes}>
+        <section key={mes} className="mt-6 pt-1" aria-label={mes}>
           <h2 className="kicker m-0 mb-3 text-ink first-letter:uppercase">{mes}</h2>
           <ul className="m-0 grid list-none gap-3 p-0">
             {lista.map((c) => (
