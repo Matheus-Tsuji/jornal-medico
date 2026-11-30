@@ -15,8 +15,8 @@ export default function PerfilPublico() {
     return (
       <div className="mx-auto grid max-w-3xl gap-3 px-4 py-16 text-center">
         <h1 className="m-0 font-serif text-3xl font-bold">Perfil não encontrado</h1>
-        <p className="m-0 text-muted">Este perfil não existe ou não é público.</p>
-        <p className="m-0"><Link to="/jornal" className="link">Voltar para a capa</Link></p>
+        <p className="m-0 text-muted">Este perfil não existe ou foi encerrado.</p>
+        <p className="m-0"><Link to="/comunidade" className="link">Voltar para a Comunidade</Link></p>
       </div>
     );
   }
@@ -33,7 +33,7 @@ export default function PerfilPublico() {
             <Avatar name={p.displayName} url={p.avatarUrl} />
             <div className="grid min-w-0 flex-1 gap-1">
               <h1 className="m-0 text-3xl font-bold">{p.displayName}</h1>
-              <p className="m-0 text-sm text-primary">{[p.headline, 'Perfil público'].filter(Boolean).join(' · ')}</p>
+              <p className="m-0 text-sm text-primary">{[p.headline, p.isPublic ? 'Perfil público' : 'Perfil privado'].filter(Boolean).join(' · ')}</p>
               {socials.length > 0 && (
                 <SocialLinks socials={p.socials} nofollow />
               )}
@@ -42,7 +42,7 @@ export default function PerfilPublico() {
           {p.about && <section className="pf-block pf-block-soft"><h2 className="pf-block-title">Sobre {first}</h2><p className="m-0 whitespace-pre-line text-sm text-muted">{p.about}</p></section>}
           {p.education.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Formação e especializações</h2><p className="m-0 text-sm font-medium">{p.education.join(' · ')}</p></section>}
           {p.certificates.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Certificados</h2><ul className="m-0 grid list-none gap-0.5 p-0 text-sm">{p.certificates.map((c) => <li key={c}>{c}</li>)}</ul></section>}
-          {empty && <p className="pf-block-hint px-1">Este leitor ainda não preencheu o perfil profissional.</p>}
+          {empty && <p className="pf-block-hint px-1">{p.isPublic ? 'Este leitor ainda não preencheu o perfil profissional.' : 'Este leitor mantém o perfil privado: só o nome aparece na Comunidade.'}</p>}
         </div>
 
         {p.publications.length > 0 && (
@@ -75,32 +75,25 @@ export default function PerfilPublico() {
   );
 }
 
-/** TEMPORÁRIO (2026-11-26): aba "Perfis (teste)" para abrir os perfis públicos e testar as telas. Remover depois. */
+/** Comunidade: todas as contas com e-mail; perfis públicos mostram especialidade e foto. */
 export function ListaPerfis() {
   const q = useQuery({ queryKey: ['/profiles'], queryFn: () => api<{ items: ProfileListItem[] }>('/profiles') });
   return (
     <div className="mx-auto grid max-w-6xl gap-4 px-4 py-8">
       <header className="grid gap-1">
-        <h1 className="m-0 font-serif text-3xl font-bold">Perfis (teste)</h1>
-        <p className="m-0 text-sm text-muted">Aba temporária para testar as telas. Aparecem todas as contas; só os perfis públicos abrem. <Link to="/perfil" className="link">Abrir o meu perfil</Link></p>
+        <h1 className="m-0 font-serif text-3xl font-bold">Comunidade</h1>
+        <p className="m-0 text-sm text-muted">Médicos, dentistas e estudantes que leem o Index Discovery. <Link to="/perfil" className="link">Abrir o meu perfil</Link></p>
       </header>
       {q.isLoading ? <Loading /> : (q.data?.items.length ?? 0) === 0
-        ? <p className="pf-card m-0 text-sm text-muted">Nenhum perfil público ainda. Em <Link to="/perfil" className="link">Meu perfil</Link>, marque "Perfil público" para o seu aparecer aqui.</p>
+        ? <p className="pf-card m-0 text-sm text-muted">Ainda não há leitores com conta. <Link to="/perfil" className="link">Abrir o meu perfil</Link></p>
         : (
           <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
             {q.data!.items.map((p) => (
               <li key={p.id}>
-                {p.isPublic ? (
-                  <Link to={`/perfil/${p.id}`} className="pf-tile">
-                    <span className="pf-tile-letter overflow-hidden" aria-hidden>{p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-full object-cover" /> : p.displayName[0]!.toUpperCase()}</span>
-                    <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">{p.headline ?? 'Sem especialidade informada'}</span></span>
-                  </Link>
-                ) : (
-                  <div className="pf-tile opacity-70" aria-label={`${p.displayName}: perfil privado`}>
-                    <span className="pf-tile-letter" aria-hidden>{p.displayName[0]!.toUpperCase()}</span>
-                    <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">Perfil privado</span></span>
-                  </div>
-                )}
+                <Link to={`/perfil/${p.id}`} className="pf-tile">
+                  <span className="pf-tile-letter overflow-hidden" aria-hidden>{p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-full object-cover" /> : p.displayName[0]!.toUpperCase()}</span>
+                  <span className="grid"><span className="font-semibold">{p.displayName}</span><span className="text-xs text-muted">{p.isPublic ? (p.headline ?? 'Sem especialidade informada') : 'Perfil privado'}</span></span>
+                </Link>
               </li>
             ))}
           </ul>

@@ -22,7 +22,7 @@ function ReaderCard() {
   const name = !u || u.isGuest ? 'Visitante' : u.displayName ?? u.email.split('@')[0]!;
   return (
     <div className="reader-card">
-      <span className="reader-avatar" aria-hidden>{name[0]!.toUpperCase()}</span>
+      <span className="reader-avatar overflow-hidden" aria-hidden>{u.avatarUrl ? <img src={u.avatarUrl} alt="" className="size-full object-cover" /> : name[0]!.toUpperCase()}</span>
       <div className="grid gap-0.5">
         <Link to="/perfil" className="text-sm font-semibold text-ink no-underline hover:underline">{name}</Link>
         {guest
@@ -56,7 +56,7 @@ function MobileMenu({ prefs }: { prefs: LayoutCtx }) {
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
-  const sections: [string, string][] = [['/jornal', 'Hoje'], ['/congressos', 'Congressos'], ['/perfis', 'Perfis (teste)'], ...areas.map((a) => [`/areas/${a.slug}`, a.label] as [string, string]), ['/regulacao', 'Saúde pública e regulação'], ['/publicacoes', 'Publicações científicas']];
+  const sections: [string, string][] = [['/jornal', 'Hoje'], ['/congressos', 'Congressos'], ['/comunidade', 'Comunidade'], ...areas.map((a) => [`/areas/${a.slug}`, a.label] as [string, string]), ['/regulacao', 'Saúde pública e regulação'], ['/publicacoes', 'Publicações científicas']];
   return (
     <>
       {/* O .btn define display; o wrapper é que some no computador (md:hidden no próprio botão perdia para o .btn). */}
@@ -73,7 +73,7 @@ function MobileMenu({ prefs }: { prefs: LayoutCtx }) {
           </div>
 
           <Link to="/perfil" className="mobile-menu-user">
-            <span className="reader-avatar" aria-hidden>{name[0]!.toUpperCase()}</span>
+            <span className="reader-avatar overflow-hidden" aria-hidden>{me.data?.avatarUrl ? <img src={me.data.avatarUrl} alt="" className="size-full object-cover" /> : name[0]!.toUpperCase()}</span>
             <span className="grid flex-1"><span className="font-semibold">{name}</span><span className="text-xs text-muted">{guest ? 'Entre para personalizar sua capa' : 'Ver meu perfil'}</span></span>
             <ChevronRight size={18} aria-hidden className="text-muted" />
           </Link>
@@ -215,7 +215,7 @@ function AreaNav() {
         <NavLink to="/jornal" className={cls} end>Hoje</NavLink>
         <NavLink to="/congressos" className={cls}>Congressos</NavLink>
         {/* TEMPORÁRIO (pedido do Matheus, 2026-11-26): lista de perfis públicos para testar as telas. Remover depois. */}
-        <NavLink to="/perfis" className={cls}>Perfis (teste)</NavLink>
+        <NavLink to="/comunidade" className={cls}>Comunidade</NavLink>
         {areas.map((a) => (
           <NavLink key={a.slug} to={`/areas/${a.slug}`} className={cls}>
             {a.label}

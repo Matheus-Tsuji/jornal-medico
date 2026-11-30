@@ -83,8 +83,9 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 2px;
 }
+/* Botões: anel de foco que acompanha o arredondado (antes o contorno retangular parecia uma borda dupla torta). */
+.btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-primary); }
 /* Campos de texto: sem o contorno duplo do navegador; borda na cor da marca e um halo suave (padrão de Stripe/Linear). */
 :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { outline: none; border-radius: inherit; }
 :is(.input, .topic-search, textarea, select):focus-within,
@@ -403,7 +404,7 @@ section[id] { scroll-margin-top: 4.5rem; }
 }
 
 .login-card { display: inline-flex; }
-@media (min-width: 1024px) { .login-card { padding: 0.5rem 0.75rem; border: 1px solid #e2d9c6; border-radius: 0.75rem; background: var(--color-surface, #fbf8f1); } }
+/* Visitante: só o botão Entrar, sem a moldura do cartão do leitor (parecia uma borda dupla). */
 
 /* Popup de atualização editorial: fundo escurecido sobre tudo, inclusive o cabeçalho (comentário do Figma, 2026-11-30). */
 .editorial-notice { width: min(40rem, calc(100% - 2rem)); max-width: none; margin: auto; padding: 0; border: 0; background: transparent; color: inherit; }
@@ -473,3 +474,8 @@ button:not(:disabled), [role='button'], summary, label:has(> input[type='checkbo
 .modal-pop[open]::backdrop { animation: jm-fade .3s ease both; }
 @keyframes jm-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .modal-pop[open], .modal-pop[open]::backdrop { animation: none; } }
+
+/* Botão principal: mais presença (altura, arredondado e sombra leve), como os CTAs de Stripe e Linear. */
+.btn-primary { min-height: 48px; border-radius: 8px; font-size: 0.95rem; box-shadow: 0 1px 2px rgb(20 18 15 / .12), inset 0 1px 0 rgb(255 255 255 / .12); }
+.btn-primary:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--color-primary) 88%, var(--color-ink)); box-shadow: 0 4px 14px color-mix(in srgb, var(--color-primary) 30%, transparent); }
+.plan-card-featured .btn-primary:hover:not(:disabled) { background: var(--color-gold); color: #1c1a17; box-shadow: none; }

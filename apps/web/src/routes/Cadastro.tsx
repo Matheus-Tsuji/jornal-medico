@@ -12,7 +12,7 @@ import { Loading } from '../components/ui';
 function Shell({ kicker, title, lead, back, children }: { kicker?: string; title: string; lead?: string; back?: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:py-14">
-      <header>
+      <header className="md:sticky md:top-20 md:self-start">
         {back}
         {kicker && <p className="kicker m-0 text-muted">{kicker}</p>}
         <h1 className="mt-2 mb-0 font-serif text-3xl leading-tight font-semibold">{title}</h1>

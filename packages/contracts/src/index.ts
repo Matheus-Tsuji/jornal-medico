@@ -67,6 +67,8 @@ export interface PublicProfile {
   id: string;
   displayName: string;
   avatarUrl: string | null;
+  /** false: o leitor não publicou o perfil; só o nome aparece. */
+  isPublic: boolean;
   headline: string | null;
   about: string | null;
   education: string[];

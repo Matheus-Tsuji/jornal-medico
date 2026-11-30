@@ -16,7 +16,10 @@ describe('perfil profissional e perfil público', () => {
     expect(saved.json().details.about).toBe('Texto de teste (fictício).');
     const id = saved.json().id as string;
 
-    expect((await app.inject({ url: `/api/v1/profiles/${id}` })).statusCode).toBe(404); // privado
+    // Privado: abre na Comunidade só com o nome (sem sobre, publicações, redes nem interesses).
+    const priv = (await app.inject({ url: `/api/v1/profiles/${id}` })).json();
+    expect(priv).toMatchObject({ isPublic: false, about: null, publications: [], interests: [], avatarUrl: null });
+    expect(JSON.stringify(priv)).not.toContain('Texto de teste');
     await app.inject({ method: 'PUT', url: '/api/v1/me/details', headers: H, cookies: ana, payload: { ...details, isPublic: true } });
     const pub = await app.inject({ url: `/api/v1/profiles/${id}` });
     expect(pub.statusCode).toBe(200);

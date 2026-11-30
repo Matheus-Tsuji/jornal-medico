@@ -210,7 +210,8 @@ export function PageTitle({ kicker, title, children }: { kicker?: string; title:
 export function AuthShell({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] md:gap-16 md:py-16">
-      <header>
+      {/* Título e texto ficam parados enquanto o formulário rola (pedido do Matheus, 2026-11-30). */}
+      <header className="md:sticky md:top-20 md:self-start">
         <span className="mb-5 block h-0.5 w-8 bg-primary" aria-hidden />
         <h1 className="m-0 font-serif text-3xl font-semibold">{title}</h1>
         {lead && <p className="mt-3 mb-0 max-w-[36ch] text-sm text-muted">{lead}</p>}

@@ -61,7 +61,7 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return me(u.id);
   });
 
-  // TEMPORÁRIO (aba "Perfis (teste)"): todas as contas com e-mail, para testar as telas (pedido do Matheus, 2026-11-30).
+  // Comunidade: todas as contas com e-mail (pedido do Matheus, 2026-11-30).
   // Sem e-mail; quem não ligou "Perfil público" aparece só com o nome, e a página dele continua fechada.
   app.get('/profiles', async (): Promise<{ items: ProfileListItem[] }> => ({
     items: db.all<{ id: string; display_name: string | null; profile_details: string | null; profile_public: number; avatar_updated_at: string | null }>(
@@ -98,16 +98,21 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return reply.send(Buffer.from(r.avatar_data_base64, 'base64'));
   });
 
-  // Perfil de outro usuário: só existe para quem o tornou público. Nunca expõe e-mail nem atividade de leitura.
+  // Perfil na Comunidade: qualquer conta com e-mail abre. Quem não tornou o perfil público aparece só com o nome
+  // (sem foto, especialidade, redes nem interesses). Nunca expõe e-mail nem atividade de leitura.
   app.get('/profiles/:id', async (req): Promise<PublicProfile> => {
     const { id: pid } = z.object({ id: z.string().max(64) }).parse(req.params);
-    const u = db.get<{ id: string; display_name: string | null; profile_details: string | null; avatar_updated_at: string | null }>(
-      "SELECT id, display_name, profile_details, avatar_updated_at FROM users WHERE id = ? AND is_guest = 0 AND status = 'active' AND profile_public = 1", pid,
+    const u = db.get<{ id: string; display_name: string | null; profile_details: string | null; avatar_updated_at: string | null; profile_public: number }>(
+      "SELECT id, display_name, profile_details, avatar_updated_at, profile_public FROM users WHERE id = ? AND is_guest = 0 AND status = 'active'", pid,
     );
-    if (!u) throw new AppError(404, 'not_found', 'Perfil não encontrado ou não é público.');
+    if (!u) throw new AppError(404, 'not_found', 'Perfil não encontrado.');
+    const name = u.display_name ?? 'Leitor do Indi';
+    if (u.profile_public !== 1) {
+      return { id: u.id, displayName: name, avatarUrl: null, isPublic: false, headline: null, about: null, education: [], certificates: [], publications: [], socials: emptyProfileDetails.socials, interests: [] };
+    }
     const d = detailsOf(u.profile_details);
     return {
-      id: u.id, displayName: u.display_name ?? 'Leitor do Indi', avatarUrl: avatarUrlOf(u.id, u.avatar_updated_at), headline: d.headline, about: d.about, education: d.education,
+      id: u.id, displayName: name, avatarUrl: avatarUrlOf(u.id, u.avatar_updated_at), isPublic: true, headline: d.headline, about: d.about, education: d.education,
       certificates: d.certificates, publications: d.publications, socials: d.socials,
       interests: db.all<{ slug: string; label_pt: string }>('SELECT t.slug, t.label_pt FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ? AND p.follow = 1 ORDER BY t.sort', u.id)
         .map((t) => ({ slug: t.slug, label: t.label_pt })),

@@ -80,7 +80,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-const Missing = ({ children = 'Não informado no material disponível.' }: { children?: ReactNode }) => <p className="m-0 text-muted italic">{children}</p>;
+const Missing = ({ children = 'Não informado no material disponível ou não se aplica a esse desenho de estudo.' }: { children?: ReactNode }) => <p className="m-0 text-muted italic">{children}</p>;
 const Text = ({ v }: { v: string | null | undefined }) => (v ? <p className="m-0 max-w-[68ch] leading-relaxed">{v}</p> : <Missing />);
 
 function ResultsTable({ results }: { results: EvidenceResultDto[] }) {
