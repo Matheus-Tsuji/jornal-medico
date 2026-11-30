@@ -6,11 +6,11 @@ import { Check, Search, X } from 'lucide-react';
 // cartões e temas como chips; busca atravessa tudo; os escolhidos ficam visíveis no topo e saem com um toque.
 // Cada chip é um checkbox nativo escondido dentro do <label> (teclado, leitor de tela e testes continuam funcionando).
 
-function Chip({ t, checked, onToggle, strong = false }: { t: Topic; checked: boolean; onToggle: (slug: string) => void; strong?: boolean }) {
+function Chip({ t, checked, onToggle, strong = false, tone = '', plain = false }: { t: Topic; checked: boolean; onToggle: (slug: string) => void; strong?: boolean; tone?: 'tag' | 'box' | ''; plain?: boolean }) {
   return (
-    <label className={`topic-chip ${checked ? 'is-on' : ''} ${strong ? 'is-strong' : ''}`}>
+    <label className={`topic-chip ${checked ? 'is-on' : ''} ${strong ? 'is-strong' : ''} ${tone ? `is-${tone}` : ''}`}>
       <input type="checkbox" className="topic-chip-input" checked={checked} onChange={() => onToggle(t.slug)} />
-      {checked && <Check size={14} aria-hidden />}
+      {checked && !plain && <Check size={14} aria-hidden />}
       <span>{t.label}</span>
     </label>
   );
@@ -40,8 +40,8 @@ export default function TopicPicker({ topics, value, onChange, variant = 'abas' 
 
   return (
     <div className="grid gap-5">
-      {/* Escolhidos */}
-      <div className="topic-selected" aria-live="polite">
+      {/* Escolhidos (a lista do Figma 20 não tem este bloco: mostra só a contagem no fim) */}
+      {variant !== 'lista' && <div className="topic-selected" aria-live="polite">
         {value.length === 0 ? (
           <p className="m-0 text-sm text-muted">Nenhum tema escolhido ainda. Toque nos temas abaixo para seguir.</p>
         ) : (
@@ -57,13 +57,13 @@ export default function TopicPicker({ topics, value, onChange, variant = 'abas' 
             </div>
           </>
         )}
-      </div>
+      </div>}
 
       {/* Busca */}
-      <label className="topic-search">
-        <Search size={18} aria-hidden className="text-muted" />
+      <label className={`topic-search ${variant === 'lista' ? 'is-flat' : ''}`}>
+        {variant !== 'lista' && <Search size={18} aria-hidden className="text-muted" />}
         <span className="sr-only">Buscar tema</span>
-        <input type="search" className="w-full bg-transparent outline-none" placeholder="Buscar tema (ex.: diabetes, endodontia, pré-natal)" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" className="w-full bg-transparent outline-none" placeholder={variant === 'lista' ? 'Buscar tema, especialidade ou palavra-chave' : 'Buscar tema (ex.: diabetes, endodontia, pré-natal)'} value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
 
       {q.trim() ? (
@@ -73,24 +73,41 @@ export default function TopicPicker({ topics, value, onChange, variant = 'abas' 
         </div>
       ) : (
         variant === 'lista' ? (
-          /* Todas as áreas de uma vez, em cartões (Figma FINAL 20 · Preferências). */
-          <div className="grid gap-4">
-            {areas.map((a) => (
-              <section key={a.slug} aria-label={a.label} className="rounded-lg border border-line bg-surface p-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Chip t={a} checked={sel.has(a.slug)} onToggle={toggle} strong />
-                  <button type="button" className="link text-xs" onClick={() => toggle(a.slug)}>{sel.has(a.slug) ? 'Remover a área toda' : 'Selecionar toda a área'}</button>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {children(a.slug).map((sa) => (
-                    <div key={sa.slug} className={`topic-card ${sel.has(sa.slug) ? 'is-on' : ''}`}>
-                      <Chip t={sa} checked={sel.has(sa.slug)} onToggle={toggle} strong />
-                      {children(sa.slug).length > 0 && <div className="flex flex-wrap gap-1.5">{children(sa.slug).map((t) => <Chip key={t.slug} t={t} checked={sel.has(t.slug)} onToggle={toggle} />)}</div>}
+          /* Todas as áreas de uma vez, em cartões (Figma FINAL 20 · Preferências): área → subáreas → temas. */
+          <div className="grid gap-5">
+            {areas.map((a) => {
+              const subs = children(a.slug);
+              const comTemas = subs.filter((sa) => children(sa.slug).length > 0);
+              const soSub = subs.filter((sa) => children(sa.slug).length === 0);
+              const ativa = countIn(a.slug) > 0;
+              return (
+                <section key={a.slug} aria-label={a.label} className="rounded-lg border border-line bg-surface p-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Chip t={a} checked={sel.has(a.slug)} onToggle={toggle} strong tone="tag" plain />
+                    <button type="button" className={`rounded-md border px-3.5 py-2 text-xs ${ativa ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted'} hover:text-primary`} onClick={() => toggle(a.slug)}>{sel.has(a.slug) ? 'Remover a área toda' : 'Selecionar toda a área'}</button>
+                  </div>
+                  {subs.length > 0 && <p className="m-0 mt-3 mb-2 text-xs font-semibold text-muted">Subáreas</p>}
+                  {comTemas.length > 0 && (
+                    <div className="grid gap-5 pl-4">
+                      {comTemas.map((sa) => (
+                        <div key={sa.slug}>
+                          <Chip t={sa} checked={sel.has(sa.slug)} onToggle={toggle} strong tone="tag" plain />
+                          <p className="m-0 mt-2 mb-2 text-xs font-semibold text-muted">Temas</p>
+                          <div className="flex flex-wrap gap-2 border-l-2 border-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-surface))] pl-3.5">{children(sa.slug).map((x) => <Chip key={x.slug} t={x} checked={sel.has(x.slug)} onToggle={toggle} plain />)}</div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </section>
-            ))}
+                  )}
+                  {soSub.length > 0 && (
+                    <>
+                      {comTemas.length > 0 && <p className="m-0 mt-4 mb-2 text-xs font-semibold text-muted">Outras subáreas</p>}
+                      <div className="flex flex-wrap gap-2">{soSub.map((sa) => <Chip key={sa.slug} t={sa} checked={sel.has(sa.slug)} onToggle={toggle} strong tone="box" plain />)}</div>
+                    </>
+                  )}
+                </section>
+              );
+            })}
+            <p className="m-0 text-xs text-muted" aria-live="polite">{value.length} {value.length === 1 ? 'tema selecionado' : 'temas selecionados'} · As fontes podem ser escolhidas abaixo.</p>
           </div>
         ) : (
         <>

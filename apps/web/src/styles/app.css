@@ -418,3 +418,9 @@ section[id] { scroll-margin-top: 4.5rem; }
 /* Artigo (Figma 10): resultado geral sem fios verticais e com números maiores. */
 .article-reading .key-result-table :is(th, td) + :is(th, td) { border-left: 0; padding-left: 0; }
 .article-reading .key-result-table td { font-size: 1.25rem; font-weight: 700; }
+
+/* Preferências (Figma 20): etiquetas bege de área/subárea e caixas retas de subárea sem temas. */
+.topic-chip.is-tag { border-radius: 0.5rem; border-color: var(--color-line); background: color-mix(in srgb, var(--color-line) 55%, var(--color-surface)); color: var(--color-ink); min-height: 2.25rem; }
+.topic-chip.is-box { border-radius: 0.5rem; }
+.topic-chip.is-tag.is-on, .topic-chip.is-box.is-on { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.topic-search.is-flat { min-height: 45px; border-radius: 0.5rem; }
