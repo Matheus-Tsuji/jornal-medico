@@ -30,20 +30,33 @@ export function Metodologia() {
   );
 }
 
+const PRIV_SECOES: [string, string][] = [['dados', 'Dados que coletamos'], ['uso', 'Para que usamos'], ['direitos', 'Seus direitos'], ['natureza', 'Natureza do conteúdo']];
+
 export function Privacidade() {
+  const h2 = 'scroll-mt-24 text-2xl font-bold';
   return (
-    <Wrap>
-      <PageTitle kicker="Rascunho para revisão jurídica" title="Privacidade e termos" />
-      <p className="border-l-4 border-warning bg-warning-soft px-3 py-2 text-sm text-warning">Texto provisório. A conformidade com a LGPD depende de revisão por profissional jurídico antes do lançamento.</p>
-      <h2 className="font-serif text-2xl font-bold">Dados que coletamos</h2>
-      <p>E-mail (para acesso), perfil profissional opcional, temas e fontes seguidos, artigos salvos, eventos de leitura (abertura e conclusão, agregados por dia), feedback e relatos de erro, e situação da assinatura. Não coletamos prontuários, dados de pacientes ou condições de saúde.</p>
-      <h2 className="font-serif text-2xl font-bold">Para que usamos</h2>
-      <p>Acesso à conta, personalização da seleção “Para você” (pode ser desligada), contagem agregada de mais lidos e cobrança. Não usamos rastreamento publicitário. Dados de leitura não entram nos prompts enviados ao provedor de IA.</p>
-      <h2 className="font-serif text-2xl font-bold">Seus direitos</h2>
-      <p>Em <Link to="/configuracoes" className="link">Preferências</Link> você exporta seus dados, apaga histórico e sinais, encerra sessões e exclui a conta.</p>
-      <h2 className="font-serif text-2xl font-bold">Natureza do conteúdo</h2>
-      <p>{DISCLAIMER}</p>
-    </Wrap>
+    <div className="mx-auto grid max-w-6xl gap-8 px-4 pb-10 lg:grid-cols-[17rem_1fr] lg:gap-14">
+      {/* Figma 08: índice "Nesta página" à esquerda; no celular vira uma lista curta acima do texto. */}
+      <aside className="lg:pt-5">
+        <nav aria-label="Nesta página" className="grid gap-1 lg:sticky lg:top-24">
+          <p className="m-0 border-b border-line pb-2 text-base font-semibold text-primary">Nesta página</p>
+          {PRIV_SECOES.map(([id, label]) => <a key={id} href={`#${id}`} className="py-2 text-sm text-ink no-underline hover:text-primary hover:underline">{label}</a>)}
+        </nav>
+      </aside>
+      <div className="prose-jm max-w-3xl">
+        <p className="kicker m-0 mt-6 text-muted">Rascunho para revisão jurídica</p>
+        <h1 className="mt-1 mb-4 text-4xl font-bold tracking-tight">Privacidade e termos</h1>
+        <p className="border-l-4 border-warning bg-warning-soft px-3 py-2 text-sm text-warning">Texto provisório. A conformidade com a LGPD depende de revisão por profissional jurídico antes do lançamento.</p>
+        <h2 id="dados" className={h2}>Dados que coletamos</h2>
+        <p>E-mail (para acesso), perfil profissional opcional, temas e fontes seguidos, artigos salvos, eventos de leitura (abertura e conclusão, agregados por dia), feedback e relatos de erro, e situação da assinatura. Não coletamos prontuários, dados de pacientes ou condições de saúde.</p>
+        <h2 id="uso" className={h2}>Para que usamos</h2>
+        <p>Acesso à conta, personalização da seleção “Para você” (pode ser desligada), contagem agregada de mais lidos e cobrança. Não usamos rastreamento publicitário. Dados de leitura não entram nos prompts enviados ao provedor de IA.</p>
+        <h2 id="direitos" className={h2}>Seus direitos</h2>
+        <p>Em <Link to="/configuracoes" className="link">Preferências</Link> você exporta seus dados, apaga histórico e sinais, encerra sessões e exclui a conta.</p>
+        <h2 id="natureza" className={h2}>Natureza do conteúdo</h2>
+        <p>{DISCLAIMER}</p>
+      </div>
+    </div>
   );
 }
 

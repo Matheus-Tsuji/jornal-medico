@@ -35,7 +35,7 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
 }
 
 function Stat({ label, v }: { label: string; v: unknown }) {
-  return <div className="border-t-2 border-ink pt-2"><p className="kicker m-0 text-muted">{label}</p><p className="tnum m-0 font-serif text-3xl font-bold">{s(v ?? 0)}</p></div>;
+  return <div className="border-t-2 border-ink pt-2"><p className="kicker m-0 text-muted">{label}</p><p className="tnum m-0 text-3xl font-bold">{s(v ?? 0)}</p></div>;
 }
 
 function Overview() {
@@ -361,12 +361,12 @@ export default function Admin() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-10">
       <header className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-ink pt-4 pb-2">
-        <h1 className="m-0 font-serif text-3xl font-bold">Painel editorial</h1>
+        <h1 className="m-0 text-3xl font-bold">Painel editorial</h1>
         <p className="m-0 text-sm text-muted">Área interna · {me.data.email} ({me.data.role})</p>
       </header>
-      <nav aria-label="Seções do painel" className="mb-6 border-b border-line"><ScrollRow className="flex" label="abas">
+      <nav aria-label="Seções do painel" className="mt-3 mb-6 overflow-hidden rounded-lg border border-line bg-surface"><ScrollRow className="flex" label="abas">
         {tabs.map(([path, label]) => (
-          <NavLink key={path} to={`/admin${path ? `/${path}` : ''}`} end className={({ isActive }) => `min-h-11 whitespace-nowrap border-b-2 px-3 py-3 text-sm ${isActive || (path && tab === path) ? 'border-ink font-semibold' : 'border-transparent text-muted'}`}>{label}</NavLink>
+          <NavLink key={path} to={`/admin${path ? `/${path}` : ''}`} end className={({ isActive }) => `min-h-11 whitespace-nowrap border-b-2 px-3 py-3 text-sm ${isActive || (path && tab === path) ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted'}`}>{label}</NavLink>
         ))}
       </ScrollRow></nav>
       {!tab && <Overview />}

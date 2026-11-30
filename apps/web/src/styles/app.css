@@ -392,7 +392,7 @@ section[id] { scroll-margin-top: 4.5rem; }
 }
 
 .login-card { display: inline-flex; }
-@media (min-width: 768px) { .login-card { padding: 0.5rem 0.75rem; border: 1px solid #e2d9c6; border-radius: 0.75rem; background: var(--color-surface, #fbf8f1); } }
+@media (min-width: 1024px) { .login-card { padding: 0.5rem 0.75rem; border: 1px solid #e2d9c6; border-radius: 0.75rem; background: var(--color-surface, #fbf8f1); } }
 
 /* Popup de atualização editorial: fundo escurecido sobre tudo, inclusive o cabeçalho (comentário do Figma, 2026-11-30). */
 .editorial-notice { width: min(40rem, calc(100% - 2rem)); max-width: none; margin: auto; padding: 0; border: 0; background: transparent; color: inherit; }

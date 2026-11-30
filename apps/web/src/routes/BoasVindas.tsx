@@ -59,7 +59,7 @@ export default function BoasVindas() {
 
       {step === 0 && (
         <section className="grid gap-4">
-          <h1 className="m-0 font-serif text-4xl font-bold tracking-tight">Seu jornal médico diário</h1>
+          <h1 className="m-0 text-4xl font-bold tracking-tight">Seu jornal médico diário</h1>
           <p className="m-0 font-serif text-xl leading-relaxed">Todo dia às 6h, uma edição curta com os estudos que valem a sua atenção, em português, com os números como foram publicados.</p>
           <div className="rule-top grid gap-4 pt-4 sm:grid-cols-3">
             {[
@@ -77,7 +77,7 @@ export default function BoasVindas() {
 
       {step === 1 && (
         <section className="grid gap-4">
-          <h1 className="m-0 font-serif text-3xl font-bold">O que você quer acompanhar?</h1>
+          <h1 className="m-0 text-3xl font-bold">O que você quer acompanhar?</h1>
           <p className="m-0 text-muted">Escolha áreas, subáreas ou temas. Isso só muda a ordem da sua seleção pessoal; a capa editorial continua igual para todos. Não informe condições de saúde pessoais aqui.</p>
           {topics.data && <TopicPicker topics={topics.data} value={sel} onChange={setSel} />}
           <fieldset className="m-0 border-0 border-t border-line p-0 pt-4">
@@ -99,7 +99,7 @@ export default function BoasVindas() {
 
       {step === 2 && (
         <section className="grid gap-5">
-          <h1 className="m-0 font-serif text-3xl font-bold">Tudo certo?</h1>
+          <h1 className="m-0 text-3xl font-bold">Tudo certo?</h1>
           {groups.length ? (
             <div className="grid gap-3">
               <p className="m-0 text-muted">Sua capa vai priorizar estes temas:</p>
