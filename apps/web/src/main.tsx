@@ -10,6 +10,7 @@ import Jornal from './routes/Jornal';
 import Artigo from './routes/Artigo';
 import Explorar from './routes/Explorar';
 import Busca from './routes/Busca';
+import Aprofundamento from './routes/Aprofundamento';
 import { RecuperarSenha, RedefinirSenha } from './routes/Senha';
 import { Edicoes, Historico, Salvos } from './routes/Acervo';
 import Congressos from './routes/Congressos';
@@ -50,6 +51,7 @@ const router = createBrowserRouter([
       { path: '/edicoes', element: <Edicoes /> },
       { path: '/edicoes/:date', element: <Jornal /> },
       { path: '/artigos/:slug', element: <Artigo /> },
+      { path: '/artigos/:slug/aprofundamento', element: <Aprofundamento /> },
       { path: '/areas/:area', element: <Explorar /> },
       { path: '/areas/:area/:subarea', element: <Explorar /> },
       { path: '/temas/:slug', element: <Explorar /> },

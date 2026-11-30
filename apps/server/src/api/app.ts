@@ -24,7 +24,8 @@ declare module 'fastify' {
 
 export const SESSION_COOKIE = 'jm_session';
 
-export interface Ctx { db: Db; cfg: Config }
+/** provider: em testes, um provedor falso; ausente = OpenAI se houver chave. */
+export interface Ctx { db: Db; cfg: Config; provider?: import('../ai/provider.ts').AiProvider | null }
 
 export function requireUser(req: FastifyRequest): SessionUser {
   if (!req.user) throw new AppError(401, 'unauthenticated', 'Entre com seu e-mail para continuar.');

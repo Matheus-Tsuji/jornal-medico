@@ -4,6 +4,7 @@ import type { AiAnalysis } from '@jm/contracts';
 import type { Config } from '../config.ts';
 import type { Db } from './index.ts';
 import { demoArticles, flags, plans, sources, taxonomy } from './seed-data.ts';
+import { DEMO_DEEP_DIVE } from './demo-deepdive.ts';
 import { insertAnalysis } from '../modules/analyses.ts';
 import { addDays, id, localDate, nowIso, sha256 } from '../lib/util.ts';
 import { syncQualis } from '../modules/grade.ts';
@@ -63,6 +64,7 @@ export function seed(db: Db, cfg: Config): { demoArticles: number } {
   });
 
   seedDemo(db, cfg);
+  seedDemoDeepDive(db);
   syncQualis(db);
   return { demoArticles: demoArticles.length };
 }
@@ -155,4 +157,14 @@ function seedDemo(db: Db, cfg: Config) {
       }
     }
   });
+}
+
+/** Modo aprofundamento do DEMO-001 (fictício), para as telas funcionarem sem IA. Idempotente. */
+function seedDemoDeepDive(db: Db) {
+  const a = db.get<{ id: string }>("SELECT a.id FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE ar.slug = 'demo-001' AND a.is_demo = 1 ORDER BY a.version DESC LIMIT 1");
+  if (!a) return;
+  db.run(
+    "INSERT OR IGNORE INTO deep_dives (analysis_id, status, payload, model, prompt_version, created_at, updated_at) VALUES (?, 'ready', ?, 'demonstracao-ficticia', 'demo', ?, ?)",
+    a.id, JSON.stringify(DEMO_DEEP_DIVE), nowIso(), nowIso(),
+  );
 }

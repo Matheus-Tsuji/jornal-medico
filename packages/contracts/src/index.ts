@@ -430,3 +430,49 @@ export interface MonitorSource {
   lastSuccessAt: string | null; error: string | null;
 }
 export interface MonitorDto { items: MonitoredDocument[]; sources: MonitorSource[] }
+
+// ---------- Modo aprofundamento (Figma FINAL, seção 08) ----------
+// Saída da IA por artigo, gerada a partir da extração já validada + abstract. Sem limites de tamanho no schema
+// (vai como JSON Schema estrito ao provedor); os limites ficam no validador do servidor.
+const deepSection = z.strictObject({
+  heading: z.string(),
+  paragraphs: z.array(z.string()),
+  /** Número em destaque (ex.: "0,78" · "HR do desfecho principal") com o cuidado de interpretação. */
+  highlight: z.strictObject({ value: z.string(), label: z.string(), detail: z.string().nullable(), caution: z.string().nullable() }).nullable(),
+  concepts: z.array(z.strictObject({ term: z.string(), definition: z.string() })),
+  guidingQuestion: z.string().nullable(),
+  faq: z.array(z.strictObject({ question: z.string(), answer: z.string() })),
+});
+export const deepDiveSchema = z.strictObject({
+  sections: z.strictObject({
+    resumo: deepSection, introducao: deepSection, metodologia: deepSection,
+    resultados: deepSection, discussao: deepSection, conclusao: deepSection,
+  }),
+  /** Como ler a medida principal (risco relativo, HR, AUC…). null quando o estudo não tem medida numérica. */
+  measure: z.strictObject({
+    name: z.string(),
+    whatIs: z.string(),
+    howObtained: z.string(),
+    interpretation: z.array(z.strictObject({ condition: z.string(), meaning: z.string() })),
+    cannotConclude: z.string(),
+    complementary: z.string(),
+  }).nullable(),
+  quiz: z.array(z.strictObject({ question: z.string(), options: z.array(z.string()), correctIndex: z.number().int(), explanation: z.string() })),
+  flashcards: z.array(z.strictObject({ topic: z.string(), front: z.string(), back: z.string() })),
+});
+export type DeepDive = z.infer<typeof deepDiveSchema>;
+export const deepSectionKeys = ['resumo', 'introducao', 'metodologia', 'resultados', 'discussao', 'conclusao'] as const;
+
+export type DeepDiveDto =
+  | { status: 'ready'; content: DeepDive; model: string; promptVersion: string; createdAt: string; isDemo: boolean }
+  | { status: 'missing'; canGenerate: boolean; reason: string | null }
+  | { status: 'blocked'; reason: string };
+
+export const explainInput = z.strictObject({ text: z.string().trim().min(40, 'Escreva pelo menos duas frases.').max(2000, 'Use no máximo 2.000 caracteres.') });
+export const explainFeedbackSchema = z.strictObject({
+  understood: z.array(z.string()),
+  missing: z.array(z.string()),
+  misconceptions: z.array(z.string()),
+  suggestion: z.string(),
+});
+export type ExplainFeedback = z.infer<typeof explainFeedbackSchema>;

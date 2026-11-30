@@ -246,3 +246,19 @@ test('barra de seções fica presa no topo sem mudar a altura do cabeçalho ao r
   const top = await page.getByRole('navigation', { name: 'Seções' }).evaluate((n) => n.getBoundingClientRect().top);
   expect(top).toBeLessThanOrEqual(1);
 });
+
+test('modo aprofundamento: leitura guiada, quiz e flashcards do estudo de demonstração', async ({ page }) => {
+  await page.goto('/artigos/demo-001');
+  await page.getByRole('link', { name: 'Modo aprofundamento' }).click();
+  await expect(page.getByRole('heading', { name: /Compreendendo o efeito da meta intensiva/ })).toBeVisible();
+  await expect(page.getByText('Atenção à interpretação')).toBeVisible();
+  await page.goto('/artigos/demo-001/aprofundamento?secao=quiz');
+  await page.getByRole('radio', { name: /ritmo menor no grupo intensivo/ }).click();
+  await page.getByRole('button', { name: 'Conferir resposta' }).click();
+  await expect(page.getByText('Correto.', { exact: false })).toBeVisible();
+  await page.goto('/artigos/demo-001/aprofundamento?secao=flashcards');
+  await page.getByRole('button', { name: 'Virar cartão' }).click();
+  await expect(page.getByRole('button', { name: 'Ver pergunta' })).toBeVisible();
+  await page.getByRole('link', { name: 'Sair do modo aprofundamento' }).click();
+  await expect(page).toHaveURL(/\/artigos\/demo-001$/);
+});

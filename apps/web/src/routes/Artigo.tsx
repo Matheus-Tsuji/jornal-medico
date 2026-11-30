@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/contracts';
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
 import { ErrorState, KeyResultPanel, Loading, PicoTable, StatusChips } from '../components/ui';
 import { EditorialNotice, type NoticeContent } from '../components/EditorialNotice';
+import { abntReference } from '../lib/abnt';
 
 const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
 
@@ -152,6 +153,7 @@ function Actions({ a }: { a: ArticleDetail }) {
       ) : (
         <p className="m-0 border border-dashed border-line p-2 text-xs text-muted">Sem link original: item fictício de demonstração.</p>
       )}
+      {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost border-primary text-primary no-underline"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-ghost" aria-pressed={!!a.bookmarked} onClick={() => !need() && save.mutate()} disabled={save.isPending}>
           {a.bookmarked ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
@@ -181,25 +183,6 @@ function Actions({ a }: { a: ArticleDetail }) {
     </aside>
   );
 }
-
-/** "Li Z" → "LI, Z."; "Wang LH" → "WANG, L. H."; nome de grupo fica em maiúsculas. */
-function abntAuthor(name: string) {
-  const parts = name.trim().split(/\s+/);
-  const last = parts.at(-1) ?? '';
-  if (parts.length < 2 || !/^[A-Z]{1,4}$/.test(last)) return name.toUpperCase();
-  return `${parts.slice(0, -1).join(' ').toUpperCase()}, ${[...last].map((c) => `${c}.`).join(' ')}`;
-}
-
-const MESES = ['jan.', 'fev.', 'mar.', 'abr.', 'maio', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.'];
-
-/** Referência de artigo de periódico conforme ABNT NBR 6023:2018 (até 3 autores; mais que isso, o primeiro + et al.). */
-function abntReference(a: Pick<ArticleDetail, 'authors' | 'originalTitle' | 'journal' | 'sourceName' | 'pubDate' | 'doi' | 'canonicalUrl'>, today = new Date()) {
-  const au = a.authors.length === 0 ? '' : a.authors.length > 3 ? `${abntAuthor(a.authors[0]!)} et al. ` : `${a.authors.map(abntAuthor).join('; ')}. `;
-  const url = a.doi ? `https://doi.org/${a.doi}` : a.canonicalUrl;
-  const acesso = `${today.getDate()} ${MESES[today.getMonth()]} ${today.getFullYear()}`;
-  return `${au}${a.originalTitle.replace(/\.$/, '')}. ${a.journal ?? a.sourceName}, ${a.pubDate?.slice(0, 4) ?? '[s. d.]'}.${a.doi ? ` DOI: ${a.doi}.` : ''}${url ? ` Disponível em: ${url}. Acesso em: ${acesso}.` : ''}`;
-}
-
 
 export default function Artigo() {
   const { slug = '' } = useParams();

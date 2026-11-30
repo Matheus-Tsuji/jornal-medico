@@ -1,7 +1,7 @@
 // Rotas públicas (sessão opcional): config, catálogo, edições, acervo, rankings, autenticação.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { articleListQuery, articleTimelineQuery, forgotPasswordInput, resetPasswordInput, slugParam, passwordAuthInput, passwordRegisterInput, requestCodeInput, verifyCodeInput, type ArticleCard, type PublicConfig, type Source, type Topic } from '@jm/contracts';
+import { explainInput, type DeepDiveDto, articleListQuery, articleTimelineQuery, forgotPasswordInput, resetPasswordInput, slugParam, passwordAuthInput, passwordRegisterInput, requestCodeInput, verifyCodeInput, type ArticleCard, type PublicConfig, type Source, type Topic } from '@jm/contracts';
 import type { Params } from '../db/index.ts';
 import { AppError, localDate, sha256 } from '../lib/util.ts';
 import { takeSlot } from '../lib/rate-limits.ts';
@@ -9,11 +9,14 @@ import { allFlags, flag } from '../modules/audit.ts';
 import { createGuest, loginWithPassword, registerWithPassword, requestCode, requestPasswordReset, resetPassword, revokeAllSessions, revokeSession, verifyCode } from '../modules/auth.ts';
 import { listMonitor } from '../modules/monitor.ts';
 import { entitled } from '../modules/billing.ts';
-import { articleDetail, cardMap, cards, editionDto, editionList, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
+import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDto, editionList, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
 import { recommend } from '../modules/ranking.ts';
+import { aiReady, explainFeedback, generateDeepDive, readDeepDive } from '../ai/deepdive.ts';
+import { openAiProvider } from '../ai/provider.ts';
 import { requireUser, setSessionCookie, type Ctx } from './app.ts';
 
-export async function publicRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
+export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, cfg } = ctx;
   // Caixa postal de dev: exige ambiente de desenvolvimento/teste E a flag explícita DEV_OUTBOX.
   const devOutbox = () => (cfg.NODE_ENV === 'development' || cfg.NODE_ENV === 'test') && cfg.DEV_OUTBOX && cfg.AUTH_EMAIL_PROVIDER === 'console';
   app.get('/config', async (): Promise<PublicConfig> => {
@@ -236,6 +239,46 @@ export async function publicRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const { slug } = slugParam.parse(req.params);
     const u = req.user;
     return articleDetail(db, slug, { userId: u?.id, entitled: entitled(db, cfg, u), staff: !!u && u.role !== 'reader' });
+  });
+
+  // ---------- Modo aprofundamento ----------
+  const provider = ctx.provider !== undefined ? ctx.provider : cfg.OPENAI_API_KEY ? openAiProvider(cfg.OPENAI_API_KEY) : null;
+  /** Análise visível do artigo, respeitando o bloqueio de assinatura (mesma regra da página do artigo). */
+  const deepTarget = (req: import('fastify').FastifyRequest) => {
+    const { slug } = slugParam.parse(req.params);
+    const u = req.user;
+    const detail = articleDetail(db, slug, { userId: u?.id, entitled: entitled(db, cfg, u), staff: !!u && u.role !== 'reader' });
+    if (detail.locked) throw new AppError(403, 'locked', 'O modo aprofundamento faz parte da análise completa, disponível para assinantes.');
+    const aid = visibleAnalysisIdsForArticles(db, [detail.id]).get(detail.id)!;
+    return { aid, isDemo: detail.isDemo };
+  };
+  app.get('/articles/:slug/aprofundamento', async (req): Promise<DeepDiveDto> => {
+    const { aid, isDemo } = deepTarget(req);
+    const d = readDeepDive(db, aid);
+    if (d?.status === 'ready' && d.content) return { status: 'ready', content: d.content, model: d.model, promptVersion: d.promptVersion, createdAt: d.updatedAt, isDemo };
+    if (d?.status === 'blocked') return { status: 'blocked', reason: 'O conteúdo gerado não passou na conferência automática (números ou linguagem fora da fonte) e aguarda a equipe editorial.' };
+    // Estudos fictícios só têm o aprofundamento de demonstração já gravado; a IA não escreve sobre dados inventados.
+    if (isDemo) return { status: 'missing', canGenerate: false, reason: 'Este estudo de demonstração não tem modo aprofundamento.' };
+    return aiReady(cfg, provider)
+      ? { status: 'missing', canGenerate: true, reason: null }
+      : { status: 'missing', canGenerate: false, reason: 'A geração por IA ainda não está configurada neste ambiente.' };
+  });
+  const deepLimit = (name: string, max: number) => ({
+    preHandler: async (req: import('fastify').FastifyRequest) => {
+      const u = requireUser(req);
+      if (!takeSlot(db, `deep:${name}:${u.id}`, cfg.NODE_ENV === 'test' ? 1000 : max, 3_600_000)) throw new AppError(429, 'rate_limit', 'Muitas solicitações. Tente mais tarde.');
+    },
+  });
+  app.post('/articles/:slug/aprofundamento', deepLimit('generate', 10), async (req) => {
+    const { aid, isDemo } = deepTarget(req);
+    if (isDemo) throw new AppError(400, 'demo', 'Este estudo de demonstração não tem modo aprofundamento.');
+    return { status: await generateDeepDive(db, cfg, provider, aid) };
+  });
+  app.post('/articles/:slug/aprofundamento/explicacao', deepLimit('explain', 20), async (req) => {
+    const { aid, isDemo } = deepTarget(req);
+    if (isDemo) throw new AppError(400, 'demo', 'O retorno automático não funciona no estudo de demonstração.');
+    const { text } = explainInput.parse(req.body);
+    return explainFeedback(db, cfg, provider, aid, text);
   });
 
   app.get('/recommendations', async (req) => {
