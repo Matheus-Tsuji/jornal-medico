@@ -1,6 +1,6 @@
 // Popup "Atualização editorial" (Figma FINAL, "Atualização editorial · estados de publicação"): aparece ao abrir
 // um conteúdo que mudou depois de entrar no Indi (retratado, nova versão…). Uma vez por sessão para cada versão.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 export interface NoticeContent {
@@ -13,17 +13,17 @@ export interface NoticeContent {
   document: string;
 }
 
-export function EditorialNotice({ notice }: { notice: NoticeContent | null }) {
+export function EditorialNotice({ notice, force = false, onClose }: { notice: NoticeContent | null; force?: boolean; onClose?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!notice) return;
     const key = `jm-aviso:${notice.id}`;
-    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* sem storage: mostra sempre */ }
+    try { if (!force && sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* sem storage: mostra sempre */ }
     ref.current?.showModal();
-  }, [notice]);
+  }, [notice, force]);
   if (!notice) return null;
   return (
-    <dialog ref={ref} aria-labelledby="aviso-titulo" className="editorial-notice" onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
+    <dialog ref={ref} aria-labelledby="aviso-titulo" className="editorial-notice" onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
       <p className="editorial-notice-context m-0 mb-3 text-sm font-medium">INDI / {notice.context}</p>
       <div className="rounded-xl bg-surface p-6 text-ink shadow-xl md:p-7">
         <p className="kicker m-0 flex items-center gap-2 text-danger"><AlertTriangle size={14} aria-hidden /> Atualização editorial</p>
@@ -37,5 +37,16 @@ export function EditorialNotice({ notice }: { notice: NoticeContent | null }) {
         <form method="dialog" className="mt-6 flex justify-end"><button className="btn btn-primary" autoFocus>Entendi</button></form>
       </div>
     </dialog>
+  );
+}
+
+/** Selo + botão que abre o aviso (listas de congressos e de legislação). */
+export function NoticeChip({ notice, label }: { notice: NoticeContent; label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="chip chip-danger" onClick={() => setOpen(true)}><AlertTriangle size={12} aria-hidden /> {label} · ver aviso</button>
+      {open && <EditorialNotice notice={notice} force onClose={() => setOpen(false)} />}
+    </>
   );
 }

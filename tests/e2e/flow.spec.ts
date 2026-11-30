@@ -186,8 +186,9 @@ test('visitante: entra sem e-mail e a barra de seções indica que há mais iten
 
 for (const width of [320, 360, 390, 768, 820, 1024, 1440]) {
   test(`responsivo sem overflow horizontal em ${width}px`, async ({ page }) => {
+    test.setTimeout(180_000); // muitas telas por largura
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ['/', '/jornal', '/artigos/demo-001', '/areas/clinica-medica', '/entrar', '/regulacao', '/publicacoes', '/congressos']) {
+    for (const path of ['/', '/jornal', '/artigos/demo-001', '/areas/clinica-medica', '/entrar', '/regulacao', '/publicacoes', '/congressos', '/busca?q=a', '/ajuda', '/ajuda/lgpd', '/assinatura', '/artigos/demo-001/aprofundamento', '/recuperar-senha', '/nao-existe']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       if (path === '/jornal') {

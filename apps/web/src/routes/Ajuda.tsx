@@ -37,7 +37,7 @@ function PageHead({ kicker, title, lead, children }: { kicker: string; title: st
 
 /** Saúde da API (GET /config consulta o banco), no lugar do "[STATUS ATUAL]" do Figma. */
 function PlatformStatus() {
-  const q = useQuery({ queryKey: ['ready'], queryFn: async () => (await fetch('/api/v1/config')).ok, refetchInterval: 60_000, retry: false });
+  const q = useQuery({ queryKey: ['ready'], queryFn: () => api('/config').then(() => true, () => false), refetchInterval: 60_000, retry: false });
   const ok = q.data === true;
   return (
     <p className="m-0 flex items-center gap-2 text-xs text-muted" role="status">

@@ -1,8 +1,10 @@
 // Congressos médicos no Brasil. Lista curada à mão (ainda sem backend), só com datas confirmadas em fonte pública.
 // Conferida em 2026-11-18. Data ou local não divulgado aparece como "a confirmar", nunca estimado.
 import { CalendarDays, ExternalLink, MapPin } from 'lucide-react';
+import { NoticeChip } from '../components/EditorialNotice';
 
-type Congresso = { nome: string; area: string; inicio: string; fim: string; local: string | null; site: string; fonte: string };
+/** atualizacao: só quando a organização divulgar cancelamento ou adiamento (com o comunicado); nunca presumido. */
+type Congresso = { nome: string; area: string; inicio: string; fim: string; local: string | null; site: string; fonte: string; atualizacao?: { situacao: 'Cancelado' | 'Adiado'; documento: string } };
 
 const CONGRESSOS: Congresso[] = [
   { nome: 'Congresso Brasileiro do Sono 2026', area: 'Neurologia', inicio: '2026-12-02', fim: '2026-12-05', local: 'São Paulo (SP)', site: 'https://sono2026.com.br/', fonte: 'agrupamed.com.br/congressos' },
@@ -39,7 +41,7 @@ export default function Congressos() {
                   <span className="text-xs uppercase text-muted">{fmt(c.inicio, { month: 'short' }).replace('.', '')}</span>
                 </div>
                 <div className="grid gap-1.5">
-                  <p className="kicker m-0 text-primary">{c.area}</p>
+                  <p className="kicker m-0 flex flex-wrap items-center gap-2 text-primary">{c.area}{c.atualizacao && <NoticeChip label={c.atualizacao.situacao} notice={{ id: `congresso:${c.nome}`, context: 'Congresso', title: c.atualizacao.situacao === 'Cancelado' ? 'Este congresso foi cancelado' : 'Este congresso foi adiado', lead: `A organização divulgou o ${c.atualizacao.situacao === 'Cancelado' ? 'cancelamento' : 'adiamento'} após a inclusão do evento no INDI.`, status: c.atualizacao.situacao, document: c.atualizacao.documento }} />}</p>
                   <h3 className="m-0 font-serif text-lg font-bold leading-snug">{c.nome}</h3>
                   <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
                     <span className="inline-flex items-center gap-1"><CalendarDays size={14} aria-hidden />{fmt(c.inicio, { day: 'numeric', month: 'long' })} a {fmt(c.fim, { day: 'numeric', month: 'long', year: 'numeric' })}</span>

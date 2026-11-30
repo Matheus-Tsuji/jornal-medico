@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MonitorDto, MonitorSource, MonitoredDocument } from '@jm/contracts';
 import { api, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading, PageTitle } from '../components/ui';
+import { NoticeChip } from '../components/EditorialNotice';
 
 function documentDate(date: string | null) {
   if (!date) return 'não informada pela fonte';
@@ -98,7 +99,7 @@ export default function Monitor({ kind }: { kind: MonitoredDocument['kind'] }) {
         <h2 lang={isRegulation ? undefined : 'en'} className="m-0 max-w-prose font-serif text-xl font-bold sm:text-2xl"><a className="headline-link hover:underline" href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a></h2>
         {r.description && <div className="my-3 max-w-[75ch]"><p className="m-0 text-xs font-semibold text-muted">Ementa ou trecho da fonte</p><p className="m-0 mt-1 leading-relaxed">{r.description}</p></div>}
         <p className="m-0 mt-2 text-sm text-muted">{r.dateLabel}: {documentDate(r.date)}</p>
-        <p className="m-0 mt-1 text-sm text-warning">{r.stage}</p>
+        <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-sm text-warning">{r.stage}{isRegulation && /alterad|revogad/i.test(r.stage) && <NoticeChip label={/revogad/i.test(r.stage) ? 'Revogada' : 'Alterada'} notice={{ id: `norma:${r.id}:${r.stage}`, context: 'Legislação', title: /revogad/i.test(r.stage) ? 'Esta norma foi revogada' : 'Esta norma foi alterada', lead: 'O órgão responsável publicou um ato que muda a norma registrada no INDI.', status: r.stage, document: 'Ato oficial na fonte (abra o documento original)' }} />}{!isRegulation && /nova vers|corrig|errat|atualizad/i.test(r.stage) && <NoticeChip label="Nova versão" notice={{ id: `producao:${r.id}:${r.stage}`, context: 'Produção acadêmica', title: 'Esta produção foi atualizada', lead: 'A instituição responsável disponibilizou uma nova versão após a inclusão da publicação no INDI.', status: r.stage, document: 'Registro da nova versão na fonte (abra pelo DOI)' }} />}</p>
         <a href={r.url} target="_blank" rel="noopener noreferrer" className="link mt-2 inline-flex min-h-11 items-center text-sm">Abrir {isRegulation ? 'documento na fonte oficial' : 'publicação pelo DOI'} (nova aba)</a>
       </li>)}</ul>
       {items.length > limit && <button className="btn btn-ghost" onClick={() => setLimit((v) => v + 30)}>Carregar mais registros</button>}

@@ -76,7 +76,8 @@ export default function Explorar() {
               ))}
             </nav>
           )}
-          <form className="mb-2 grid gap-2 border-y border-line py-3 sm:grid-cols-5" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
+          {/* Fundo branco e campos na largura toda, alinhados (comentário do Figma 12 · celular, 2026-11-30). */}
+          <form className="mb-2 grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-5 sm:gap-2 sm:p-3 [&_.input]:w-full [&_label]:min-w-0" onSubmit={(e) => e.preventDefault()} aria-label="Filtros">
             <label className="grid gap-1 text-xs font-semibold text-muted">Tipo de estudo
               <select className="input !min-h-10 text-sm" value={filters.design} onChange={(e) => set('desenho', e.target.value)}>
                 <option value="">Todos</option>

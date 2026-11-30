@@ -8,6 +8,7 @@ import { designLabels, explainInput, type ArticleDetail, type DeepDive, type Dee
 import { api, ApiError, fmtDate, fmtVal, useMe } from '../lib/api';
 import { abntReference } from '../lib/abnt';
 import { ErrorState, Loading, PicoTable, StatusChips } from '../components/ui';
+import { ApplicabilityDiagram, ConfoundingDiagram, DesignDiagram } from '../components/DeepDiagrams';
 
 const STEPS = [
   { key: 'resumo', label: 'Resumo', kicker: 'Resumo' },
@@ -345,6 +346,9 @@ export default function Aprofundamento() {
     const sec = step in d.sections ? d.sections[step as keyof DeepDive['sections']] : null;
     body = step === 'resultados' && sec ? <Resultados s={sec} d={d} a={a} />
       : step === 'introducao' && sec ? <><SectionBody s={sec} />{a.keyResult && <div className="mt-8"><PicoTable k={a.keyResult} design={a.studyDesign} /></div>}</>
+      : step === 'metodologia' && sec ? <><SectionBody s={sec} /><DesignDiagram design={a.studyDesign} /></>
+      : step === 'discussao' && sec ? <><SectionBody s={sec} /><ConfoundingDiagram design={a.studyDesign} /></>
+      : step === 'conclusao' && sec ? <><SectionBody s={sec} /><ApplicabilityDiagram population={a.keyResult?.population} /></>
       : sec ? <SectionBody s={sec} />
       : step === 'referencias' ? <Referencias a={a} />
       : step === 'explique' ? <Explique slug={slug} isDemo={deep.data?.status === 'ready' && deep.data.isDemo} />

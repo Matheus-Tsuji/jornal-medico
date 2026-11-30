@@ -5,6 +5,7 @@ import { MIN_REGISTER_PASSWORD_LENGTH, passwordAuthInput, passwordRegisterInput,
 import { Eye, EyeOff } from 'lucide-react';
 import { api, ApiError, useConfig, useMe } from '../lib/api';
 import { AuthShell } from '../components/ui';
+import { COUNTRIES, UFS, readDraft, writeDraft } from '../lib/cadastro';
 
 type Mode = 'login' | 'register' | 'code';
 
@@ -14,6 +15,8 @@ export default function Entrar() {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
+  const [country, setCountry] = useState('');
+  const [uf, setUf] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [codeStep, setCodeStep] = useState<'email' | 'code'>('email');
   const [code, setCode] = useState('');
@@ -49,7 +52,7 @@ export default function Entrar() {
       return api<{ onboarded: boolean }>(mode === 'register' ? '/auth/register' : '/auth/login', { method: 'POST', body: parsed.data });
     },
     // Logo depois de criar a conta vem o cadastro estendido (Figma FINAL, seção 05).
-    onSuccess: async (r) => { if (mode === 'register') { nav('/cadastro/dados', { replace: true }); void qc.invalidateQueries(); } else await done(r); },
+    onSuccess: async (r) => { if (mode === 'register') { if (country) writeDraft({ pessoais: { ...readDraft().pessoais, pais: country, estado: uf } }); nav('/cadastro/dados', { replace: true }); void qc.invalidateQueries(); } else await done(r); },
     onError: (e) => {
       // Sem banco permanente (vitrine), contas criadas antes de uma atualização do site deixam de existir.
       if (e instanceof ApiError && e.code === 'invalid_credentials' && cfg.data?.ephemeral) {
@@ -114,6 +117,14 @@ export default function Entrar() {
             <>
               <label htmlFor="password2" className="text-sm font-semibold">Repita a senha</label>
               <input id="password2" type={showPw ? 'text' : 'password'} autoComplete="new-password" className="input" value={password2} onChange={(e) => setPassword2(e.target.value)} required />
+              <label htmlFor="pais-cadastro" className="text-sm font-semibold">País</label>
+              <select id="pais-cadastro" className="input" value={country} onChange={(e) => { setCountry(e.target.value); setUf(''); }} autoComplete="country-name">
+                <option value="">Selecione o país</option>{COUNTRIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+              <label htmlFor="estado-cadastro" className="text-sm font-semibold">Estado</label>
+              {country === 'Brasil'
+                ? <select id="estado-cadastro" className="input" value={uf} onChange={(e) => setUf(e.target.value)}><option value="">Selecione o estado</option>{UFS.map((u) => <option key={u}>{u}</option>)}</select>
+                : <input id="estado-cadastro" className="input" disabled={!country} placeholder={country ? 'Estado ou região' : 'Selecione primeiro o país'} value={uf} onChange={(e) => setUf(e.target.value)} />}
             </>
           )}
           {err && <p id="err" role="alert" className="m-0 text-sm text-danger">{err}</p>}
