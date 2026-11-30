@@ -55,4 +55,33 @@ describe('modo aprofundamento', () => {
     expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_usage WHERE task = 'deepdive'")!.n).toBe(1);
     await expect(generateDeepDive(db, testConfig(), null, a.id)).rejects.toMatchObject({ status: 503 });
   });
+
+  it('blocos do modelo: conclusão dos autores precisa estar literalmente no abstract', async () => {
+    const { db } = await setup();
+    const a = demoAid(db);
+    const d = structuredClone(DEMO_DEEP_DIVE);
+    d.blocks.authorsConclusion = { original: 'Intensive targets reduced events.', translation: 'Metas intensivas reduziram eventos.' };
+    const src = 'Abstract. CONCLUSIONS: Intensive  targets reduced events. ';
+    const ext = a.payload + JSON.stringify(db.all('SELECT * FROM evidence_results WHERE analysis_id = ?', a.id));
+    expect(validateDeepDive(d, ext, src)).toEqual([]);
+    d.blocks.authorsConclusion.original = 'Intensive targets cured everyone.';
+    expect(validateDeepDive(d, ext, src).join()).toMatch(/literalmente/);
+  });
+
+  it('conteúdo da versão anterior continua legível e é refeito na versão atual', async () => {
+    const { db } = await setup();
+    const a = demoAid(db);
+    const v1: Record<string, unknown> = structuredClone(DEMO_DEEP_DIVE);
+    delete v1.blocks;
+    db.run("UPDATE deep_dives SET payload = ?, prompt_version = 'deepdive.v1' WHERE analysis_id = ?", JSON.stringify(v1), a.id);
+    const old = readDeepDive(db, a.id)!;
+    expect(old.content!.blocks.biases).toEqual([]);
+    expect(old.stale).toBe(true);
+    const cfg = testConfig({ OPENAI_API_KEY: 'x' });
+    const p = fakeProvider([DEMO_DEEP_DIVE]);
+    expect(await generateDeepDive(db, cfg, p, a.id)).toBe('ready');
+    expect(p.calls).toHaveLength(1);
+    expect(p.calls[0]!.model).toBe('gpt-6-luna');
+    expect(readDeepDive(db, a.id)!.promptVersion).toBe('deepdive.v2');
+  });
 });

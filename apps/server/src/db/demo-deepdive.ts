@@ -54,6 +54,60 @@ export const DEMO_DEEP_DIVE: DeepDive = {
       'Por ser conteúdo de demonstração, nada aqui deve orientar conduta clínica.',
     ]),
   },
+  blocks: {
+    resumoClosing: 'O mesmo grupo teve mais hipotensão sintomática, e o estudo foi aberto (sem cegamento). Por isso o benefício cardiovascular precisa ser lido junto com os eventos adversos e com o risco de viés de desempenho.',
+    readingGoal: 'Ao avançar, observe como os participantes foram sorteados, o que o HR mede e por que o aumento de hipotensão importa tanto quanto o benefício.',
+    methodFlow: {
+      title: 'Como a evidência chega ao resultado',
+      subtitle: 'Fluxo didático de um ensaio clínico randomizado; os detalhes deste estudo fictício estão na extração.',
+      steps: [
+        { title: 'Recrutar', description: 'Pessoas com 70 anos ou mais e hipertensão tratada.' },
+        { title: 'Randomizar', description: 'Sorteio para meta intensiva ou meta padrão.' },
+        { title: 'Acompanhar', description: 'Seguimento de 3 anos nos dois grupos.' },
+        { title: 'Comparar', description: 'Eventos cardiovasculares e efeitos adversos entre os grupos.' },
+      ],
+      note: 'Em um estudo real, confira na publicação: critérios de inclusão, ocultação da alocação e perdas de seguimento.',
+    },
+    methodSummary: 'O sorteio equilibra os grupos; por ser aberto, quem participava sabia o grupo, o que pode influenciar o registro de eventos.',
+    methodFoundations: [
+      { topic: 'Delineamento', explanation: 'Ensaio clínico randomizado, aberto e multicêntrico (fictício).' },
+      { topic: 'Seleção amostral', explanation: 'Participantes com 70 anos ou mais e hipertensão tratada; critérios detalhados não informados.' },
+      { topic: 'Coleta de dados', explanation: 'Eventos registrados ao longo de 3 anos de seguimento.' },
+      { topic: 'Método de análise', explanation: 'Análise por intenção de tratar, com HR para o desfecho composto.' },
+    ],
+    resultNote: 'O HR resume o ritmo de eventos ao longo do seguimento e não equivale à porcentagem de eventos evitados.',
+    confounding: null,
+    biases: [
+      { title: 'Viés de desempenho', text: 'Sem cegamento, o cuidado e o registro de eventos podem ter sido diferentes entre os grupos, o que pode deixar o resultado mais favorável do que seria.' },
+    ],
+    discussionNotes: [
+      { title: 'Validade e aplicabilidade', text: 'O resultado vale para pessoas com 70 anos ou mais e hipertensão tratada; não se transfere automaticamente para outros grupos.' },
+      { title: 'Informações relatadas pelos autores', text: 'A extração aponta como limitações o estudo aberto e a mortalidade sem diferença estatística.' },
+      { title: 'Fundamentação metodológica', text: 'Randomizar reduz o confundimento; o cegamento reduz vieses de desempenho e de aferição.' },
+    ],
+    authorsConclusion: null,
+    conclusionAnatomy: {
+      sentence: 'No cenário fictício, a meta intensiva se associou a menos eventos cardiovasculares e a mais hipotensão sintomática.',
+      traits: [
+        { title: 'Benefício e dano', text: 'A conclusão traz os dois lados da balança, não só o benefício.' },
+        { title: 'Delimitação populacional', text: 'A afirmação se refere a pessoas com 70 anos ou mais e hipertensão tratada.' },
+      ],
+    },
+    scope: {
+      targetPopulation: 'Idosos com hipertensão',
+      sampleUniverse: 'Centros participantes do estudo fictício',
+      studyPopulation: 'Pessoas com 70 anos ou mais e hipertensão tratada',
+      participants: '2400 participantes',
+      externalPopulation: 'Pessoas mais jovens ou com outras doenças',
+      externalValidity: 'O resultado precisaria ser confirmado em pessoas diferentes das estudadas antes de ser generalizado.',
+    },
+    causality: 'Por ser randomizado, o desenho permite inferir efeito da meta sobre os eventos, mas o estudo aberto e o conteúdo fictício limitam essa leitura.',
+    interpretationKeys: [
+      { title: 'Associação e causalidade', text: 'O sorteio fortalece a leitura causal, mas vieses de desempenho ainda podem influenciar o resultado.' },
+      { title: 'Magnitude e relevância clínica', text: 'Um HR de 0,78 precisa ser pesado contra o RR de 1,45 para hipotensão sintomática.' },
+    ],
+    precisionNote: 'O IC 95% do desfecho composto (0,64 a 0,95) não inclui 1; a falta de cegamento é uma questão de validade, não de precisão.',
+  },
   measure: {
     name: 'Hazard ratio (HR)',
     whatIs: 'Compara a velocidade com que os eventos acontecem em dois grupos ao longo do seguimento.',

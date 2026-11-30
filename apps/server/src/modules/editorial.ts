@@ -13,7 +13,7 @@ export function reviewQueue(db: Db, status?: string) {
   const statuses = status ? [status] : ['in_review', 'blocked'];
   return db.all(
     `SELECT a.id, a.version, a.status, a.model, a.prompt_version, a.input_scope, a.created_at, a.validation, a.is_demo, a.editorial_priority,
-            json_extract(a.payload, '$.editorialHeadline') AS headline, json_extract(a.payload, '$.reviewFlags') AS flags,
+            CASE WHEN a.is_demo = 1 THEN json_extract(a.payload, '$.editorialHeadline') ELSE ar.original_title END AS headline, json_extract(a.payload, '$.reviewFlags') AS flags,
             ar.original_title, ar.slug, ar.pmid, ar.doi, ar.retraction_status
        FROM analyses a JOIN articles ar ON ar.id = a.article_id
       WHERE a.status IN (${statuses.map(() => '?').join(',')}) ORDER BY a.created_at DESC LIMIT 200`,

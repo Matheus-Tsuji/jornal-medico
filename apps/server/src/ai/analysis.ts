@@ -12,10 +12,10 @@ import type { AiProvider, Usage } from './provider.ts';
 import { validateAnalysis } from './validator.ts';
 
 const PROMPTS = join(REPO_ROOT, 'apps/server/src/ai/prompts');
-export const PROMPT_VERSION = 'triage.v1+extraction.v2+editorial.v3';
+export const PROMPT_VERSION = 'triage.v1+extraction.v2+editorial.v4';
 const TRIAGE = readFileSync(join(PROMPTS, 'triage.v1.md'), 'utf8');
 const EXTRACTION = readFileSync(join(PROMPTS, 'extraction.v2.md'), 'utf8');
-const EDITORIAL = readFileSync(join(PROMPTS, 'editorial.v3.md'), 'utf8');
+const EDITORIAL = readFileSync(join(PROMPTS, 'editorial.v4.md'), 'utf8');
 
 export const editorialSchema = z.strictObject({
   editorialHeadline: z.string().nullable(), summary: z.string().nullable(), inShort: z.string().nullable(), plainResult: z.string().nullable(),

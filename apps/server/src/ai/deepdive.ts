@@ -2,7 +2,7 @@
 // já validada + abstract. Mesmas regras da redação: nenhum número que não esteja na fonte; divergência bloqueia.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deepDiveSchema, deepSectionKeys, explainFeedbackSchema, type DeepDive, type ExplainFeedback } from '@jm/contracts';
+import { deepDiveSchema, deepSectionKeys, emptyDeepBlocks, explainFeedbackSchema, type DeepDive, type ExplainFeedback } from '@jm/contracts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/index.ts';
 import { REPO_ROOT, json } from '../db/index.ts';
@@ -12,7 +12,7 @@ import type { AiProvider, Usage } from './provider.ts';
 import { looksLikeInjection, numberTokens, numbersIn } from './validator.ts';
 
 const PROMPTS = join(REPO_ROOT, 'apps/server/src/ai/prompts');
-export const DEEPDIVE_PROMPT_VERSION = 'deepdive.v1';
+export const DEEPDIVE_PROMPT_VERSION = 'deepdive.v2';
 export const FEEDBACK_PROMPT_VERSION = 'deepdive-feedback.v1';
 const DEEPDIVE = readFileSync(join(PROMPTS, `${DEEPDIVE_PROMPT_VERSION}.md`), 'utf8');
 const FEEDBACK = readFileSync(join(PROMPTS, `${FEEDBACK_PROMPT_VERSION}.md`), 'utf8');
@@ -21,7 +21,10 @@ const FEEDBACK = readFileSync(join(PROMPTS, `${FEEDBACK_PROMPT_VERSION}.md`), 'u
 const MAX_DEEPDIVES_PER_DAY = 40;
 const MAX_FEEDBACKS_PER_DAY = 300;
 /** Trava de geração: outra requisição espera em vez de chamar a IA de novo. */
-const GENERATING_LOCK_MS = 2 * 60_000;
+const GENERATING_LOCK_MS = 3 * 60_000;
+/** A leitura guiada completa (seções + blocos do modelo + quiz + flashcards) é uma resposta longa. */
+const DEEPDIVE_MAX_OUTPUT = 16_000;
+const DEEPDIVE_TIMEOUT_MS = 150_000;
 /** Números didáticos aceitos fora da fonte ("RR igual a 1", "IC 95%", "4 opções"). */
 const DIDACTIC = new Set(['0', '1', '2', '3', '4', '5', '95', '100']);
 
@@ -82,6 +85,26 @@ export function validateDeepDive(d: DeepDive, extraction: string, source: string
     texts.push(q.question, q.explanation, ...q.options);
   });
   if (d.flashcards.length < 3 || d.flashcards.length > 8) errors.push('Flashcards: 3 a 8 cartões.');
+  // Blocos do modelo visual: tamanhos razoáveis e a conclusão dos autores copiada literalmente do abstract.
+  const b = d.blocks;
+  const long = (s: string | null | undefined, max: number, label: string) => { if (s && s.length > max) errors.push(`${label}: texto longo demais.`); };
+  long(b.resumoClosing, 900, 'resumoClosing'); long(b.readingGoal, 500, 'readingGoal'); long(b.methodSummary, 700, 'methodSummary');
+  long(b.resultNote, 400, 'resultNote'); long(b.causality, 700, 'causality'); long(b.precisionNote, 500, 'precisionNote');
+  if (b.methodFlow && (b.methodFlow.steps.length < 3 || b.methodFlow.steps.length > 5)) errors.push('methodFlow: 3 a 5 etapas.');
+  if (b.methodFoundations.length > 5 || b.biases.length > 4 || b.discussionNotes.length > 4 || b.interpretationKeys.length > 4) errors.push('Blocos com itens demais.');
+  if (b.authorsConclusion) {
+    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').replace(/[“”"']/g, '').trim();
+    if (!norm(source).includes(norm(b.authorsConclusion.original))) errors.push('Conclusão dos autores não está literalmente no abstract.');
+  }
+  texts.push(
+    b.resumoClosing ?? '', b.readingGoal ?? '', b.methodSummary ?? '', b.resultNote ?? '', b.causality ?? '', b.precisionNote ?? '',
+    ...(b.methodFlow ? [b.methodFlow.title, b.methodFlow.subtitle, b.methodFlow.note, ...b.methodFlow.steps.flatMap((s) => [s.title, s.description])] : []),
+    ...b.methodFoundations.flatMap((f) => [f.topic, f.explanation]),
+    ...(b.confounding ? [b.confounding.exposure, b.confounding.outcome, b.confounding.confounder, b.confounding.explanation] : []),
+    ...[...b.biases, ...b.discussionNotes, ...b.interpretationKeys, ...(b.conclusionAnatomy?.traits ?? [])].flatMap((x) => [x.title, x.text]),
+    ...(b.authorsConclusion ? [b.authorsConclusion.translation] : []), b.conclusionAnatomy?.sentence ?? '',
+    ...(b.scope ? [b.scope.targetPopulation, b.scope.sampleUniverse, b.scope.studyPopulation, b.scope.participants ?? '', b.scope.externalPopulation, b.scope.externalValidity] : []),
+  );
   texts.push(...d.flashcards.flatMap((f) => [f.topic, f.front, f.back]));
   const all = texts.join('\n');
   for (const tok of numberTokens(all)) if (!tok.some((r) => allowed.has(r))) errors.push(`Número ausente da fonte: ${tok[0]}`);
@@ -95,8 +118,10 @@ export async function generateDeepDive(db: Db, cfg: Config, provider: AiProvider
   if (!aiReady(cfg, provider)) throw new AppError(503, 'ai_unavailable', 'O modo aprofundamento ainda não está disponível para este artigo.');
   const now = nowIso();
   const claimed = db.tx(() => {
-    const cur = db.get<{ status: string; updated_at: string }>('SELECT status, updated_at FROM deep_dives WHERE analysis_id = ?', analysisId);
-    if (cur && (cur.status !== 'generating' || Date.now() - Date.parse(cur.updated_at) < GENERATING_LOCK_MS)) return cur.status as 'ready' | 'blocked' | 'generating';
+    const cur = db.get<{ status: string; updated_at: string; prompt_version: string | null }>('SELECT status, updated_at, prompt_version FROM deep_dives WHERE analysis_id = ?', analysisId);
+    // Pronto numa versão antiga do prompt: gera de novo no modelo atual (com os blocos do Figma).
+    const stale = cur?.status === 'ready' && cur.prompt_version !== DEEPDIVE_PROMPT_VERSION && cur.prompt_version !== 'demo';
+    if (cur && !stale && (cur.status !== 'generating' || Date.now() - Date.parse(cur.updated_at) < GENERATING_LOCK_MS)) return cur.status as 'ready' | 'blocked' | 'generating';
     checkCaps(db, cfg, 'deepdive', MAX_DEEPDIVES_PER_DAY);
     db.run(`INSERT INTO deep_dives (analysis_id, status, created_at, updated_at) VALUES (?, 'generating', ?, ?)
             ON CONFLICT(analysis_id) DO UPDATE SET status = 'generating', updated_at = excluded.updated_at`, analysisId, now, now);
@@ -107,7 +132,7 @@ export async function generateDeepDive(db: Db, cfg: Config, provider: AiProvider
   const model = cfg.OPENAI_EDITORIAL_MODEL!;
   try {
     const r = await provider.structured({
-      model, system: DEEPDIVE, user: `<extracao>\n${m.extraction}\n</extracao>\n${m.doc}`, name: 'deep_dive', schema: deepDiveSchema, maxOutputTokens: cfg.AI_MAX_OUTPUT_TOKENS,
+      model, system: DEEPDIVE, user: `<extracao>\n${m.extraction}\n</extracao>\n${m.doc}`, name: 'deep_dive', schema: deepDiveSchema, maxOutputTokens: Math.max(cfg.AI_MAX_OUTPUT_TOKENS, DEEPDIVE_MAX_OUTPUT), timeoutMs: DEEPDIVE_TIMEOUT_MS,
     });
     record(db, 'deepdive', model, DEEPDIVE_PROMPT_VERSION, r.usage, r.parsed ? 'ok' : 'invalid', m.articleId);
     const errors = r.refusal ? [`Modelo recusou: ${r.refusal.slice(0, 200)}`] : r.parsed ? validateDeepDive(r.parsed, m.extraction, m.doc) : [`Schema inválido: ${r.parseError}`];
@@ -128,8 +153,10 @@ export function readDeepDive(db: Db, analysisId: string) {
     'SELECT status, payload, errors, model, prompt_version, updated_at FROM deep_dives WHERE analysis_id = ?', analysisId,
   );
   if (!row) return null;
-  const parsed = row.payload ? deepDiveSchema.safeParse(json(row.payload, null)) : null;
-  return { status: row.status, content: parsed?.success ? parsed.data : null, errors: json<string[]>(row.errors ?? '[]', []), model: row.model ?? '', promptVersion: row.prompt_version ?? '', updatedAt: row.updated_at };
+  const raw = row.payload ? json<Record<string, unknown> | null>(row.payload, null) : null;
+  // Conteúdo da versão 1 (sem os blocos do modelo) continua legível: os blocos entram vazios.
+  const parsed = raw ? deepDiveSchema.safeParse('blocks' in raw ? raw : { ...raw, blocks: emptyDeepBlocks }) : null;
+  return { stale: row.prompt_version !== DEEPDIVE_PROMPT_VERSION && row.prompt_version !== 'demo', status: row.status, content: parsed?.success ? parsed.data : null, errors: json<string[]>(row.errors ?? '[]', []), model: row.model ?? '', promptVersion: row.prompt_version ?? '', updatedAt: row.updated_at };
 }
 
 /** Retorno sobre a explicação do leitor. O texto do leitor não é gravado. */

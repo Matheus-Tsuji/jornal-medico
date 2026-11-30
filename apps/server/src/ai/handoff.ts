@@ -80,7 +80,7 @@ export function exportPending(db: Db, limit: number): { promptVersion: string; i
     promptVersion: PROMPT_VERSION,
     instructions: {
       extraction: readFileSync(join(PROMPTS, 'extraction.v2.md'), 'utf8'),
-      editorial: readFileSync(join(PROMPTS, 'editorial.v3.md'), 'utf8'),
+      editorial: readFileSync(join(PROMPTS, 'editorial.v4.md'), 'utf8'),
     },
     items: pending,
   };

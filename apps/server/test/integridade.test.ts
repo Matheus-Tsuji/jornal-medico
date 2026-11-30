@@ -216,5 +216,5 @@ describe('GER-16: flags e versão de prompt', () => {
 const PROMPT_HASHES: Record<string, string> = {
   'triage.v1.md': 'e74ed5549bb3f5f4',
   'extraction.v2.md': 'b74d3e6d88680ecc',
-  'editorial.v3.md': 'e85980d51bc0591b',
+  'editorial.v4.md': '600f4e1cf6471194',
 };

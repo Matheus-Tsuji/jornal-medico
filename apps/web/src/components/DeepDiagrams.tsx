@@ -1,19 +1,21 @@
-// Diagramas didáticos do modo aprofundamento (Figma FINAL 13.3, 13.5 e 13.6). Genéricos por desenho de estudo:
-// não trazem números; o único dado do artigo usado é a descrição da população (na conclusão).
+// Diagramas do modo aprofundamento (modelo do Figma FINAL 13.3, 13.5 e 13.6). O desenho é fixo; os textos de cada
+// bloco vêm da IA (blocks do aprofundamento) e falam DESTE estudo. Sem dado da IA, cai no exemplo didático genérico.
 import type { ReactNode } from 'react';
-import type { StudyDesign } from '@jm/contracts';
+import type { DeepBlocks, StudyDesign } from '@jm/contracts';
 
-const Box = ({ children, strong }: { children: ReactNode; strong?: boolean }) => (
-  <div className={`rounded-md px-3 py-2 text-center text-sm font-semibold ${strong ? 'bg-primary text-on-primary' : 'bg-primary-soft text-primary'}`}>{children}</div>
+const Box = ({ children, strong, sub }: { children: ReactNode; strong?: boolean; sub?: string }) => (
+  <div className={`rounded-md px-3 py-2 text-center text-sm font-semibold ${strong ? 'bg-primary text-on-primary' : 'bg-primary-soft text-primary'}`}>
+    {children}{sub && <span className="block text-xs font-normal opacity-80">{sub}</span>}
+  </div>
 );
 const Arrow = ({ down }: { down?: boolean }) => <span aria-hidden className={`grid place-items-center text-muted ${down ? '' : 'max-sm:rotate-90'}`}>{down ? '↓' : '→'}</span>;
 
-function Card({ kicker, title, sub, children, caption }: { kicker: string; title: string; sub: string; children: ReactNode; caption?: string }) {
+export function Card({ kicker, title, sub, children, caption }: { kicker: string; title: string; sub?: string; children: ReactNode; caption?: string }) {
   return (
     <figure className="m-0 mt-8 rounded-lg border border-line bg-surface p-5">
       <p className="kicker m-0 text-primary">{kicker}</p>
       <p className="mt-1 mb-0 font-serif text-lg font-semibold">{title}</p>
-      <p className="m-0 text-xs text-muted">{sub}</p>
+      {sub && <p className="m-0 text-xs text-muted">{sub}</p>}
       <div className="mt-4">{children}</div>
       {caption && <figcaption className="mt-3 text-xs text-muted">{caption}</figcaption>}
     </figure>
@@ -23,69 +25,144 @@ function Card({ kicker, title, sub, children, caption }: { kicker: string; title
 const STEPS: Partial<Record<StudyDesign, [string, string][]>> = {
   systematic_review: [['Identificar', 'Localizar estudos e remover duplicatas.'], ['Selecionar', 'Examinar títulos, resumos e textos completos.'], ['Avaliar', 'Extrair dados e avaliar risco de viés.'], ['Sintetizar', 'Comparar e reunir resultados adequados.']],
   rct: [['Recrutar', 'Participantes que cumprem os critérios.'], ['Randomizar', 'Sorteio para intervenção ou controle.'], ['Acompanhar', 'Mesmo seguimento nos dois grupos.'], ['Comparar', 'Desfecho entre os grupos sorteados.']],
+  cohort: [['Definir a coorte', 'Grupo acompanhado ao longo do tempo.'], ['Medir a exposição', 'Expostos e não expostos.'], ['Acompanhar', 'Registrar quem tem o desfecho.'], ['Comparar', 'Ocorrência do desfecho entre os grupos.']],
   case_control: [['Casos', 'Pessoas que já têm o desfecho.'], ['Controles', 'Pessoas comparáveis, sem o desfecho.'], ['Olhar para trás', 'Medir exposições passadas.'], ['Comparar', 'Chance de exposição entre os grupos.']],
   cross_sectional: [['População', 'Amostra num único momento.'], ['Medir', 'Exposição e desfecho ao mesmo tempo.'], ['Descrever', 'Prevalências e associações.'], ['Cuidado', 'Sem sequência temporal: não indica causa.']],
 };
 STEPS.meta_analysis = STEPS.systematic_review;
 STEPS.cluster_rct = STEPS.rct;
 
-/** Metodologia ilustrada: fluxo do desenho do estudo. null para desenhos sem diagrama. */
-export function DesignDiagram({ design }: { design: StudyDesign }) {
-  if (design === 'cohort') {
-    return (
-      <Card kicker="Metodologia descomplicada" title="Como funciona um estudo de coorte?" sub="Exemplo didático do desenho, não os dados deste artigo." caption="Por que utilizar esse desenho? Para investigar a ocorrência de desfechos em grupos com diferentes exposições ao longo do tempo.">
-        <div className="mx-auto grid max-w-md gap-2">
-          <Box strong>População inicial</Box>
-          <Arrow down />
-          <div className="grid grid-cols-2 gap-6"><Box>Expostos</Box><Box>Não expostos</Box></div>
-          <p className="kicker m-0 text-center text-[0.65rem] text-muted">Acompanhamento</p>
-          <div className="grid grid-cols-4 gap-2 text-xs">{['Evento', 'Sem evento', 'Evento', 'Sem evento'].map((t, i) => <div key={i} className="rounded border border-line px-1 py-1.5 text-center">{t}</div>)}</div>
-          <p className="m-0 text-center text-sm font-semibold">Comparação da ocorrência do desfecho</p>
-        </div>
-      </Card>
-    );
-  }
-  const steps = STEPS[design];
-  if (!steps) return null;
+/** Metodologia ilustrada (Figma 13.3): etapas de como a evidência DESTE estudo foi produzida. */
+export function MethodFlow({ flow, design }: { flow: DeepBlocks['methodFlow']; design: StudyDesign }) {
+  const steps: [string, string][] | undefined = flow?.steps.map((s) => [s.title, s.description]) ?? STEPS[design];
+  if (!steps?.length) return null;
   return (
-    <Card kicker="Metodologia ilustrada" title="Como a evidência chega ao resultado" sub="Fluxo didático do desenho; os detalhes desta publicação devem ser conferidos na fonte original.">
-      <ol className="m-0 grid list-none gap-2 p-0 sm:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]">
-        {steps.flatMap(([t, d], i) => [
-          <li key={t} className="rounded-md bg-primary-soft p-3"><span className="text-xs text-primary tnum">{String(i + 1).padStart(2, '0')}</span><span className="block font-semibold">{t}</span><span className="block text-xs text-muted">{d}</span></li>,
-          ...(i < steps.length - 1 ? [<li key={`${t}-seta`} aria-hidden className="grid place-items-center text-muted max-sm:rotate-90">→</li>] : []),
-        ])}
+    <Card kicker="Metodologia ilustrada" title={flow?.title ?? 'Como a evidência chega ao resultado'} sub={flow?.subtitle ?? 'Fluxo didático do desenho; os detalhes desta publicação devem ser conferidos na fonte original.'} caption={flow?.note}>
+      <ol className="m-0 grid list-none gap-2 p-0 sm:auto-cols-fr sm:grid-flow-col">
+        {steps.map(([t, d], i) => (
+          <li key={t} className="relative rounded-md bg-primary-soft p-3">
+            <span className="text-xs text-primary tnum">{String(i + 1).padStart(2, '0')}</span>
+            <span className="block font-semibold">{t}</span>
+            <span className="block text-xs text-muted">{d}</span>
+            {i < steps.length - 1 && <span aria-hidden className="absolute top-1/2 -right-2 hidden -translate-y-1/2 text-primary sm:block">→</span>}
+          </li>
+        ))}
       </ol>
     </Card>
   );
 }
 
-/** Leitura crítica: o que é um fator de confusão (exemplo hipotético, sem dados). */
-export function ConfoundingDiagram({ design }: { design: StudyDesign }) {
-  if (design === 'rct' || design === 'cluster_rct') return null; // o sorteio já protege contra confundimento conhecido e desconhecido
+/** Metodologia descomplicada: como funciona um estudo de coorte (exemplo didático; o Figma usa o mesmo em todo estudo). */
+export function CohortExample({ design }: { design: StudyDesign }) {
+  const own = design === 'cohort';
   return (
-    <Card kicker="Leitura crítica · exemplo hipotético" title="Como funciona o confundimento?" sub="Uma terceira variável pode influenciar a associação observada." caption="Se o fator de confusão estiver associado à exposição e também ao desfecho, ele pode produzir uma associação aparente. Por isso estudos observacionais ajustam para esses fatores, e ainda assim pode sobrar confundimento residual.">
+    <Card kicker="Metodologia descomplicada" title="Como funciona um estudo de coorte?" sub={own ? 'Exemplo didático do desenho deste estudo, sem os dados do artigo.' : 'Exemplo didático de outro delineamento; não representa este artigo.'} caption="Por que utilizar esse desenho? Para investigar a ocorrência de desfechos em grupos com diferentes exposições ao longo do tempo.">
       <div className="mx-auto grid max-w-md gap-2">
-        <div className="mx-auto w-48"><Box strong>Fator de confusão</Box></div>
-        <div className="grid grid-cols-2 text-center text-muted" aria-hidden><span>↙</span><span>↘</span></div>
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"><Box>Exposição</Box><span className="text-muted">? →</span><Box>Desfecho</Box></div>
+        <Box strong>População inicial</Box>
+        <Arrow down />
+        <div className="grid grid-cols-2 gap-6"><Box>Expostos</Box><Box>Não expostos</Box></div>
+        <p className="kicker m-0 text-center text-[0.65rem] text-muted">Acompanhamento</p>
+        <div className="grid grid-cols-4 gap-2 text-xs">{['Evento', 'Sem evento', 'Evento', 'Sem evento'].map((t, i) => <div key={i} className="rounded border border-line px-1 py-1.5 text-center">{t}</div>)}</div>
+        <p className="m-0 text-center text-sm font-semibold">Comparação da ocorrência do desfecho</p>
+      </div>
+    </Card>
+  );
+}
+
+/** Leitura crítica (Figma 13.5): confundimento com a exposição, o desfecho e a variável citados neste estudo. */
+export function ConfoundingDiagram({ c, design }: { c: DeepBlocks['confounding']; design: StudyDesign }) {
+  if (!c && (design === 'rct' || design === 'cluster_rct')) return null; // o sorteio já protege contra confundimento
+  return (
+    <Card kicker={c ? 'Leitura crítica · aplicada ao estudo' : 'Leitura crítica · exemplo hipotético'} title="Como funciona o confundimento?" sub="Uma terceira variável pode influenciar a associação observada."
+      caption={c?.explanation ?? 'Se o fator de confusão estiver associado à exposição e também ao desfecho, ele pode produzir uma associação aparente. Estudos observacionais ajustam para esses fatores, e ainda assim pode sobrar confundimento residual.'}>
+      <div className="mx-auto grid max-w-lg gap-2">
+        <div className="mx-auto w-56"><Box strong sub="Possível confundidor">{c?.confounder ?? 'Fator de confusão'}</Box></div>
+        <div className="grid grid-cols-2 text-center text-primary" aria-hidden><span>↙</span><span>↘</span></div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <Box sub="Exposição">{c?.exposure ?? 'Exposição'}</Box><span className="font-semibold text-primary">?</span><Box sub="Desfecho">{c?.outcome ?? 'Desfecho'}</Box>
+        </div>
         <p className="m-0 text-center text-sm font-semibold">Associação que precisa ser investigada</p>
       </div>
     </Card>
   );
 }
 
-/** Até onde vale a conclusão: população do estudo dentro da população em que se quer aplicar. */
-export function ApplicabilityDiagram({ population }: { population: string | null | undefined }) {
+const Dots = ({ n, tone }: { n: number; tone: string }) => (
+  <div className="grid grid-cols-5 justify-items-center gap-2" aria-hidden>{Array.from({ length: n }, (_, i) => <span key={i} className={`size-3 rounded-full ${tone}`} />)}</div>
+);
+
+/** Alcance da conclusão (Figma 13.6): população-alvo ⊃ universo amostral ⊃ população de estudo → população externa. */
+export function ScopeDiagram({ scope, population }: { scope: DeepBlocks['scope']; population: string | null | undefined }) {
+  const s = scope ?? { targetPopulation: 'População em que se quer aplicar o resultado', sampleUniverse: 'De onde vieram os participantes', studyPopulation: population || 'Descrita na publicação original', participants: null, externalPopulation: 'Outros contextos', externalValidity: '' };
   return (
-    <Card kicker="Validade e aplicabilidade" title="Até onde a conclusão vale?" sub="O resultado descreve a população estudada; aplicá-lo a outras pessoas exige cautela.">
-      <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto_10rem]">
-        <div className="rounded-lg border border-line p-3">
-          <p className="kicker m-0 text-center text-[0.65rem] text-muted">População-alvo</p>
-          <div className="mt-2 rounded-md bg-primary p-3 text-center text-sm text-on-primary"><span className="kicker block text-[0.65rem] opacity-80">População do estudo</span>{population || 'Descrita na publicação original'}</div>
+    <div className="mt-4 grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_auto_14rem]">
+      <div className="rounded-xl border border-line bg-surface p-4">
+        <p className="kicker m-0 text-[0.65rem] text-muted">População-alvo</p>
+        <p className="m-0 text-sm">{s.targetPopulation}</p>
+        <div className="mt-3 rounded-lg border border-line bg-paper p-4">
+          <p className="kicker m-0 text-[0.65rem] text-muted">Universo amostral</p>
+          <p className="m-0 text-sm">{s.sampleUniverse}</p>
+          <div className="mt-3 rounded-md bg-primary-soft p-4">
+            <p className="kicker m-0 text-[0.65rem] text-primary">População de estudo</p>
+            <p className="m-0 mb-3 text-sm">{s.studyPopulation}</p>
+            <Dots n={15} tone="bg-primary" />
+            {s.participants && <p className="m-0 mt-3 text-center text-sm font-semibold tnum">{s.participants}</p>}
+          </div>
         </div>
-        <span aria-hidden className="text-center text-muted max-sm:rotate-90">→</span>
-        <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-muted">Outras populações<span className="block text-xs">validade a verificar</span></div>
       </div>
-    </Card>
+      <span aria-hidden className="text-center text-2xl text-muted max-md:rotate-90">→</span>
+      <div className="rounded-xl border border-dashed border-line p-4 text-center">
+        <p className="kicker m-0 text-[0.65rem] text-muted">População externa</p>
+        <div className="my-4"><Dots n={10} tone="bg-line" /></div>
+        <p className="m-0 text-sm text-muted">{s.externalPopulation}</p>
+      </div>
+    </div>
+  );
+}
+
+const CausalRow = ({ n, title, children }: { n: string; title: string; children: ReactNode }) => (
+  <div className="border-b-2 border-line pb-5">
+    <p className="m-0 mb-3 font-semibold">{n}. {title}</p>
+    {children}
+  </div>
+);
+const CausalChip = ({ children }: { children: ReactNode }) => <div className="rounded-md bg-primary-soft px-3 py-3 text-center text-sm font-semibold text-primary">{children}</div>;
+
+/** Anatomia da causalidade (Figma 13.6): três modelos conceituais, iguais para todo estudo. */
+export function CausalityModels() {
+  return (
+    <div className="mt-4 grid gap-5">
+      <CausalRow n="01" title="Relação causal direta"><div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3"><CausalChip>Exposição</CausalChip><Arrow /><CausalChip>Desfecho</CausalChip></div></CausalRow>
+      <CausalRow n="02" title="Relação causal indireta"><div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2"><CausalChip>Exposição</CausalChip><Arrow /><CausalChip>Mediador</CausalChip><Arrow /><CausalChip>Desfecho</CausalChip></div></CausalRow>
+      <CausalRow n="03" title="Associação explicada por confundimento">
+        <div className="mx-auto w-1/2 min-w-40"><CausalChip>Terceira variável</CausalChip></div>
+        <div className="grid grid-cols-2 text-center text-primary" aria-hidden><span>↙</span><span>↘</span></div>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3"><CausalChip>Exposição</CausalChip><span className="text-xs text-muted">associação</span><CausalChip>Desfecho</CausalChip></div>
+      </CausalRow>
+      <p className="m-0 text-xs text-muted">Modelos epidemiológicos conceituais. Não representam os dados deste estudo.</p>
+    </div>
+  );
+}
+
+const SHOTS = [[0, 0], [-0.7, 0.5], [0.5, -0.6], [0.8, 0.6], [-0.6, -0.4], [0.3, 0.9], [-0.2, -0.9], [0.9, -0.1]] as const;
+const Target = ({ label, spread, shift }: { label: string; spread: number; shift: number }) => (
+  <figure className="m-0 grid justify-items-center gap-2">
+    <svg viewBox="-60 -60 120 120" className="size-36" aria-hidden>
+      {[55, 42, 29, 16].map((r) => <circle key={r} r={r} className="fill-surface stroke-line" strokeWidth={1.5} />)}
+      {SHOTS.map(([x, y], i) => <circle key={i} cx={x * spread + shift} cy={y * spread - shift / 2} r={3.5} className="fill-primary" />)}
+    </svg>
+    <figcaption className="text-sm font-semibold">{label}</figcaption>
+  </figure>
+);
+
+/** Precisão e validade (Figma 13.6): os quatro alvos clássicos. */
+export function PrecisionTargets() {
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-6">
+      <Target label="Preciso e centrado" spread={5} shift={0} />
+      <Target label="Preciso com viés" spread={5} shift={26} />
+      <Target label="Impreciso e centrado" spread={34} shift={0} />
+      <Target label="Impreciso com viés" spread={30} shift={22} />
+    </div>
   );
 }

@@ -7,7 +7,7 @@ import { safeFetch, TransientError, type FetchLike } from '../lib/net.ts';
 export const AI_CALL_TIMEOUT_MS = 45_000;
 
 export interface Usage { inputTokens: number; cachedTokens: number; outputTokens: number }
-export interface StructuredCall<T> { model: string; system: string; user: string; name: string; schema: z.ZodType<T>; maxOutputTokens: number }
+export interface StructuredCall<T> { model: string; system: string; user: string; name: string; schema: z.ZodType<T>; maxOutputTokens: number; timeoutMs?: number }
 
 export interface AiProvider {
   structured<T>(call: StructuredCall<T>): Promise<{ data: unknown; parsed: T | null; parseError: string | null; usage: Usage; refusal: string | null }>;
@@ -37,7 +37,7 @@ export function openAiProvider(apiKey: string, f: FetchLike = fetch): AiProvider
     async structured<T>(c: StructuredCall<T>) {
       const res = await safeFetch('https://api.openai.com/v1/responses', {
         method: 'POST',
-        timeoutMs: AI_CALL_TIMEOUT_MS,
+        timeoutMs: c.timeoutMs ?? AI_CALL_TIMEOUT_MS,
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: c.model,

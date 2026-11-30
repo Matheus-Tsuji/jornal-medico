@@ -255,6 +255,8 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/articles/:slug/aprofundamento', async (req): Promise<DeepDiveDto> => {
     const { aid, isDemo } = deepTarget(req);
     const d = readDeepDive(db, aid);
+    // Leitura da versão antiga do prompt: com IA disponível, pede a nova (com os blocos do modelo do Figma).
+    if (d?.status === 'ready' && d.content && d.stale && !isDemo && aiReady(cfg, provider)) return { status: 'missing', canGenerate: true, reason: null };
     if (d?.status === 'ready' && d.content) return { status: 'ready', content: d.content, model: d.model, promptVersion: d.promptVersion, createdAt: d.updatedAt, isDemo };
     if (d?.status === 'blocked') return { status: 'blocked', reason: 'O conteúdo gerado não passou na conferência automática (números ou linguagem fora da fonte) e aguarda a equipe editorial.' };
     // Estudos fictícios só têm o aprofundamento de demonstração já gravado; a IA não escreve sobre dados inventados.

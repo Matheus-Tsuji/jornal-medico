@@ -164,7 +164,8 @@ function seedDemoDeepDive(db: Db) {
   const a = db.get<{ id: string }>("SELECT a.id FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE ar.slug = 'demo-001' AND a.is_demo = 1 ORDER BY a.version DESC LIMIT 1");
   if (!a) return;
   db.run(
-    "INSERT OR IGNORE INTO deep_dives (analysis_id, status, payload, model, prompt_version, created_at, updated_at) VALUES (?, 'ready', ?, 'demonstracao-ficticia', 'demo', ?, ?)",
+    `INSERT INTO deep_dives (analysis_id, status, payload, model, prompt_version, created_at, updated_at) VALUES (?, 'ready', ?, 'demonstracao-ficticia', 'demo', ?, ?)
+     ON CONFLICT(analysis_id) DO UPDATE SET payload = excluded.payload, status = 'ready', updated_at = excluded.updated_at WHERE deep_dives.prompt_version = 'demo'`,
     a.id, JSON.stringify(DEMO_DEEP_DIVE), nowIso(), nowIso(),
   );
 }

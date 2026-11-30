@@ -85,6 +85,9 @@ export function finalizeAnalysis(
     return { analysisId, status: 'blocked', detail: report.errors };
   }
   const extractionJson = JSON.stringify(base);
+  // A manchete é o título original, copiado como veio da fonte: a IA não reescreve título.
+  const title = db.get<{ original_title: string }>('SELECT original_title FROM articles WHERE id = ?', articleId)?.original_title ?? null;
+  if (!('error' in editorial) && title) editorial = { ...editorial, editorialHeadline: title.slice(0, 200) };
   const edErrors = 'error' in editorial ? [`Redação inválida: ${editorial.error}`] : validateEditorial(editorial, extractionJson, doc).errors;
   const final: AiAnalysis = { ...base, ...(edErrors.length || 'error' in editorial ? {} : editorial), reviewFlags: report.flags };
   if (edErrors.length) final.reviewFlags = [...new Set([...final.reviewFlags, 'validation_failed' as const])];

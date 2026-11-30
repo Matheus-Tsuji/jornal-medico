@@ -95,7 +95,8 @@ describe('pipeline de análise', () => {
     expect(p.calls[0]!.model).toBe('gpt-6.1-terra');
     expect(p.calls[1]!.model).toBe('gpt-6-luna');
     const a = db.get<{ status: string; payload: string }>('SELECT status, payload FROM analyses WHERE id = ?', r.analysisId)!;
-    expect(JSON.parse(a.payload).editorialHeadline).toBe(validEditorial.editorialHeadline);
+    // A manchete é o título original, copiado da fonte; a IA não reescreve título.
+    expect(JSON.parse(a.payload).editorialHeadline).toBe('Synthetic trial of drug Z versus placebo in hypertension');
     expect(JSON.parse(a.payload).reviewFlags).toContain('requires_human_review');
     expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ai_usage')!.n).toBe(2);
     // idempotente: mesmo insumo e prompt não chama a IA de novo

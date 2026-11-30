@@ -454,11 +454,54 @@ const deepSection = z.strictObject({
   guidingQuestion: z.string().nullable(),
   faq: z.array(z.strictObject({ question: z.string(), answer: z.string() })),
 });
+const titledText = z.strictObject({ title: z.string(), text: z.string() });
+/** Blocos do modelo do Figma (13.1 a 13.6). Cada texto é escrito pela IA sobre ESTE estudo; o desenho fica no frontend. */
+export const deepBlocksSchema = z.strictObject({
+  /** Resumo: parágrafo depois do número em destaque (o que limita a interpretação). */
+  resumoClosing: z.string().nullable(),
+  /** Introdução: o que observar ao avançar na leitura. */
+  readingGoal: z.string().nullable(),
+  /** Metodologia ilustrada: etapas de como a evidência deste estudo foi produzida (3 a 5). */
+  methodFlow: z.strictObject({ title: z.string(), subtitle: z.string(), steps: z.array(z.strictObject({ title: z.string(), description: z.string() })), note: z.string() }).nullable(),
+  /** Caixa de síntese do método, logo abaixo do fluxo. */
+  methodSummary: z.string().nullable(),
+  /** Fundamentação epidemiológica (sanfona): delineamento, seleção, busca/coleta, análise. */
+  methodFoundations: z.array(z.strictObject({ topic: z.string(), explanation: z.string() })),
+  /** Nota do cartão "Resultado da publicação". */
+  resultNote: z.string().nullable(),
+  /** Exemplo de confundimento aplicado ao estudo (variável citada na fonte). null quando não houver. */
+  confounding: z.strictObject({ exposure: z.string(), outcome: z.string(), confounder: z.string(), explanation: z.string() }).nullable(),
+  /** Entendendo os vieses: vieses relevantes para ESTE estudo. */
+  biases: z.array(titledText),
+  /** Validade e aplicabilidade · Informações relatadas pelos autores · Fundamentação metodológica. */
+  discussionNotes: z.array(titledText),
+  /** Conclusão dos autores: trecho literal do abstract e a tradução. */
+  authorsConclusion: z.strictObject({ original: z.string(), translation: z.string() }).nullable(),
+  /** Anatomia da conclusão: a frase-chave e suas características (natureza associativa, delimitação populacional…). */
+  conclusionAnatomy: z.strictObject({ sentence: z.string(), traits: z.array(titledText) }).nullable(),
+  /** Alcance da conclusão: população-alvo, universo amostral, população de estudo e população externa. */
+  scope: z.strictObject({
+    targetPopulation: z.string(), sampleUniverse: z.string(), studyPopulation: z.string(), participants: z.string().nullable(),
+    externalPopulation: z.string(), externalValidity: z.string(),
+  }).nullable(),
+  /** Fundamentos da causalidade aplicados ao estudo. */
+  causality: z.string().nullable(),
+  /** Fundamentos para interpretação: associação e causalidade, magnitude e relevância clínica… */
+  interpretationKeys: z.array(titledText),
+  /** Precisão e validade aplicadas ao estudo (legenda dos alvos). */
+  precisionNote: z.string().nullable(),
+});
+export type DeepBlocks = z.infer<typeof deepBlocksSchema>;
+export const emptyDeepBlocks: DeepBlocks = {
+  resumoClosing: null, readingGoal: null, methodFlow: null, methodSummary: null, methodFoundations: [], resultNote: null, confounding: null,
+  biases: [], discussionNotes: [], authorsConclusion: null, conclusionAnatomy: null, scope: null, causality: null, interpretationKeys: [], precisionNote: null,
+};
 export const deepDiveSchema = z.strictObject({
   sections: z.strictObject({
     resumo: deepSection, introducao: deepSection, metodologia: deepSection,
     resultados: deepSection, discussao: deepSection, conclusao: deepSection,
   }),
+  blocks: deepBlocksSchema,
   /** Como ler a medida principal (risco relativo, HR, AUC…). null quando o estudo não tem medida numérica. */
   measure: z.strictObject({
     name: z.string(),

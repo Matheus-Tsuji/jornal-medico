@@ -52,7 +52,7 @@ describe('fluxo editorial', () => {
     db.run("UPDATE feature_flags SET enabled = 1 WHERE key = 'real_content'");
     const ed = (await app.inject({ url: '/api/v1/editions/latest' })).json().edition;
     expect(ed.isDemo).toBe(false);
-    expect(ed.headline.headline).toBe(validEditorial.editorialHeadline);
+    expect(ed.headline.headline).toBe(ed.headline.originalTitle); // manchete = título original
     expect(ed.headline.inShort).toBe('Texto revisado pelo editor responsável.');
     const detail = (await app.inject({ url: `/api/v1/articles/${ed.headline.slug}` })).json();
     expect(detail.pmid).toBe('99999901');

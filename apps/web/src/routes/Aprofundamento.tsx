@@ -4,11 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, BookmarkCheck, ChevronDown, Copy, ExternalLink, Info, X } from 'lucide-react';
-import { designLabels, explainInput, type ArticleDetail, type DeepDive, type DeepDiveDto, type ExplainFeedback, type KeyResult } from '@jm/contracts';
+import { designLabels, explainInput, type ArticleDetail, type DeepBlocks, type DeepDive, type DeepDiveDto, type ExplainFeedback, type KeyResult } from '@jm/contracts';
 import { api, ApiError, fmtDate, fmtVal, useMe } from '../lib/api';
 import { abntReference } from '../lib/abnt';
 import { ErrorState, Loading, PicoTable, StatusChips } from '../components/ui';
-import { ApplicabilityDiagram, ConfoundingDiagram, DesignDiagram } from '../components/DeepDiagrams';
+import { Card, CausalityModels, CohortExample, ConfoundingDiagram, MethodFlow, PrecisionTargets, ScopeDiagram } from '../components/DeepDiagrams';
 
 const STEPS = [
   { key: 'resumo', label: 'Resumo', kicker: 'Resumo' },
@@ -46,12 +46,13 @@ function Highlight({ h }: { h: NonNullable<Section['highlight']> }) {
   );
 }
 
-function SectionBody({ s }: { s: Section }) {
+function SectionBody({ s, concepts = true, after }: { s: Section; concepts?: boolean; after?: ReactNode }) {
   return (
     <>
       <Paras items={s.paragraphs} />
       {s.highlight && <Highlight h={s.highlight} />}
-      {s.concepts.length > 0 && (
+      {after}
+      {concepts && s.concepts.length > 0 && (
         <>
           <Sub>Conceitos fundamentais</Sub>
           <div className="grid gap-3 sm:grid-cols-2">{s.concepts.map((c) => <div key={c.term} className="rounded-md bg-surface p-4"><p className="m-0 font-semibold">{c.term}</p><p className="mt-1 mb-0 text-sm text-muted">{c.definition}</p></div>)}</div>
@@ -108,6 +109,154 @@ function EffectScale({ k, kind }: { k: KeyResult; kind?: string | null }) {
   );
 }
 
+// ---------- Seções no modelo do Figma (13.2, 13.3, 13.5, 13.6): desenho fixo, dados da IA sobre este estudo ----------
+
+/** Itens com título e texto separados por fio (Figma: "Validade e aplicabilidade", "Fundamentos para interpretação"…). */
+function TitledList({ items }: { items: { title: string; text: string }[] }) {
+  return (
+    <div className="mt-2 border-t border-line">
+      {items.map((x) => (
+        <div key={x.title} className="border-b border-line py-4">
+          <p className="m-0 font-semibold">{x.title}</p>
+          <p className="mt-1 mb-0 max-w-[72ch] text-muted">{x.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Sanfona numerada (Figma: "Fundamentação epidemiológica"). */
+function Accordion({ items }: { items: { q: string; a: string }[] }) {
+  return (
+    <div className="border-t border-line">
+      {items.map((f, i) => (
+        <details key={f.q} className="group border-b border-line">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 text-sm font-semibold">
+            <span className="text-primary tnum">{String(i + 1).padStart(2, '0')}</span> {f.q}
+            <ChevronDown size={16} aria-hidden className="ml-auto text-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <p className="mt-0 mb-3 pl-8 text-sm text-muted">{f.a}</p>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function Introducao({ s, b, a }: { s: Section; b: DeepBlocks; a: ArticleDetail }) {
+  return (
+    <>
+      <Paras items={s.paragraphs} />
+      {s.concepts.length > 0 && (
+        <>
+          <Sub>Conceitos fundamentais</Sub>
+          <div className="grid gap-3 sm:grid-cols-2">{s.concepts.map((c) => <div key={c.term} className="rounded-md bg-surface p-4"><p className="m-0 font-semibold">{c.term}</p><p className="mt-1 mb-0 text-sm text-muted">{c.definition}</p></div>)}</div>
+        </>
+      )}
+      {s.guidingQuestion && (
+        <div className="mt-8 rounded-lg bg-primary-soft p-5">
+          <p className="m-0 font-semibold text-primary">Pergunta que orienta a leitura</p>
+          <p className="mt-1 mb-0">{s.guidingQuestion}</p>
+        </div>
+      )}
+      {b.readingGoal && <p className="mt-8 mb-0 max-w-[72ch] text-[1.05rem] leading-relaxed">{b.readingGoal}</p>}
+      {a.keyResult && <div className="mt-8"><PicoTable k={a.keyResult} design={a.studyDesign} /></div>}
+    </>
+  );
+}
+
+function Metodologia({ s, b, a }: { s: Section; b: DeepBlocks; a: ArticleDetail }) {
+  return (
+    <>
+      <Paras items={s.paragraphs} />
+      <MethodFlow flow={b.methodFlow} design={a.studyDesign} />
+      {b.methodSummary && <p className="mt-4 mb-0 rounded-md bg-line/60 px-4 py-3 text-sm">{b.methodSummary}</p>}
+      <CohortExample design={a.studyDesign} />
+      {s.faq.length > 0 && (
+        <>
+          <Sub>Metodologia descomplicada</Sub>
+          <Accordion items={s.faq.map((f) => ({ q: f.question, a: f.answer }))} />
+        </>
+      )}
+      {b.methodFoundations.length > 0 && (
+        <>
+          <p className="mt-6 mb-2 font-semibold">Fundamentação epidemiológica</p>
+          <Accordion items={b.methodFoundations.map((f) => ({ q: f.topic, a: f.explanation }))} />
+        </>
+      )}
+    </>
+  );
+}
+
+function Discussao({ s, b, a }: { s: Section; b: DeepBlocks; a: ArticleDetail }) {
+  return (
+    <>
+      <Paras items={s.paragraphs} />
+      {s.concepts.length > 0 && (
+        <Card kicker="Epidemiologia aplicada" title="Conceitos que ajudam a ler a publicação" sub="As explicações são contextualizadas à publicação, não capítulos isolados.">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead><tr className="border-b border-line text-xs text-muted"><th scope="col" className="py-2 pr-4 font-semibold">Conceito</th><th scope="col" className="py-2 font-semibold">Conteúdo complementar</th></tr></thead>
+            <tbody>{s.concepts.map((c) => <tr key={c.term} className="border-b border-line align-top"><td className="py-2 pr-4 font-semibold">{c.term}</td><td className="py-2 text-muted">{c.definition}</td></tr>)}</tbody>
+          </table>
+        </Card>
+      )}
+      <ConfoundingDiagram c={b.confounding} design={a.studyDesign} />
+      {b.biases.length > 0 && (
+        <>
+          <Sub>Entendendo os vieses</Sub>
+          <div className="grid gap-4">{b.biases.map((x) => <div key={x.title}><p className="m-0 font-semibold text-primary">{x.title}</p><p className="mt-1 mb-0 max-w-[72ch]">{x.text}</p></div>)}</div>
+        </>
+      )}
+      {b.discussionNotes.length > 0 && <div className="mt-8"><TitledList items={b.discussionNotes} /></div>}
+    </>
+  );
+}
+
+function Conclusao({ s, b, a }: { s: Section; b: DeepBlocks; a: ArticleDetail }) {
+  return (
+    <>
+      {b.authorsConclusion && (
+        <>
+          <Sub>Conclusão dos autores</Sub>
+          <p className="kicker m-0 text-muted">Texto original</p>
+          <blockquote lang="en" className="m-0 mt-2 max-w-[72ch] font-serif text-lg italic">{b.authorsConclusion.original}</blockquote>
+          <p className="kicker m-0 mt-5 text-muted">Tradução</p>
+          <p className="m-0 mt-2 max-w-[72ch] font-serif text-lg">{b.authorsConclusion.translation}</p>
+          <p className="mt-3 mb-0 text-xs text-muted">Trecho copiado do abstract; tradução gerada por IA.</p>
+        </>
+      )}
+      <div className={b.authorsConclusion ? 'mt-8 border-t border-line pt-2' : ''}><Paras items={s.paragraphs} /></div>
+      {b.conclusionAnatomy && (
+        <div className="mt-8 border-t border-line">
+          <Sub>Anatomia da conclusão científica</Sub>
+          <p className="m-0 border-l-4 border-primary py-2 pl-5 font-serif text-xl">{b.conclusionAnatomy.sentence}</p>
+          <div className="mt-6 grid gap-5 sm:grid-cols-2">{b.conclusionAnatomy.traits.map((x) => <div key={x.title}><p className="m-0 font-semibold">{x.title}</p><p className="mt-1 mb-0 text-sm text-muted">{x.text}</p></div>)}</div>
+        </div>
+      )}
+      <div className="mt-8 border-t border-line">
+        <Sub>Alcance da conclusão</Sub>
+        <p className="m-0 text-muted">Compreender a população investigada ajuda a interpretar até onde a conclusão vale.</p>
+        <ScopeDiagram scope={b.scope} population={a.keyResult?.population} />
+        {b.scope?.externalValidity && <><p className="mt-6 mb-1 font-semibold">Validade externa</p><p className="m-0 max-w-[72ch]">{b.scope.externalValidity}</p></>}
+      </div>
+      <div className="mt-8 border-t border-line">
+        <Sub>Anatomia da causalidade</Sub>
+        <p className="m-0 text-muted">Uma associação estatística pode resultar de diferentes relações entre as variáveis.</p>
+        <CausalityModels />
+        {b.causality && <><p className="mt-6 mb-1 font-semibold">Fundamentos da causalidade</p><p className="m-0 max-w-[72ch]">{b.causality}</p></>}
+      </div>
+      {(b.interpretationKeys.length > 0 || b.precisionNote) && (
+        <div className="mt-8 border-t border-line">
+          <Sub>Fundamentos para interpretação</Sub>
+          {b.interpretationKeys.length > 0 && <TitledList items={b.interpretationKeys} />}
+          <p className="mt-6 mb-0 font-semibold">Precisão e validade</p>
+          <PrecisionTargets />
+          {b.precisionNote && <p className="mt-4 mb-0 max-w-[72ch] text-sm text-muted">{b.precisionNote}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Resultados({ s, d, a }: { s: Section; d: DeepDive; a: ArticleDetail }) {
   const m = d.measure;
   const k = a.keyResult;
@@ -137,6 +286,7 @@ function Resultados({ s, d, a }: { s: Section; d: DeepDive; a: ArticleDetail }) 
           <p className="kicker m-0 text-primary">Resultado da publicação</p>
           <p className="mt-2 mb-0 font-serif text-xl font-semibold tnum">{k.measure} {fmtVal(k.estimate, k.estimateRaw)}{k.ci ? ` · IC ${k.ci.level}%: ${fmtVal(k.ci.lower)} a ${fmtVal(k.ci.upper)}` : ''}{k.pRaw ? ` · ${k.pRaw}` : ''}</p>
           <p className="mt-1 mb-0 text-sm text-muted">{k.outcome}</p>
+          {d.blocks.resultNote && <p className="mt-2 mb-0 text-sm text-muted">{d.blocks.resultNote}</p>}
         </div>
       )}
     </>
@@ -373,11 +523,13 @@ export default function Aprofundamento() {
     : <p className="m-0">{deep.data.reason ?? 'Ainda não disponível para este estudo.'}</p>;
   else if (d) {
     const sec = step in d.sections ? d.sections[step as keyof DeepDive['sections']] : null;
+    const b = d.blocks;
     body = step === 'resultados' && sec ? <Resultados s={sec} d={d} a={a} />
-      : step === 'introducao' && sec ? <><SectionBody s={sec} />{a.keyResult && <div className="mt-8"><PicoTable k={a.keyResult} design={a.studyDesign} /></div>}</>
-      : step === 'metodologia' && sec ? <><SectionBody s={sec} /><DesignDiagram design={a.studyDesign} /></>
-      : step === 'discussao' && sec ? <><SectionBody s={sec} /><ConfoundingDiagram design={a.studyDesign} /></>
-      : step === 'conclusao' && sec ? <><SectionBody s={sec} /><ApplicabilityDiagram population={a.keyResult?.population} /></>
+      : step === 'resumo' && sec ? <SectionBody s={sec} after={b.resumoClosing && <div className="mt-6"><Paras items={[b.resumoClosing]} /></div>} />
+      : step === 'introducao' && sec ? <Introducao s={sec} b={b} a={a} />
+      : step === 'metodologia' && sec ? <Metodologia s={sec} b={b} a={a} />
+      : step === 'discussao' && sec ? <Discussao s={sec} b={b} a={a} />
+      : step === 'conclusao' && sec ? <Conclusao s={sec} b={b} a={a} />
       : sec ? <SectionBody s={sec} />
       : step === 'referencias' ? <Referencias a={a} />
       : step === 'explique' ? <Explique slug={slug} isDemo={deep.data?.status === 'ready' && deep.data.isDemo} />
