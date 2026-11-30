@@ -1,13 +1,15 @@
 // Rotas do leitor autenticado: perfil, preferências, acervo pessoal, eventos, privacidade.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, type Me, type PublicProfile } from '@jm/contracts';
+import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, type Me, type PublicProfile } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { revokeAllSessions } from '../modules/auth.ts';
 import { entitled } from '../modules/billing.ts';
 import { cardMap, visibleAnalysisIdsForArticles } from '../modules/content.ts';
 import { requireUser, setSessionCookie, type Ctx } from './app.ts';
+import { takeSlot } from '../lib/rate-limits.ts';
+import { createTicket, getTicket, lgpdSubject, listMine, readerClose, readerReply } from '../modules/support.ts';
 
 const MAX_REPORTS_PER_DAY = 10;
 
@@ -211,6 +213,8 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       feedback: db.all('SELECT article_id, value, created_at FROM feedback WHERE user_id = ?', u.id),
       reports: db.all('SELECT article_id, message, status, created_at FROM error_reports WHERE user_id = ?', u.id),
       subscriptions: db.all('SELECT status, provider, current_period_end, created_at FROM subscriptions WHERE user_id = ?', u.id),
+      supportTickets: db.all('SELECT protocol, kind, category, lgpd_kind, subject, status, rating, created_at FROM support_tickets WHERE user_id = ?', u.id),
+      supportMessages: db.all('SELECT t.protocol, m.author, m.body, m.created_at FROM support_messages m JOIN support_tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.created_at', u.id),
     };
   });
   app.delete('/me', async (req, reply) => {
@@ -220,12 +224,53 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     if (u.role !== 'reader') throw new AppError(409, 'staff_account', 'Contas da equipe editorial são encerradas pelo administrador.');
     db.tx(() => {
       revokeAllSessions(db, u.id);
+      // Solicitações guardam nome e e-mail: saem junto com a conta (as mensagens caem em cascata).
+      db.run('DELETE FROM support_tickets WHERE user_id = ?', u.id);
       db.run('UPDATE error_reports SET user_id = NULL WHERE user_id = ?', u.id);
       db.run('DELETE FROM auth_challenges WHERE email = ?', u.email);
       db.run('DELETE FROM users WHERE id = ?', u.id); // cascata: sessões, preferências, eventos, salvos, assinaturas
       audit(db, null, 'user.deleted', 'user', u.id);
     });
     setSessionCookie(reply, cfg, null);
+    return { ok: true };
+  });
+
+  // ---------- Central de ajuda e pedidos LGPD ----------
+  const ticketLimit = (u: { id: string }) => {
+    if (!takeSlot(db, `support:${u.id}`, cfg.NODE_ENV === 'test' ? 1000 : 10, 3_600_000)) throw new AppError(429, 'rate_limit', 'Muitas solicitações em pouco tempo. Tente mais tarde.');
+  };
+  app.post('/support/tickets', async (req) => {
+    const u = requireUser(req);
+    ticketLimit(u);
+    const b = supportTicketInput.parse(req.body);
+    return createTicket(db, cfg, { userId: u.id, ...b });
+  });
+  app.post('/support/lgpd', async (req) => {
+    const u = requireUser(req);
+    ticketLimit(u);
+    const b = lgpdRequestInput.parse(req.body);
+    return createTicket(db, cfg, {
+      userId: u.id, name: b.name, email: b.email, kind: 'lgpd', category: 'privacidade', lgpdKind: b.lgpdKind,
+      subject: lgpdSubject(b.lgpdKind), body: b.details || 'Pedido do titular sem detalhes adicionais.',
+    });
+  });
+  app.get('/support/tickets', async (req) => ({ items: listMine(db, requireUser(req).id) }));
+  app.get('/support/tickets/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: tid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const t = getTicket(db, tid, { id: u.id, staff: false });
+    return t;
+  });
+  app.post('/support/tickets/:id/messages', async (req) => {
+    const u = requireUser(req);
+    const { id: tid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    readerReply(db, tid, u.id, supportReplyInput.parse(req.body).body);
+    return { ok: true };
+  });
+  app.post('/support/tickets/:id/close', async (req) => {
+    const u = requireUser(req);
+    const { id: tid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    readerClose(db, tid, u.id, supportCloseInput.parse(req.body ?? {}).rating ?? null);
     return { ok: true };
   });
 }

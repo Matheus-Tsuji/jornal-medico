@@ -11,6 +11,7 @@ import Artigo from './routes/Artigo';
 import Explorar from './routes/Explorar';
 import Busca from './routes/Busca';
 import Aprofundamento from './routes/Aprofundamento';
+import { AbrirSolicitacao, ArtigoAjuda, CentralAjuda, ComparativoSuporte, MinhasSolicitacoes, PedidoLgpd, Transparencia } from './routes/Ajuda';
 import { RecuperarSenha, RedefinirSenha } from './routes/Senha';
 import { Edicoes, Historico, Salvos } from './routes/Acervo';
 import Congressos from './routes/Congressos';
@@ -67,6 +68,13 @@ const router = createBrowserRouter([
       { path: '/assinatura/sandbox', element: <SandboxCheckout /> },
       { path: '/metodologia', element: <Metodologia /> },
       { path: '/privacidade', element: <Privacidade /> },
+      { path: '/ajuda', element: <CentralAjuda /> },
+      { path: '/ajuda/artigos/:slug', element: <ArtigoAjuda /> },
+      { path: '/ajuda/solicitacao', element: <AbrirSolicitacao /> },
+      { path: '/ajuda/solicitacoes', element: <MinhasSolicitacoes /> },
+      { path: '/ajuda/lgpd', element: <PedidoLgpd /> },
+      { path: '/ajuda/comparativo', element: <ComparativoSuporte /> },
+      { path: '/transparencia', element: <Transparencia /> },
       { path: '/dev/caixa', element: <CaixaDev /> },
       { path: '/admin/*', element: <Suspense fallback={<Loading />}><Admin /></Suspense> },
       { path: '*', element: <NaoEncontrado /> },

@@ -476,3 +476,41 @@ export const explainFeedbackSchema = z.strictObject({
   suggestion: z.string(),
 });
 export type ExplainFeedback = z.infer<typeof explainFeedbackSchema>;
+
+// ---------- Central de ajuda e pedidos LGPD (Figma FINAL, seção 04) ----------
+export const supportCategories = ['acesso', 'assinatura', 'leitura', 'estudos', 'tecnico', 'privacidade', 'outro'] as const;
+export const supportCategoryLabels: Record<(typeof supportCategories)[number], string> = {
+  acesso: 'Acesso e conta', assinatura: 'Assinatura e pagamento', leitura: 'Leitura e edição diária', estudos: 'Estudos e correções',
+  tecnico: 'Problemas técnicos', privacidade: 'Privacidade e dados', outro: 'Outro',
+};
+export const lgpdKinds = ['acesso', 'correcao', 'exclusao', 'portabilidade', 'revogacao', 'compartilhamento'] as const;
+export const supportStatusLabels = { aberta: 'Aberta', em_andamento: 'Em andamento', aguardando_voce: 'Aguardando você', respondida: 'Respondida', encerrada: 'Encerrada' } as const;
+export type SupportStatus = keyof typeof supportStatusLabels;
+
+const supportText = (max: number, msg: string) => z.string().trim().min(1, msg).max(max);
+export const supportTicketInput = z.strictObject({
+  kind: z.enum(['duvida', 'problema', 'pedido', 'sugestao']),
+  category: z.enum(supportCategories),
+  name: supportText(120, 'Informe seu nome.'),
+  email: emailSchema,
+  subject: supportText(160, 'Escreva um resumo em uma linha.'),
+  body: z.string().trim().min(10, 'Descreva o que aconteceu (pelo menos 10 caracteres).').max(5000),
+  errorCode: z.string().trim().regex(/^[A-Z]{2,5}-\d{3}$/, 'Código no formato ERR-504.').nullable().optional(),
+  page: z.string().trim().max(200).nullable().optional(),
+  /** Só quando o leitor marca "Enviar informações técnicas". Nada é coletado sem a marcação. */
+  techInfo: z.strictObject({ browser: z.string().max(300), page: z.string().max(300), at: z.string().max(40) }).nullable().optional(),
+});
+export const lgpdRequestInput = z.strictObject({
+  lgpdKind: z.enum(lgpdKinds),
+  name: supportText(120, 'Informe seu nome completo.'),
+  email: emailSchema,
+  details: z.string().trim().max(3000).nullable().optional(),
+});
+export const supportReplyInput = z.strictObject({ body: z.string().trim().min(1, 'Escreva a mensagem.').max(5000) });
+export const supportCloseInput = z.strictObject({ rating: z.number().int().min(1).max(5).nullable().optional() });
+
+export interface SupportTicketDto {
+  id: string; protocol: string; kind: string; category: (typeof supportCategories)[number]; lgpdKind: string | null;
+  subject: string; status: SupportStatus; rating: number | null; createdAt: string; updatedAt: string;
+  messages?: { author: 'leitor' | 'equipe'; body: string; createdAt: string }[];
+}

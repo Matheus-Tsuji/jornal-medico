@@ -197,7 +197,7 @@ export function purgeAuthData(db: Db, now = Date.now()) {
 }
 
 /** E-mail transacional. 'console' = caixa postal local de desenvolvimento (bloqueado em produção). */
-async function sendMail(db: Db, cfg: Config, to: string, subject: string, body: string): Promise<void> {
+export async function sendMail(db: Db, cfg: Config, to: string, subject: string, body: string): Promise<void> {
   if (cfg.AUTH_EMAIL_PROVIDER === 'console') {
     db.run('INSERT INTO dev_outbox (id, to_email, subject, body, created_at) VALUES (?,?,?,?,?)', id(), to, subject, body, nowIso());
     return;

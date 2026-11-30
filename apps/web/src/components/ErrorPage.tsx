@@ -93,7 +93,7 @@ export function ErrorPage({ kind, retry, detail, requestId }: { kind: ErrorKind;
         <ol className="m-0 grid list-none gap-3 p-0">
           {c.steps.map((s, i) => <li key={s} className="flex gap-4"><span className="w-4 shrink-0 font-serif text-muted">{i + 1}</span><span>{s}</span></li>)}
         </ol>
-        <p className="mt-8 mb-0 rounded border border-line bg-surface px-4 py-3 text-sm text-muted">{c.help} Fale com o suporte{/* link para /ajuda entra com a Central de ajuda (fase 3) */}.</p>
+        <p className="mt-8 mb-0 rounded border border-line bg-surface px-4 py-3 text-sm text-muted">{c.help} <Link to={`/ajuda/solicitacao?tipo=problema&assunto=tecnico${kind === 'offline' ? '' : `&codigo=ERR-${kind}`}`} className="link">Falar com o suporte</Link>.</p>
       </div>
       <div className="h-fit rounded-lg border border-line bg-surface p-4 md:order-none">
         <div className="grid gap-2">

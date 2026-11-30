@@ -1,8 +1,9 @@
 // Painel editorial interno. A UI esconde o que não cabe ao papel, mas quem decide é o servidor.
 import { useState } from 'react';
-import { Link, Navigate, NavLink, useParams } from 'react-router';
+import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AiAnalysis } from '@jm/contracts';
+import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
+import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
 import ScrollRow from '../components/ScrollRow';
@@ -288,9 +289,64 @@ function Users() {
   );
 }
 
+
+type StaffTicket = SupportTicketDto & { name?: string; email?: string; errorCode?: string | null; page?: string | null; techInfo?: { browser: string; page: string; at: string } | null };
+
+/** Solicitações da central de ajuda: fila, conversa e resposta da equipe (o leitor é avisado por e-mail). */
+function SupportAdmin({ id }: { id?: string }) {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState('');
+  const [body, setBody] = useState('');
+  const [next, setNext] = useState<SupportStatus>('aguardando_voce');
+  const list = useAdmin<{ items: SupportTicketDto[] }>(`/admin/support${status ? `?status=${status}` : ''}`, [status]);
+  const one = useQuery({ queryKey: ['admin', 'support', id], enabled: !!id, queryFn: () => api<StaffTicket>(`/admin/support/${id}`) });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['admin'] });
+  const reply = useMutation({ mutationFn: () => api(`/admin/support/${id}/messages`, { method: 'POST', body: { body, status: next } }), onSuccess: () => { setBody(''); refresh(); } });
+  const setSt = useMutation({ mutationFn: (st: SupportStatus) => api(`/admin/support/${id}`, { method: 'PATCH', body: { status: st } }), onSuccess: refresh });
+  const nav = useNavigate();
+  const t = one.data;
+  return (
+    <div className="grid gap-6">
+      <label className="flex items-center gap-2 text-sm">Situação
+        <select className="input !min-h-9 !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Todas em aberto</option>
+          {Object.entries(supportStatusLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </label>
+      {list.isLoading ? <Loading /> : list.error ? <ErrorState error={list.error} /> : list.data!.items.length ? <TicketTable items={list.data!.items} selected={id} onOpen={(tid) => nav(`/admin/solicitacoes/${tid}`)} /> : <p className="text-muted">Nenhuma solicitação.</p>}
+      {id && (one.isLoading ? <Loading /> : one.error ? <ErrorState error={one.error} /> : t && (
+        <section className="grid max-w-3xl gap-4 rounded-lg border border-line bg-surface p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div><p className="kicker m-0 text-muted tnum">{t.protocol} · {supportCategoryLabels[t.category]}{t.lgpdKind ? ' · LGPD' : ''}</p><h2 className="mt-1 mb-0 font-serif text-xl font-semibold">{t.subject}</h2></div>
+            <StatusChip s={t.status} />
+          </div>
+          <dl className="m-0 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-muted">Leitor</dt><dd className="m-0">{s(t.name)} · {s(t.email)}</dd>
+            <dt className="text-muted">Erro / página</dt><dd className="m-0">{s(t.errorCode)} · {s(t.page)}</dd>
+            {t.techInfo && <><dt className="text-muted">Técnico</dt><dd className="m-0 break-all text-xs">{t.techInfo.browser} · {t.techInfo.page} · {t.techInfo.at}</dd></>}
+          </dl>
+          <Messages t={t} readerLabel={t.name ?? 'Leitor'} />
+          <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) reply.mutate(); }}>
+            <label htmlFor="resp-equipe" className="text-sm font-semibold">Resposta da equipe</label>
+            <textarea id="resp-equipe" rows={4} className="input py-2" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="input !min-h-10 !w-auto" value={next} onChange={(e) => setNext(e.target.value as SupportStatus)} aria-label="Situação depois da resposta">
+                {(['aguardando_voce', 'respondida', 'em_andamento', 'encerrada'] as const).map((k) => <option key={k} value={k}>{supportStatusLabels[k]}</option>)}
+              </select>
+              <button className="btn btn-primary" disabled={reply.isPending || !body.trim()}>Responder</button>
+              {t.status !== 'encerrada' && <button type="button" className="btn btn-ghost" onClick={() => setSt.mutate('encerrada')}>Encerrar sem responder</button>}
+            </div>
+            {(reply.error || setSt.error) && <p role="alert" className="m-0 text-sm text-danger">{(reply.error || setSt.error)?.message}</p>}
+          </form>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 const TABS: [string, string, 'editor' | 'admin'][] = [
   ['', 'Visão geral', 'editor'], ['revisao', 'Revisão', 'editor'], ['edicoes', 'Edições', 'editor'], ['jobs', 'Ingestão e jobs', 'editor'],
-  ['fontes', 'Fontes', 'editor'], ['custos', 'Custos de IA', 'editor'], ['relatos', 'Relatos', 'editor'],
+  ['fontes', 'Fontes', 'editor'], ['custos', 'Custos de IA', 'editor'], ['relatos', 'Relatos', 'editor'], ['solicitacoes', 'Solicitações', 'editor'],
   ['flags', 'Flags', 'admin'], ['planos', 'Planos', 'admin'], ['usuarios', 'Usuários', 'admin'], ['auditoria', 'Auditoria', 'admin'],
 ];
 
@@ -320,6 +376,7 @@ export default function Admin() {
       {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
       {tab === 'custos' && <Costs />}
       {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
+      {tab === 'solicitacoes' && <SupportAdmin id={id} />}
       {tab === 'flags' && <Flags />}
       {tab === 'planos' && <Plans />}
       {tab === 'usuarios' && <Users />}

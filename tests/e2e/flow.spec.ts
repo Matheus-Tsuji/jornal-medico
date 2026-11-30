@@ -262,3 +262,20 @@ test('modo aprofundamento: leitura guiada, quiz e flashcards do estudo de demons
   await page.getByRole('link', { name: 'Sair do modo aprofundamento' }).click();
   await expect(page).toHaveURL(/\/artigos\/demo-001$/);
 });
+
+test('central de ajuda: busca, abre solicitação com protocolo e acompanha a conversa', async ({ page }) => {
+  await login(page, 'ajuda-e2e@example.com');
+  await page.goto('/ajuda');
+  await expect(page.getByRole('heading', { name: 'Central de ajuda' })).toBeVisible();
+  await page.getByLabel('Buscar na central de ajuda').fill('código');
+  await page.getByRole('button', { name: 'Buscar' }).click();
+  await expect(page.getByRole('region', { name: 'Resultados da busca' }).getByRole('link', { name: 'Não recebi o código de acesso por e-mail' })).toBeVisible();
+  await page.goto('/ajuda/solicitacao?tipo=problema&assunto=tecnico&codigo=ERR-504');
+  await page.getByLabel('Nome', { exact: true }).fill('Leitora Teste');
+  await page.getByLabel('Resumo em uma linha').fill('A página do artigo não carrega (teste)');
+  await page.getByLabel('Descreva o que aconteceu').fill('Solicitação fictícia criada pelo teste e2e.');
+  await page.getByRole('button', { name: 'Enviar solicitação' }).click();
+  await expect(page.getByText(/Protocolo IND-\d{8}-[A-Z2-9]{5}/)).toBeVisible();
+  await page.getByRole('link', { name: 'Acompanhar solicitação' }).click();
+  await expect(page.getByRole('region', { name: 'Conversa' }).getByText('Solicitação fictícia criada pelo teste e2e.')).toBeVisible();
+});

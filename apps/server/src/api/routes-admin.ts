@@ -1,6 +1,7 @@
 // Administração editorial. Papel verificado no servidor em toda rota.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { getTicket, staffList, staffReply, staffSetStatus } from '../modules/support.ts';
 import { idParam, reviewDecisionInput, adminIngestionInput, adminProcessJobsInput, adminPublishEditionInput, adminReportInput, adminFlagInput, adminPlanInput, adminUserInput } from '@jm/contracts';
 import { AppError, localDate, nowIso } from '../lib/util.ts';
 import { loadPricing } from '../ai/analysis.ts';
@@ -224,5 +225,29 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   app.get('/admin/audit', async (req) => {
     admin(req);
     return { items: db.all('SELECT a.action, a.target_type, a.target_id, a.detail, a.created_at, u.email AS actor FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.created_at DESC LIMIT 200') };
+  });
+
+  // ---------- Solicitações da central de ajuda ----------
+  const ticketParam = z.object({ id: z.string().max(64) });
+  const statusEnum = z.enum(['aberta', 'em_andamento', 'aguardando_voce', 'respondida', 'encerrada']);
+  app.get('/admin/support', async (req) => {
+    editor(req);
+    const { status } = z.object({ status: statusEnum.optional() }).parse(req.query);
+    return { items: staffList(db, status) };
+  });
+  app.get('/admin/support/:id', async (req) => {
+    const u = editor(req);
+    return getTicket(db, ticketParam.parse(req.params).id, { id: u.id, staff: true });
+  });
+  app.post('/admin/support/:id/messages', async (req) => {
+    const u = editor(req);
+    const b = z.strictObject({ body: z.string().trim().min(1).max(5000), status: statusEnum.exclude(['aberta']).default('aguardando_voce') }).parse(req.body);
+    await staffReply(db, cfg, ticketParam.parse(req.params).id, u.id, b.body, b.status);
+    return { ok: true };
+  });
+  app.patch('/admin/support/:id', async (req) => {
+    const u = editor(req);
+    staffSetStatus(db, ticketParam.parse(req.params).id, u.id, z.strictObject({ status: statusEnum }).parse(req.body).status);
+    return { ok: true };
   });
 }

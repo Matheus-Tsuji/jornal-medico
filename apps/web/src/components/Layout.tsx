@@ -207,6 +207,7 @@ function Footer() {
           <Link to="/congressos" className="link">Congressos</Link>
           <Link to="/assinatura" className="link">Assinatura</Link>
           <Link to="/privacidade" className="link">Privacidade e termos</Link>
+          <Link to="/ajuda" className="link">Suporte</Link>
         </nav>
         <p className="m-0">Sem anúncios. Edição diária às {cfg.data?.editionHour ?? '06:00'} (horário de Brasília).</p>
       </div>
