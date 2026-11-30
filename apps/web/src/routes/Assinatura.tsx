@@ -1,6 +1,6 @@
 // Planos e checkout (Figma FINAL, telas 51 a 58). Só existe o provedor sandbox: nenhuma cobrança real,
 // nenhum dado de cartão ou CPF sai do navegador. O valor é sempre calculado no servidor.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Barcode, Check, ChevronDown, ChevronLeft, Copy, CreditCard, Lock, Printer, QrCode, Tag } from 'lucide-react';
@@ -39,10 +39,6 @@ const FAQ: [string, string][] = [
 
 const brl0 = (cents: number) => (cents % 100 === 0 ? `R$ ${cents / 100}` : fmtBRL(cents));
 const priceAfter = (p: Plan, c: Coupon | null) => Math.max(0, p.priceCents - (c?.discountCents ?? 0));
-
-function TestModeBanner({ children }: { children?: ReactNode }) {
-  return <p className="m-0 rounded-md border border-warning bg-warning-soft px-3 py-2 text-sm text-warning"><strong>Modo teste.</strong> Nenhuma cobrança real é feita e nenhum dado de cartão é pedido.{children}</p>;
-}
 
 function CurrentSubscription() {
   const me = useMe();
@@ -216,60 +212,67 @@ export function Checkout() {
   const today = new Date();
   const due = new Date(today.getTime() + 3 * 86_400_000);
   return (
-    <div className="grid min-h-dvh bg-paper lg:grid-cols-2">
-      <section className="bg-surface/40 px-4 py-8 sm:px-10 lg:py-12">
-        <div className="mx-auto max-w-md">
-          <Link to="/assinatura" className="inline-flex items-center gap-2 text-ink no-underline" aria-label="Voltar para os planos"><ChevronLeft size={18} aria-hidden /><IndiLogo height={34} /></Link>
-          <p className="mt-8 mb-0 text-muted">Assinar o plano {plan.name}</p>
-          <p className="m-0 font-serif text-5xl font-semibold tnum">{fmtBRL(total)} <span className="font-sans text-base font-normal text-muted">por mês{coupon?.duration === 'forever' ? ', para sempre' : ''}</span></p>
-          {coupon && <p className="m-0 text-sm text-muted"><span className="line-through">{fmtBRL(plan.priceCents)}</span> · preço de lançamento com {coupon.code}</p>}
-          <div className="mt-6 rounded-lg border border-line bg-surface p-5">
-            <div className="flex justify-between gap-3"><p className="m-0 font-semibold">Index Discovery {plan.name}</p><p className="m-0 font-semibold tnum">{fmtBRL(plan.priceCents)}</p></div>
-            <p className="m-0 text-sm text-muted">Cobrança mensal · renovação automática</p>
-            <ul className="mt-3 mb-0 grid list-none gap-1.5 p-0 text-sm">{FEATURES[slug]!.filter((f) => !f.startsWith('Tudo do')).slice(0, 4).map((f) => <li key={f} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
-            {other && <button type="button" className="link mt-3 text-sm" onClick={() => go('plano', other.slug)}>Trocar para o {other.name} ({fmtBRL(priceAfter(other, coupon))}/mês)</button>}
+    <div className="min-h-dvh bg-surface lg:bg-[linear-gradient(to_right,var(--color-paper)_50%,var(--color-surface)_50%)]">
+     <div className="mx-auto grid max-w-[1152px] lg:min-h-dvh lg:grid-cols-2">
+      <section className="bg-paper px-4 py-8 lg:py-12 lg:pr-14">
+        <div className="grid max-w-[484px] gap-6 max-lg:mx-auto">
+          <Link to="/assinatura" className="inline-flex w-fit items-center gap-2 text-ink no-underline" aria-label="Voltar para os planos"><ChevronLeft size={18} aria-hidden /><IndiLogo height={34} /></Link>
+          <div className="grid gap-1.5">
+            <p className="m-0 text-[15px] text-muted">Assinar o plano {plan.name}</p>
+            <p className="m-0 font-serif text-5xl leading-none font-bold tnum">{fmtBRL(total)} <span className="font-sans text-[15px] font-normal text-muted">por mês{coupon?.duration === 'forever' ? ', para sempre' : ''}</span></p>
+            {coupon && <p className="m-0 text-sm text-muted"><span className="line-through">{fmtBRL(plan.priceCents)}</span> · preço de lançamento com {coupon.code}</p>}
           </div>
+          <div className="grid gap-3.5 rounded-lg border border-line bg-surface p-5">
+            <div className="flex justify-between gap-3">
+              <div><p className="m-0 font-semibold">Index Discovery {plan.name}</p><p className="m-0 text-sm text-muted">Cobrança mensal · renovação automática</p></div>
+              <p className="m-0 font-semibold whitespace-nowrap tnum">{fmtBRL(plan.priceCents)}</p>
+            </div>
+            <ul className="m-0 grid list-none gap-2 p-0 text-sm">{FEATURES[slug]!.slice(0, 4).map((f) => <li key={f} className="flex gap-2"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
+            {other && <button type="button" className="link w-fit text-sm" onClick={() => go('plano', other.slug)}>Trocar para o {other.name} ({fmtBRL(priceAfter(other, coupon))}/mês)</button>}
+          </div>
+          <div className="grid gap-2.5">
           {plans.data?.launchCoupon && (
-            <div className={`mt-4 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm ${coupon ? 'border-primary/40 bg-primary-soft' : 'border-line'}`}>
-              <Tag size={15} aria-hidden className="text-primary" />
-              {coupon ? <><strong className="text-primary">{coupon.code} aplicado</strong><span className="text-muted">−{fmtBRL(coupon.discountCents)} por mês{coupon.duration === 'forever' ? ', para sempre' : ''} ·</span><button type="button" className="link" onClick={() => setNoCoupon(true)}>Remover</button></>
-                : <><span className="text-muted">Cupom {plans.data.launchCoupon.code} removido ·</span><button type="button" className="link" onClick={() => setNoCoupon(false)}>Aplicar de novo</button></>}
+            <div className={`flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2.5 text-[13px] ${coupon ? 'border-primary bg-primary-soft' : 'border-line'}`}>
+              {coupon ? <><span className="inline-flex items-center gap-2 text-sm font-bold text-primary"><Tag size={14} aria-hidden />{coupon.code} aplicado</span><span className="text-muted">−{fmtBRL(coupon.discountCents)} por mês{coupon.duration === 'forever' ? ', para sempre' : ''} · <button type="button" className="link" onClick={() => setNoCoupon(true)}>Remover</button></span></>
+                : <><span className="inline-flex items-center gap-2 text-muted"><Tag size={14} aria-hidden className="text-primary" />Cupom {plans.data.launchCoupon.code} removido</span><button type="button" className="link" onClick={() => setNoCoupon(false)}>Aplicar de novo</button></>}
             </div>
           )}
-          <dl className="mt-5 grid grid-cols-[1fr_auto] gap-y-2 text-sm">
-            <dt>Subtotal</dt><dd className="m-0 text-right tnum">{fmtBRL(plan.priceCents)}</dd>
-            {coupon && <><dt className="text-primary">Cupom {coupon.code}</dt><dd className="m-0 text-right text-primary tnum">−{fmtBRL(coupon.discountCents)}</dd></>}
+          <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-2 text-[15px]">
+            <dt className="border-t border-line pt-3">Subtotal</dt><dd className="m-0 border-t border-line pt-3 text-right tnum">{fmtBRL(plan.priceCents)}</dd>
+            {coupon && <><dt className="font-semibold text-primary">Cupom {coupon.code}</dt><dd className="m-0 text-right font-semibold text-primary tnum">−{fmtBRL(coupon.discountCents)}</dd></>}
             <dt className="text-muted">Impostos</dt><dd className="m-0 text-right text-muted">[INCLUSOS NO PREÇO]</dd>
-            <dt className="border-t border-line pt-3 font-semibold">Total a pagar hoje</dt><dd className="m-0 border-t border-line pt-3 text-right font-semibold tnum">{fmtBRL(total)}</dd>
+            <dt className="border-t border-line pt-3 text-[17px] font-bold">Total a pagar hoje</dt><dd className="m-0 border-t border-line pt-3 text-right text-[17px] font-bold tnum">{fmtBRL(total)}</dd>
           </dl>
-          <p className="mt-2 text-xs text-muted">Próxima cobrança: {fmtBRL(total)} em {fmtDate(new Date(today.getTime() + 30 * 86_400_000).toISOString())}.{coupon?.duration === 'forever' ? ' Este passa a ser o seu preço mensal enquanto a assinatura estiver ativa, sem reajuste.' : ''} Cancele a renovação quando quiser, em Assinatura.</p>
+          <p className="m-0 text-[13px] leading-relaxed text-muted">Próxima cobrança: {fmtBRL(total)} em {fmtDate(new Date(today.getTime() + 30 * 86_400_000).toISOString())}.{coupon?.duration === 'forever' ? ' Este passa a ser o seu preço mensal enquanto a assinatura estiver ativa, sem reajuste.' : ''} Cancele a renovação quando quiser, em Assinatura.</p>
+          </div>
         </div>
       </section>
 
-      <section className="px-4 py-8 sm:px-10 lg:py-12">
-        <div className="mx-auto grid max-w-md gap-5">
-          <TestModeBanner>{!canComplete && ' Neste ambiente o pagamento de teste não pode ser concluído: o gateway real ainda não foi contratado.'}</TestModeBanner>
-          <div>
-            <h2 className="m-0 mb-3 text-xl font-semibold">Dados de contato</h2>
-            <label className="grid gap-1 text-sm font-semibold">E-mail<input className="input font-normal" value={me.data.email} readOnly /></label>
+      <section className="border-line bg-surface px-4 py-8 lg:border-l lg:py-12">
+        <div className="mx-auto grid max-w-[440px] gap-[22px]">
+          <div className="grid gap-3">
+            <h1 className="m-0 text-2xl font-semibold tracking-tight">Dados de contato</h1>
+            <label className="grid gap-1.5 text-sm font-semibold">E-mail<input className="input font-normal" value={me.data.email} readOnly /></label>
           </div>
-          <div>
-            <h2 className="m-0 mb-3 text-xl font-semibold">Forma de pagamento</h2>
+          <div className="grid gap-3">
+            <h2 className="m-0 text-xl font-semibold tracking-tight">Forma de pagamento</h2>
             <div role="radiogroup" aria-label="Forma de pagamento" className="grid grid-cols-3 gap-2">
               {tabs.map(([k, l, Icon]) => (
-                <button key={k} type="button" role="radio" aria-checked={method === k} onClick={() => go('metodo', k)} className={`grid justify-items-start gap-1 rounded-md border p-3 text-sm font-semibold ${method === k ? 'border-primary bg-primary-soft text-primary' : 'border-line bg-surface'}`}><Icon size={16} aria-hidden />{l}</button>
+                <button key={k} type="button" role="radio" aria-checked={method === k} onClick={() => go('metodo', k)} className={`grid justify-items-start gap-1 rounded-md px-3.5 py-3 text-sm font-semibold ${method === k ? 'border-2 border-primary bg-primary-soft text-primary' : 'border border-line bg-surface'}`}><Icon size={18} aria-hidden />{l}</button>
               ))}
             </div>
-          </div>
 
           {method === 'card' && (
-            <fieldset disabled className="m-0 grid gap-3 border-0 p-0" aria-describedby="card-test">
-              <legend className="mb-1 text-sm font-semibold">Dados do cartão</legend>
-              <p id="card-test" className="m-0 text-xs text-muted">No modo teste os campos ficam bloqueados: não digite um cartão real.</p>
-              <input className="input" placeholder="1234 1234 1234 1234" aria-label="Número do cartão" />
-              <div className="grid grid-cols-2 gap-2"><input className="input" placeholder="MM / AA" aria-label="Validade" /><input className="input" placeholder="CVC" aria-label="CVC" /></div>
-              <label className="grid gap-1 text-sm font-semibold">Nome no cartão<input className="input" /></label>
-              <div className="grid grid-cols-2 gap-2"><label className="grid gap-1 text-sm font-semibold">CPF<input className="input" placeholder="000.000.000-00" /></label><label className="grid gap-1 text-sm font-semibold">País<select className="input"><option>Brasil</option></select></label></div>
+            <fieldset disabled className="m-0 grid gap-3 border-0 p-0">
+              <div className="grid gap-1.5">
+                <legend className="float-left text-sm font-semibold">Dados do cartão</legend>
+                <div className="clear-both overflow-hidden rounded border border-line">
+                  <input className="input !rounded-none !border-0 !border-b !border-line" placeholder="1234 1234 1234 1234" aria-label="Número do cartão" />
+                  <div className="grid grid-cols-2"><input className="input !rounded-none !border-0 !border-r !border-line" placeholder="MM / AA" aria-label="Validade" /><input className="input !rounded-none !border-0" placeholder="CVC" aria-label="CVC" /></div>
+                </div>
+              </div>
+              <label className="grid gap-1.5 text-sm font-semibold">Nome no cartão<input className="input" /></label>
+              <div className="grid grid-cols-2 gap-3"><label className="grid gap-1.5 text-sm font-semibold">CPF<input className="input font-normal" placeholder="000.000.000-00" /></label><label className="grid gap-1.5 text-sm font-semibold">País<select className="input font-normal"><option>Brasil</option></select></label></div>
             </fieldset>
           )}
           {method === 'pix' && (
@@ -314,14 +317,18 @@ export function Checkout() {
             </>
           )}
 
-          <p className="m-0 text-xs text-muted">No Pix, o código vale por [PRAZO DO PIX] e a assinatura começa assim que o pagamento é confirmado. No boleto, a liberação leva até [PRAZO DE COMPENSAÇÃO] dias úteis.</p>
-          <label className="flex items-start gap-2 text-sm text-muted"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} disabled className="mt-1" /> Salvar meus dados de pagamento para as próximas cobranças (indisponível no modo teste)</label>
+          <p className="m-0 text-[13px] leading-relaxed text-muted">No Pix, o código vale por [PRAZO DO PIX] e a assinatura começa assim que o pagamento é confirmado. No boleto, a liberação leva até [PRAZO DE COMPENSAÇÃO] dias úteis.</p>
+          </div>
+          <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} disabled className="mt-1 size-4" /> Salvar meus dados de pagamento para as próximas cobranças</label>
           {pay.isError && <p role="alert" className="m-0 text-sm text-danger">{pay.error instanceof ApiError ? pay.error.message : 'Não foi possível concluir.'}</p>}
-          <button type="button" className="btn btn-primary !min-h-12 text-base" disabled={!canComplete || pay.isPending} onClick={() => pay.mutate()}>{pay.isPending ? 'Processando…' : ctaLabel}</button>
-          <p className="m-0 text-xs text-muted">Ao assinar, você autoriza a cobrança mensal de {fmtBRL(total)} até cancelar a renovação, conforme os <Link to="/privacidade" className="link">Termos de uso</Link> e a <Link to="/privacidade" className="link">Política de privacidade</Link>.</p>
-          <p className="m-0 flex items-start gap-2 text-xs text-muted"><Lock size={13} aria-hidden className="mt-0.5 shrink-0" /> Modo teste: nenhum pagamento é processado e não guardamos dados de cartão. <Link to="/ajuda/solicitacao?tipo=duvida&assunto=assinatura" className="link ml-auto">Ajuda</Link></p>
+          <button type="button" className="btn btn-primary !min-h-[52px] rounded-lg text-base" disabled={!canComplete || pay.isPending} onClick={() => pay.mutate()}>{pay.isPending ? 'Processando…' : ctaLabel}</button>
+          <p className="m-0 text-xs leading-relaxed text-muted">Ao assinar, você autoriza a cobrança mensal de {fmtBRL(total)} até cancelar a renovação, conforme os <Link to="/privacidade" className="link">Termos de uso</Link> e a <Link to="/privacidade" className="link">Política de privacidade</Link>.</p>
+          <p className="m-0 flex items-start gap-1.5 text-xs leading-relaxed text-muted"><Lock size={13} aria-hidden className="mt-0.5 shrink-0" /><span>Pagamento seguro processado por [GATEWAY DE PAGAMENTO]. Não guardamos os dados do cartão. · <Link to="/ajuda/solicitacao?tipo=duvida&assunto=assinatura" className="link">Ajuda</Link></span></p>
+          {/* Aviso discreto (o Figma não tem a faixa): sem gateway contratado, nada é cobrado e os campos ficam bloqueados. */}
+          <p className="m-0 text-xs text-warning"><strong>Modo teste:</strong> nenhuma cobrança real; não digite dados de cartão.{!canComplete && ' Neste ambiente o pagamento de teste não pode ser concluído.'}</p>
         </div>
       </section>
+     </div>
     </div>
   );
 }
