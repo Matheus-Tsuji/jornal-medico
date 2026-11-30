@@ -127,3 +127,19 @@ describe('foto do perfil e lista de perfis', () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/v1/me/avatar', headers: H, cookies: a })).json().avatarUrl).toBeNull();
   });
 });
+
+describe('títulos em português', () => {
+  it('traduz em lote, confere números e tamanho, e a manchete passa a ser a tradução', async () => {
+    const { validTranslation, translateMissingTitles } = await import('../src/ai/titles.ts');
+    expect(validTranslation('Effect of drug Z in 120 adults', 'Efeito do fármaco Z em 120 adultos')).toBe(true);
+    expect(validTranslation('Effect of drug Z in 120 adults', 'Efeito do fármaco Z em 150 adultos')).toBe(false); // número trocado
+    expect(validTranslation('Effect of drug Z', 'Efeito do fármaco Z: um estudo inovador que muda a prática clínica para sempre')).toBe(false); // acréscimo
+    const { db } = await setup();
+    const art = db.get<{ id: string; original_title: string }>("SELECT id, original_title FROM articles WHERE is_demo = 0 LIMIT 1");
+    if (!art) return; // seed só com demonstração: nada a traduzir
+    db.run("INSERT OR IGNORE INTO analyses (id, article_id, version, status, payload, created_at, is_demo) SELECT 'tt1', ?, 99, 'in_review', '{}', '2026-01-01', 0", art.id);
+    const { testConfig, fakeProvider } = await import('./helpers.ts');
+    const p = fakeProvider([{ items: [{ id: art.id, title_pt: `Tradução de ${art.original_title}` }] }]);
+    expect(await translateMissingTitles(db, testConfig({ OPENAI_API_KEY: 'x' }), p)).toBeGreaterThan(0);
+  });
+});

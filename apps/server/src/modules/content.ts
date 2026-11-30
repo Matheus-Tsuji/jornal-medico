@@ -113,7 +113,7 @@ export function cardMap(db: Db, analysisIds: string[], userId?: string | null, c
   if (!analysisIds.length) return new Map();
   const current = currentRecommendations ? oneVisiblePerArticle(db) : null;
   const rows = db.all(
-    `SELECT a.id AS aid, a.payload, a.status, a.is_demo, ar.id, ar.slug, ar.original_title, ar.publication_types, ar.pub_date,
+    `SELECT a.id AS aid, a.payload, a.status, a.is_demo, ar.id, ar.slug, ar.original_title, ar.title_pt, ar.publication_types, ar.pub_date,
             ar.retraction_status, ar.access_status, ar.journal_id, j.title AS journal, s.name AS source_name
        FROM analyses a JOIN articles ar ON ar.id = a.article_id
        LEFT JOIN journals j ON j.id = ar.journal_id JOIN sources s ON s.id = ar.source_id
@@ -192,7 +192,8 @@ export function cardMap(db: Db, analysisIds: string[], userId?: string | null, c
       slug: r.slug as string,
       // Manchete = título original do artigo, copiado sem reescrita (decisão do Matheus, 2026-11-30). Só os estudos
       // fictícios de demonstração mantêm a manchete de exemplo.
-      headline: r.is_demo === 1 ? (p.editorialHeadline ?? (r.original_title as string)) : (r.original_title as string),
+      // Real: tradução fiel do título original (title_pt); enquanto não houver, o próprio original.
+      headline: r.is_demo === 1 ? (p.editorialHeadline ?? (r.original_title as string)) : ((r.title_pt as string | null) ?? (r.original_title as string)),
       originalTitle: r.original_title as string,
       inShort: p.inShort ?? null,
       studyDesign: p.studyDesign ?? 'unknown',
@@ -289,7 +290,7 @@ export function editionList(db: Db, limit = 60): EditionSummary[] {
   const demo = flag(db, 'real_content') ? 0 : 1;
   return db.all(
     `SELECT e.edition_date, e.number, e.is_demo, COUNT(i.article_id) AS items,
-            (SELECT CASE WHEN a.is_demo = 1 THEN COALESCE(json_extract(a.payload, '$.editorialHeadline'), ar.original_title) ELSE ar.original_title END
+            (SELECT CASE WHEN a.is_demo = 1 THEN COALESCE(json_extract(a.payload, '$.editorialHeadline'), ar.original_title) ELSE COALESCE(ar.title_pt, ar.original_title) END
                FROM edition_items h JOIN analyses a ON a.id = h.analysis_id JOIN articles ar ON ar.id = a.article_id
               WHERE h.edition_id = e.id AND h.slot = 'headline') AS headline
        FROM editions e LEFT JOIN edition_items i ON i.edition_id = e.id

@@ -13,6 +13,7 @@ import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDt
 import { recommend } from '../modules/ranking.ts';
 import { aiReady, explainFeedback, generateDeepDive, readDeepDive } from '../ai/deepdive.ts';
 import { openAiProvider } from '../ai/provider.ts';
+import { translateMissingTitles } from '../ai/titles.ts';
 import { requireUser, setSessionCookie, type Ctx } from './app.ts';
 
 export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
@@ -243,6 +244,17 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ---------- Modo aprofundamento ----------
   const provider = ctx.provider !== undefined ? ctx.provider : cfg.OPENAI_API_KEY ? openAiProvider(cfg.OPENAI_API_KEY) : null;
+
+  // Títulos em português: ao abrir capa, listas ou artigo, traduz um lote de títulos que ainda faltam (no máximo
+  // um lote a cada 30 s em todo o servidor). Falha de IA nunca derruba a página: segue com o título original.
+  app.addHook('preHandler', async (req) => {
+    if (req.method !== 'GET' || !provider || !/^\/api\/v1\/(editions|articles|recommendations|bookmarks|history|rankings)/.test(req.url)) return;
+    if (!db.get('SELECT 1 FROM articles WHERE title_pt IS NULL AND is_demo = 0 LIMIT 1')) return;
+    if (!takeSlot(db, 'titles:translate', 1, 30_000)) return;
+    await translateMissingTitles(db, cfg, provider).catch((e) => {
+      process.stdout.write(JSON.stringify({ t: new Date().toISOString(), level: 'warn', svc: 'titles', error: String((e as Error)?.message ?? e).slice(0, 200) }) + '\n');
+    });
+  });
   /** Análise visível do artigo, respeitando o bloqueio de assinatura (mesma regra da página do artigo). */
   const deepTarget = (req: import('fastify').FastifyRequest) => {
     const { slug } = slugParam.parse(req.params);
