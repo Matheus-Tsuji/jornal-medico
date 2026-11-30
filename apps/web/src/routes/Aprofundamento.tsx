@@ -291,11 +291,10 @@ function Resultados({ s, d, a }: { s: Section; d: DeepDive; a: ArticleDetail }) 
   );
 }
 
-/** Alça do painel (grabber): no desktop, arrastar para os lados muda a largura e soltar longe à direita fecha;
- *  no celular, arrastar para baixo fecha. Setas do teclado também ajustam a largura. */
+/** Alça do painel (grabber). A largura é fixa (pedido do Matheus, 2026-11-30): arrastar só desliza o painel para fora.
+ *  Computador: para a direita; celular: para baixo. Soltar longe fecha; perto, ele volta ao lugar com mola. */
 function Grabber({ panel, onClose }: { panel: React.RefObject<HTMLDialogElement | null>; onClose: () => void }) {
   const mobile = () => window.matchMedia('(max-width: 767px)').matches;
-  const clampW = (w: number) => Math.min(Math.max(w, 320), window.innerWidth * 0.9);
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = panel.current;
     if (!el) return;
@@ -303,34 +302,21 @@ function Grabber({ panel, onClose }: { panel: React.RefObject<HTMLDialogElement 
     grip.setPointerCapture(e.pointerId);
     grip.classList.add('is-dragging');
     el.classList.add('is-dragging');
-    const start = { x: e.clientX, y: e.clientY, w: el.getBoundingClientRect().width };
-    const move = (ev: PointerEvent) => {
-      if (mobile()) { gsap.set(el, { y: Math.max(0, ev.clientY - start.y) }); return; }
-      const dx = ev.clientX - start.x;
-      const w = start.w - dx;
-      if (w < 320) gsap.set(el, { width: 320, x: 320 - w }); // passou do mínimo: começa a sair
-      else gsap.set(el, { width: clampW(w), x: 0 });
-    };
+    const start = { x: e.clientX, y: e.clientY };
+    const dist = (ev: PointerEvent) => Math.max(0, mobile() ? ev.clientY - start.y : ev.clientX - start.x);
+    const move = (ev: PointerEvent) => gsap.set(el, mobile() ? { y: dist(ev) } : { x: dist(ev) });
     const up = (ev: PointerEvent) => {
       grip.removeEventListener('pointermove', move);
       grip.classList.remove('is-dragging');
       el.classList.remove('is-dragging');
-      const closing = mobile() ? ev.clientY - start.y > 120 : start.w - (ev.clientX - start.x) < 320 - 120;
-      if (closing) { gsap.set(el, { clearProps: 'transform' }); onClose(); gsap.delayedCall(0.5, () => gsap.set(el, { clearProps: 'width' })); }
-      else if (mobile()) gsap.to(el, { y: 0, duration: 0.35, ease: 'power3.out', clearProps: 'transform' });
-      else gsap.set(el, { x: 0, clearProps: 'transform' });
+      if (dist(ev) > 120) { gsap.set(el, { clearProps: 'transform' }); onClose(); }
+      else gsap.to(el, { x: 0, y: 0, duration: 0.35, ease: 'power3.out', clearProps: 'transform' });
     };
     grip.addEventListener('pointermove', move);
     grip.addEventListener('pointerup', up, { once: true });
     grip.addEventListener('pointercancel', up, { once: true });
   };
-  const key = (e: React.KeyboardEvent) => {
-    const el = panel.current;
-    if (!el || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-    e.preventDefault();
-    gsap.set(el, { width: clampW(el.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 40 : -40)) });
-  };
-  return <div className="ref-grabber" role="separator" aria-orientation="vertical" aria-label="Alça do painel: arraste para ajustar a largura ou para fora para fechar" tabIndex={0} onPointerDown={down} onKeyDown={key} />;
+  return <div className="ref-grabber" role="button" tabIndex={0} aria-label="Fechar painel (arraste para fora ou pressione Enter)" onPointerDown={down} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClose(); } }} />;
 }
 
 /** Referências: o abstract não traz a bibliografia do artigo; mostramos a deste artigo, com o painel lateral do Figma. */
@@ -374,7 +360,7 @@ function Referencias({ a }: { a: ArticleDetail }) {
           <div><dt className="text-xs text-muted">DOI</dt><dd className="m-0 font-semibold break-all">{a.doi ?? '—'}</dd></div>
           <div><dt className="text-xs text-muted">PMID</dt><dd className="m-0 font-semibold">{a.pmid ?? '—'}</dd></div>
         </dl>
-        <p className="mt-4 mb-0 rounded bg-paper p-3 text-xs">{cite}</p>
+        <p className="mt-4 mb-0 rounded bg-paper p-3 text-xs break-words">{cite}</p>
         <div className="mt-4 grid grid-cols-2 gap-2">
           {a.canonicalUrl ? <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary !min-h-10 text-sm no-underline"><ExternalLink size={15} aria-hidden /> Publicação original</a> : <span className="btn btn-ghost !min-h-10 text-sm" aria-disabled>Sem link original</span>}
           <button type="button" className="btn btn-ghost !min-h-10 text-sm" onClick={async () => { try { await navigator.clipboard.writeText(cite); setCopied(true); } catch { /* sem permissão */ } }}><Copy size={15} aria-hidden /> {copied ? 'Copiada' : 'Copiar referência'}</button>

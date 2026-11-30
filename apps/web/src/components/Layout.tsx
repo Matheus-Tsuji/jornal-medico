@@ -159,8 +159,9 @@ function EditionStrip() {
   return (
     <div className="border-b border-line">
       <div className="tnum mx-auto flex max-w-6xl flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-1.5 text-xs text-muted">
-        <span className="first-letter:uppercase">{fmtLongDate(e.date)}</span>
-        {e.todayCount !== undefined && <span>{e.todayCount} {e.todayCount === 1 ? 'estudo analisado' : 'estudos analisados'} hoje</span>}
+        {/* Celular: data curta e contagem enxuta, numa linha só. */}
+        <span className="first-letter:uppercase"><span className="max-sm:hidden">{fmtLongDate(e.date)}</span><span className="sm:hidden">{new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${e.date}T12:00:00Z`))}</span></span>
+        {e.todayCount !== undefined && <span>{e.todayCount} {e.todayCount === 1 ? 'estudo' : 'estudos'}<span className="max-sm:hidden"> {e.todayCount === 1 ? 'analisado' : 'analisados'}</span> hoje</span>}
       </div>
     </div>
   );

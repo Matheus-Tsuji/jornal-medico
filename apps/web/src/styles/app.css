@@ -505,3 +505,21 @@ button:not(:disabled), [role='button'], summary, label:has(> input[type='checkbo
 .comment-act:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary); }
 .comment-menu { animation: jm-pop .18s var(--ease-ios) both; transform-origin: top right; }
 @media (prefers-reduced-motion: reduce) { .comment-act, .comment-menu { transition: none; animation: none; } }
+
+/* Telas de toque (celular e tablet): alvos de pelo menos 44 px de altura (guia da Apple; WCAG 2.5.5).
+   Só em `pointer: coarse`, para o computador continuar igual. Links dentro de parágrafos ficam como estão. */
+@media (pointer: coarse) {
+  main button:not(.comment-act):not(.topic-chip),
+  main a.link:not(p a):not(li p a),
+  main [role='radio'], main [role='tab'], main [aria-pressed],
+  main li > a, main nav a, main a.btn, main a.chip, main a[class*='link'], main a[class*='underline'],
+  .pf-add, .pf-pill, nav[aria-label='Trilha'] a, footer a {
+    min-height: 44px; display: inline-flex; align-items: center;
+  }
+  .topic-chip, .chip-filter { min-height: 40px; }
+  .comment-act { min-height: 40px; }
+  footer nav a, footer a { padding-block: 0.25rem; }
+}
+/* Campos nunca passam da largura da tela (o filtro do painel vazava a 360 px). */
+.input { max-width: 100%; }
+select.input { max-width: min(100%, calc(100vw - 2rem)); min-width: 0; }
