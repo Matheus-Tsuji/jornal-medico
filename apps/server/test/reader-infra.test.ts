@@ -121,7 +121,10 @@ describe('infraestrutura', () => {
     ensureSecrets(db, env);
     expect(env.sessionSecret).toBe('s'.repeat(40)); // o ambiente tem prioridade
     expect(() => loadConfig({ NODE_ENV: 'production', SESSION_SECRET: 'curto' } as NodeJS.ProcessEnv)).toThrow(/SESSION_SECRET/);
-    expect(() => loadConfig({ NODE_ENV: 'development', OPENAI_API_KEY: 'x' } as NodeJS.ProcessEnv)).toThrow(/OPENAI_ANALYSIS_MODEL/);
+    // Sem modelo configurado, tudo usa gpt-6-luna (decisão do Matheus, 2026-11-30); fora da lista permitida, recusa.
+    const luna = loadConfig({ NODE_ENV: 'development', OPENAI_API_KEY: 'x' } as NodeJS.ProcessEnv);
+    expect([luna.OPENAI_ANALYSIS_MODEL, luna.OPENAI_EDITORIAL_MODEL]).toEqual(['gpt-6-luna', 'gpt-6-luna']);
+    expect(() => loadConfig({ NODE_ENV: 'development', OPENAI_API_KEY: 'x', OPENAI_ANALYSIS_MODEL: 'gpt-4o' } as NodeJS.ProcessEnv)).toThrow(/OPENAI_ANALYSIS_MODEL/);
   });
 
   it('bundle web não contém segredos nem nomes de variáveis do servidor', () => {

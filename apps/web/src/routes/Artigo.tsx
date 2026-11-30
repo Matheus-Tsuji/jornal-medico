@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
-import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/contracts';
+import { designLabels, type ArticleDetail, type CommentDto, type EvidenceResultDto } from '@jm/contracts';
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
 import { ErrorState, KeyResultPanel, Loading, PicoTable, StatusChips } from '../components/ui';
@@ -10,6 +10,50 @@ import { EditorialNotice, type NoticeContent } from '../components/EditorialNoti
 import { abntReference } from '../lib/abnt';
 
 const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
+
+/** Comentários dos leitores: qualquer um lê; só conta com e-mail comenta. A equipe pode ocultar (moderação). */
+function Comentarios({ slug }: { slug: string }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const [body, setBody] = useState('');
+  const key = ['comments', slug];
+  const list = useQuery({ queryKey: key, queryFn: () => api<{ items: CommentDto[] }>(`/articles/${slug}/comments`) });
+  const send = useMutation({
+    mutationFn: () => api<CommentDto>(`/articles/${slug}/comments`, { method: 'POST', body: { body } }),
+    onSuccess: () => { setBody(''); void qc.invalidateQueries({ queryKey: key }); },
+  });
+  const del = useMutation({ mutationFn: (id: string) => api(`/comments/${id}`, { method: 'DELETE' }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
+  const canWrite = !!me.data && !me.data.isGuest;
+  const items = list.data?.items ?? [];
+  return (
+    <section aria-labelledby="comentarios" className="rule-top mt-2 grid gap-3 pt-3">
+      <h2 id="comentarios" className="kicker m-0 text-muted">Comentários{items.length > 0 && ` (${items.length})`}</h2>
+      {canWrite ? (
+        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim().length >= 2) send.mutate(); }}>
+          <label className="sr-only" htmlFor="novo-comentario">Escreva um comentário</label>
+          <textarea id="novo-comentario" className="input min-h-20 text-sm" maxLength={2000} placeholder="Comente ou discuta este estudo. Não inclua dados de pacientes." value={body} onChange={(e) => setBody(e.target.value)} />
+          <button className="btn btn-ghost justify-self-start text-sm" disabled={send.isPending || body.trim().length < 2}>Publicar comentário</button>
+          {send.error && <p role="alert" className="m-0 text-sm text-danger">{send.error.message}</p>}
+        </form>
+      ) : (
+        <p className="m-0 text-sm text-muted"><Link to="/entrar" className="link">Entre com sua conta</Link> para comentar.</p>
+      )}
+      {list.isLoading && <p className="m-0 text-sm text-muted">Carregando comentários…</p>}
+      {!list.isLoading && items.length === 0 && <p className="m-0 text-sm text-muted">Ainda não há comentários.</p>}
+      <ul className="m-0 grid list-none gap-3 p-0">
+        {items.map((c) => (
+          <li key={c.id} className="grid gap-1 border-b border-line pb-3 text-sm last:border-b-0">
+            <p className="m-0 text-xs text-muted">
+              {c.authorProfileId ? <Link to={`/perfil/${c.authorProfileId}`} className="link font-semibold">{c.authorName}</Link> : <span className="font-semibold text-ink">{c.authorName}</span>} · {fmtDateTime(c.createdAt)}
+            </p>
+            <p className="m-0 whitespace-pre-wrap">{c.body}</p>
+            {c.mine && <button type="button" className="link justify-self-start text-xs" onClick={() => del.mutate(c.id)} disabled={del.isPending}>Apagar</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 /** Linhas rótulo | valor num cartão claro (Figma: Desenho e população; Limitações, vieses e conflitos). */
 function FactTable({ rows }: { rows: [string, ReactNode][] }) {
@@ -200,10 +244,7 @@ function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
           </ul>
         </nav>
       )}
-      <div className="rule-top mt-2 pt-3">
-        <p className="kicker m-0 mb-1 text-muted">Comentários</p>
-        <p className="m-0 text-sm text-muted">Em breve você poderá comentar e discutir este estudo com outros leitores.</p>
-      </div>
+      <Comentarios slug={a.slug} />
     </aside>
   );
 }
@@ -322,8 +363,10 @@ export default function Artigo() {
           {/* Imagem só quando o artigo tiver (comentário do Figma, 2026-11-30). */}
           {a.image && (
             <figure className="m-0 mb-8">
-              <img src={a.image.url} alt={a.image.caption ?? ''} loading="lazy" className="block aspect-[16/7] w-full rounded-md border border-line object-cover" />
-              {(a.image.caption || a.image.credit) && <figcaption className="mt-2 text-xs text-muted">{[a.image.caption, a.image.credit && `Fonte: ${a.image.credit}`].filter(Boolean).join(' · ')}</figcaption>}
+              <img src={a.image.url} alt={a.image.alt} loading="lazy" className="block aspect-[16/7] w-full rounded-md border border-line object-cover" />
+              <figcaption className="mt-2 text-xs text-muted">
+                Fonte: {a.image.sourceUrl ? <a href={a.image.sourceUrl} target="_blank" rel="noopener noreferrer" className="link">{a.image.credit}</a> : a.image.credit}{a.image.license && ` · ${a.image.license}`}
+              </figcaption>
             </figure>
           )}
 

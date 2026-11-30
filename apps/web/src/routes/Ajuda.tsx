@@ -194,6 +194,34 @@ const KINDS = [
   ['pedido', 'Pedido', 'Quero mudar algo na conta ou assinatura'], ['sugestao', 'Sugestão', 'Tenho uma ideia para o jornal'],
 ] as const;
 
+const ANEXO_TIPOS = 'image/png,image/jpeg,image/webp,application/pdf';
+const ANEXO_MAX = 2_000_000;
+async function enviarAnexos(ticketId: string, files: File[]): Promise<number> {
+  let falhas = 0;
+  for (const f of files) {
+    try {
+      if (f.size > ANEXO_MAX) throw new Error('grande');
+      const buf = new Uint8Array(await f.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      await api(`/support/tickets/${ticketId}/attachments`, { method: 'POST', body: { filename: f.name.slice(0, 120), mime: f.type, dataBase64: btoa(bin) } });
+    } catch { falhas++; }
+  }
+  return falhas;
+}
+const fmtBytes = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
+
+function Anexos({ t }: { t: SupportTicketDto }) {
+  if (!t.attachments?.length) return null;
+  return (
+    <ul className="m-0 mt-3 grid list-none gap-1 p-0 text-sm" aria-label="Anexos">
+      {t.attachments.map((a) => (
+        <li key={a.id}><a className="link" href={`/api/v1/support/attachments/${a.id}`} download>{a.filename}</a> <span className="text-xs text-muted">· {fmtBytes(a.sizeBytes)} · {a.author === 'equipe' ? 'equipe' : 'você'}</span></li>
+      ))}
+    </ul>
+  );
+}
+
 export function AbrirSolicitacao() {
   const [sp] = useSearchParams();
   const me = useMe();
@@ -204,6 +232,7 @@ export function AbrirSolicitacao() {
     name: '', email: '', subject: sp.get('resumo') ?? '', body: '', errorCode: sp.get('codigo') ?? '', page: sp.get('pagina') ?? '', tech: true,
   }));
   const set = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
+  const [files, setFiles] = useState<File[]>([]);
   const email = form.email || (me.data && !me.data.isGuest ? me.data.email : '');
   const name = form.name || me.data?.displayName || '';
   const send = useMutation({
@@ -214,7 +243,8 @@ export function AbrirSolicitacao() {
         techInfo: form.tech ? { browser: navigator.userAgent.slice(0, 300), page: (form.page || document.referrer || location.pathname).slice(0, 300), at: new Date().toISOString() } : null,
       });
       if (!p.success) throw new ApiError(400, 'validation_error', p.error.issues[0]?.message ?? 'Confira os campos.');
-      return api<{ id: string; protocol: string }>('/support/tickets', { method: 'POST', body: p.data });
+      return api<{ id: string; protocol: string }>('/support/tickets', { method: 'POST', body: p.data })
+        .then(async (r) => ({ ...r, falhas: files.length ? await enviarAnexos(r.id, files) : 0 }));
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['support'] }),
   });
@@ -231,6 +261,7 @@ export function AbrirSolicitacao() {
           <section role="status" className="h-fit rounded-lg border border-primary bg-primary-soft p-5">
             <p className="m-0 flex items-center gap-2 font-semibold"><Check size={18} aria-hidden /> Solicitação enviada</p>
             <p className="mt-1 mb-3">Protocolo <strong className="tnum">{send.data.protocol}</strong>. Enviamos uma cópia para o seu e-mail.</p>
+            {send.data.falhas > 0 && <p role="alert" className="mt-0 mb-3 text-sm text-danger">{send.data.falhas === 1 ? 'Um anexo não foi enviado' : `${send.data.falhas} anexos não foram enviados`} (use PNG, JPEG, WebP ou PDF de até 2 MB). Você pode anexar de novo na solicitação.</p>}
             <Link to={`/ajuda/solicitacoes?id=${send.data.id}`} className="link">Acompanhar solicitação</Link>
           </section>
         ) : (
@@ -269,7 +300,10 @@ export function AbrirSolicitacao() {
               <button className="btn btn-primary" disabled={send.isPending}>{send.isPending ? 'Enviando…' : 'Enviar solicitação'}</button>
               <span className="text-xs text-muted">Você recebe um protocolo na hora e a resposta em até [PRAZO DE RESPOSTA].</span>
             </div>
-            <p className="m-0 text-xs text-muted">Anexos ainda não são aceitos: descreva o que viu na tela.</p>
+            <label className="grid gap-1 text-sm font-semibold">Anexos (opcional)
+              <input type="file" multiple accept={ANEXO_TIPOS} className="text-sm font-normal" onChange={(e) => setFiles([...(e.target.files ?? [])].slice(0, 5))} />
+              <span className="text-xs font-normal text-muted">Até 5 arquivos PNG, JPEG, WebP ou PDF, com no máximo 2 MB cada. Não envie exames nem dados de pacientes.</span>
+            </label>
           </form>
         )}
         <aside className="grid content-start gap-4">
@@ -303,6 +337,7 @@ export function MinhasSolicitacoes() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['support'] });
   const send = useMutation({ mutationFn: () => api(`/support/tickets/${selected}/messages`, { method: 'POST', body: { body: reply } }), onSuccess: () => { setReply(''); refresh(); } });
   const close = useMutation({ mutationFn: () => api(`/support/tickets/${selected}/close`, { method: 'POST', body: { rating } }), onSuccess: refresh });
+  const anexar = useMutation({ mutationFn: (fs: File[]) => enviarAnexos(selected!, fs), onSuccess: refresh });
   if (!me.isLoading && !me.data) return <div className="mx-auto max-w-3xl px-4 py-12"><h1 className="font-serif text-3xl">Minhas solicitações</h1><p><Link to="/entrar" className="link">Entre</Link> para ver suas solicitações.</p></div>;
   const items = list.data?.items ?? [];
   const open = items.filter((t) => t.status !== 'encerrada');
@@ -331,13 +366,20 @@ export function MinhasSolicitacoes() {
                 <StatusChip s={t.status} />
               </div>
               <div className="mt-4"><Messages t={t} /></div>
+              <Anexos t={t} />
               {t.status !== 'encerrada' ? (
                 <>
                   <form className="mt-4 grid gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) send.mutate(); }}>
                     <label htmlFor="resposta" className="text-sm font-semibold">Sua resposta</label>
                     <textarea id="resposta" rows={4} className="input py-2" value={reply} onChange={(e) => setReply(e.target.value)} maxLength={5000} />
                     {send.isError && <p role="alert" className="m-0 text-sm text-danger">{errMsg(send.error)}</p>}
-                    <div className="flex flex-wrap gap-2"><button className="btn btn-primary" disabled={send.isPending || !reply.trim()}>Responder</button></div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button className="btn btn-primary" disabled={send.isPending || !reply.trim()}>Responder</button>
+                      <label className="btn btn-ghost cursor-pointer text-sm">{anexar.isPending ? 'Enviando anexo…' : 'Anexar arquivo'}
+                        <input type="file" multiple accept={ANEXO_TIPOS} className="sr-only" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) anexar.mutate(fs); }} />
+                      </label>
+                    </div>
+                    {anexar.data ? <p role="alert" className="m-0 text-sm text-danger">Algum anexo não foi enviado (PNG, JPEG, WebP ou PDF de até 2 MB; até 5 por solicitação).</p> : null}
                   </form>
                   <div className="mt-6 border-t border-line pt-4">
                     <p className="m-0 font-semibold">Esta solicitação foi resolvida?</p>

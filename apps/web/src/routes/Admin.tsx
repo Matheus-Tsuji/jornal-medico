@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
+import { congressStatuses, supportCategoryLabels, supportStatusLabels, type AiAnalysis, type CongressDto, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
@@ -150,6 +150,7 @@ function ReviewDetail({ id }: { id: string }) {
           </div>
         </form>
       ) : <p className="text-sm text-muted">Esta versão não está em revisão (análises publicadas são imutáveis; correções geram nova versão).</p>}
+      {typeof article.slug === 'string' && <ImagemArtigo slug={article.slug} />}
       <section>
         <h3 className="kicker">Histórico de decisões</h3>
         <Table rows={reviews} cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['reviewer', 'Editor'], ['decision', 'Decisão'], ['justification', 'Justificativa']]} />
@@ -326,6 +327,11 @@ function SupportAdmin({ id }: { id?: string }) {
             {t.techInfo && <><dt className="text-muted">Técnico</dt><dd className="m-0 break-all text-xs">{t.techInfo.browser} · {t.techInfo.page} · {t.techInfo.at}</dd></>}
           </dl>
           <Messages t={t} readerLabel={t.name ?? 'Leitor'} />
+          {t.attachments && t.attachments.length > 0 && (
+            <ul className="m-0 grid list-none gap-1 p-0 text-sm" aria-label="Anexos">
+              {t.attachments.map((a) => <li key={a.id}><a className="link" href={`/api/v1/support/attachments/${a.id}`} download>{a.filename}</a> <span className="text-xs text-muted">· {a.author} · {fmtDateTime(a.createdAt)}</span></li>)}
+            </ul>
+          )}
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) reply.mutate(); }}>
             <label htmlFor="resp-equipe" className="text-sm font-semibold">Resposta da equipe</label>
             <textarea id="resp-equipe" rows={4} className="input py-2" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
@@ -344,9 +350,117 @@ function SupportAdmin({ id }: { id?: string }) {
   );
 }
 
+/** Lê um arquivo como base64 (sem o prefixo data:). */
+async function toBase64(f: File): Promise<string> {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Imagem do artigo (Figma "artigo com imagem"): só com crédito; nunca gerada por IA. */
+function ImagemArtigo({ slug }: { slug: string }) {
+  const qc = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [f, setF] = useState({ alt: '', credit: '', sourceUrl: '', license: '' });
+  const save = useMutation({
+    mutationFn: async () => api(`/admin/articles/${slug}/image`, { method: 'PUT', body: { mime: file!.type, dataBase64: await toBase64(file!), alt: f.alt, credit: f.credit, sourceUrl: f.sourceUrl.trim() || null, license: f.license.trim() || null } }),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+  const del = useMutation({ mutationFn: () => api(`/admin/articles/${slug}/image`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries() });
+  return (
+    <section className="grid gap-2 border-t border-line pt-4 text-sm">
+      <h3 className="kicker m-0">Imagem do artigo (opcional)</h3>
+      <p className="m-0 text-xs text-muted">PNG, JPEG ou WebP até 1,5 MB, com direito de uso. Crédito e texto alternativo são obrigatórios.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="Arquivo da imagem" />
+        <input className="input" placeholder="Texto alternativo (o que a imagem mostra)" value={f.alt} onChange={(e) => setF({ ...f, alt: e.target.value })} />
+        <input className="input" placeholder="Crédito (autor ou instituição)" value={f.credit} onChange={(e) => setF({ ...f, credit: e.target.value })} />
+        <input className="input" placeholder="Link da fonte (https://, opcional)" value={f.sourceUrl} onChange={(e) => setF({ ...f, sourceUrl: e.target.value })} />
+        <input className="input" placeholder="Licença (ex.: CC BY 4.0)" value={f.license} onChange={(e) => setF({ ...f, license: e.target.value })} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn btn-ghost" disabled={!file || f.alt.trim().length < 3 || f.credit.trim().length < 2 || save.isPending} onClick={() => save.mutate()}>Salvar imagem</button>
+        <button type="button" className="btn btn-ghost" disabled={del.isPending} onClick={() => del.mutate()}>Remover imagem</button>
+      </div>
+      {(save.error || del.error) && <p role="alert" className="m-0 text-danger">{(save.error || del.error)?.message}</p>}
+      {save.isSuccess && <p role="status" className="m-0 text-primary">Imagem salva.</p>}
+    </section>
+  );
+}
+
+/** Moderação de comentários: ocultar ou reexibir (o texto do leitor nunca é editado). */
+function ComentariosAdmin() {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState('visible');
+  const q = useAdmin<{ items: Row[] }>(`/admin/comments?status=${status}`, [status]);
+  const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/comments/${id}`, { method: 'PATCH', body: { status: st, reason: st === 'hidden' ? 'Moderação da equipe' : null } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  return (
+    <div className="grid gap-3">
+      <label className="flex items-center gap-2 text-sm">Situação
+        <select className="input !min-h-9 !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}><option value="visible">Visíveis</option><option value="hidden">Ocultos</option></select>
+      </label>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
+        <Table rows={q.data!.items} cols={[
+          ['article_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.article_slug)}`}>{s(r.article_title)}</Link>],
+          ['author', 'Autor'], ['body', 'Comentário'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)],
+          ['id', 'Ação', (r) => <button type="button" className="btn btn-ghost !min-h-9" onClick={() => m.mutate({ id: r.id as string, st: r.status === 'hidden' ? 'visible' : 'hidden' })}>{r.status === 'hidden' ? 'Reexibir' : 'Ocultar'}</button>],
+        ]} />
+      )}
+    </div>
+  );
+}
+
+const congressoVazio = { name: '', area: '', startsOn: '', endsOn: '', location: '', siteUrl: '', source: '', status: 'confirmado', statusDocument: '' };
+/** Agenda de congressos: só datas confirmadas em fonte pública; cancelamento/adiamento com o comunicado. */
+function CongressosAdmin() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['admin', 'congresses'], queryFn: () => api<{ items: CongressDto[] }>('/congresses?past=1') });
+  const [edit, setEdit] = useState<string | null>(null);
+  const [f, setF] = useState(congressoVazio);
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null };
+      return edit ? api(`/admin/congresses/${edit}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body });
+    },
+    onSuccess: () => { setEdit(null); setF(congressoVazio); void qc.invalidateQueries(); },
+  });
+  const del = useMutation({ mutationFn: (id: string) => api(`/admin/congresses/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries() });
+  const field = (k: keyof typeof congressoVazio, label: string, type = 'text') => (
+    <label className="grid gap-1 text-sm">{label}<input type={type} className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+  );
+  const startEdit = (c: CongressDto) => { setEdit(c.id); setF({ name: c.name, area: c.area, startsOn: c.startsOn, endsOn: c.endsOn, location: c.location ?? '', siteUrl: c.siteUrl, source: c.source ?? '', status: c.status, statusDocument: c.statusDocument ?? '' }); };
+  return (
+    <div className="grid gap-6">
+      <form className="grid gap-3 rounded-lg border border-line bg-surface p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <h2 className="m-0 text-lg font-semibold">{edit ? 'Editar congresso' : 'Novo congresso'}</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {field('name', 'Nome')}{field('area', 'Área')}{field('startsOn', 'Início', 'date')}{field('endsOn', 'Fim', 'date')}
+          {field('location', 'Local (vazio = a confirmar)')}{field('siteUrl', 'Site oficial (https://)')}{field('source', 'Onde a data foi conferida')}
+          <label className="grid gap-1 text-sm">Situação
+            <select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{congressStatuses.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+          </label>
+          {f.status !== 'confirmado' && field('statusDocument', 'Comunicado da organização')}
+        </div>
+        {save.error && <p role="alert" className="m-0 text-sm text-danger">{save.error.message}</p>}
+        <div className="flex gap-2"><button className="btn btn-primary" disabled={save.isPending}>Salvar</button>{edit && <button type="button" className="btn btn-ghost" onClick={() => { setEdit(null); setF(congressoVazio); }}>Cancelar edição</button>}</div>
+      </form>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
+        <Table rows={q.data!.items as unknown as Row[]} cols={[
+          ['name', 'Congresso'], ['startsOn', 'Início'], ['endsOn', 'Fim'], ['location', 'Local'], ['status', 'Situação'], ['phase', 'Fase'],
+          ['id', 'Ações', (r) => {
+            const c = r as unknown as CongressDto;
+            return <span className="flex gap-1"><button type="button" className="btn btn-ghost !min-h-9" onClick={() => startEdit(c)}>Editar</button><button type="button" className="btn btn-ghost !min-h-9" onClick={() => { if (confirm(`Apagar "${c.name}"?`)) del.mutate(c.id); }}>Apagar</button></span>;
+          }],
+        ]} />
+      )}
+    </div>
+  );
+}
+
 const TABS: [string, string, 'editor' | 'admin'][] = [
   ['', 'Visão geral', 'editor'], ['revisao', 'Revisão', 'editor'], ['edicoes', 'Edições', 'editor'], ['jobs', 'Ingestão e jobs', 'editor'],
-  ['fontes', 'Fontes', 'editor'], ['custos', 'Custos de IA', 'editor'], ['relatos', 'Relatos', 'editor'], ['solicitacoes', 'Solicitações', 'editor'],
+  ['fontes', 'Fontes', 'editor'], ['custos', 'Custos de IA', 'editor'], ['relatos', 'Relatos', 'editor'], ['comentarios', 'Comentários', 'editor'], ['congressos', 'Congressos', 'editor'], ['solicitacoes', 'Solicitações', 'editor'],
   ['flags', 'Flags', 'admin'], ['planos', 'Planos', 'admin'], ['usuarios', 'Usuários', 'admin'], ['auditoria', 'Auditoria', 'admin'],
 ];
 
@@ -376,6 +490,8 @@ export default function Admin() {
       {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
       {tab === 'custos' && <Costs />}
       {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
+      {tab === 'comentarios' && <ComentariosAdmin />}
+      {tab === 'congressos' && <CongressosAdmin />}
       {tab === 'solicitacoes' && <SupportAdmin id={id} />}
       {tab === 'flags' && <Flags />}
       {tab === 'planos' && <Plans />}

@@ -206,13 +206,14 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     reply.header('content-disposition', 'attachment; filename="meus-dados-jornal-medico.json"');
     return {
       exportedAt: nowIso(),
-      user: db.get('SELECT CASE WHEN is_guest = 1 THEN NULL ELSE email END AS email, display_name, profile_details, profile_public, verified_at, is_guest, role, profile, personalization_enabled, onboarded_at, created_at FROM users WHERE id = ?', u.id),
+      user: db.get('SELECT CASE WHEN is_guest = 1 THEN NULL ELSE email END AS email, display_name, profile_details, signup_profile, profile_public, verified_at, is_guest, role, profile, personalization_enabled, onboarded_at, created_at FROM users WHERE id = ?', u.id),
       preferences: me(u.id).preferences,
       bookmarks: db.all('SELECT article_id, created_at FROM bookmarks WHERE user_id = ?', u.id),
       readEvents: db.all('SELECT article_id, kind, day FROM read_events WHERE user_id = ?', u.id),
       feedback: db.all('SELECT article_id, value, created_at FROM feedback WHERE user_id = ?', u.id),
       reports: db.all('SELECT article_id, message, status, created_at FROM error_reports WHERE user_id = ?', u.id),
       subscriptions: db.all('SELECT status, provider, current_period_end, created_at FROM subscriptions WHERE user_id = ?', u.id),
+      comments: db.all('SELECT c.body, c.status, c.created_at, a.slug AS article_slug FROM article_comments c JOIN articles a ON a.id = c.article_id WHERE c.user_id = ?', u.id),
       supportTickets: db.all('SELECT protocol, kind, category, lgpd_kind, subject, status, rating, created_at FROM support_tickets WHERE user_id = ?', u.id),
       supportMessages: db.all('SELECT t.protocol, m.author, m.body, m.created_at FROM support_messages m JOIN support_tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.created_at', u.id),
     };

@@ -342,11 +342,11 @@ export interface ArticleDetail extends ArticleCard {
   model: string;
   locked: boolean;
   journalClassification: { system: string; stratum: string; cycle: string; sourceUrl: string } | null;
+  /** Imagem do artigo, só quando a equipe enviou uma com crédito (Figma FINAL 10 · com imagem). */
+  image: ArticleImage | null;
   analysis: (Omit<AiAnalysis, 'results'> & { results: EvidenceResultDto[] }) | null;
   summary: string | null;
   corrections: { date: string; note: string }[];
-  /** Imagem do artigo, só quando houver (Figma FINAL 10 · com imagem). Nenhuma fonte preenche ainda. */
-  image?: { url: string; caption: string | null; credit: string | null } | null;
 }
 
 export interface EditionDto {
@@ -524,4 +524,55 @@ export interface SupportTicketDto {
   id: string; protocol: string; kind: string; category: (typeof supportCategories)[number]; lgpdKind: string | null;
   subject: string; status: SupportStatus; rating: number | null; createdAt: string; updatedAt: string;
   messages?: { author: 'leitor' | 'equipe'; body: string; createdAt: string }[];
+  attachments?: SupportAttachmentDto[];
 }
+
+// ---------- Backend das telas novas do Figma FINAL (2026-11-30) ----------
+
+/** Cadastro estendido (seção 05 do Figma): textos curtos e listas curtas, nada de dado de saúde. */
+const shortText = z.string().trim().max(300);
+const shortList = z.array(z.string().trim().min(1).max(120)).max(40);
+export const signupProfileSchema = z.strictObject({
+  pessoais: z.record(z.string().max(40), shortText).optional(),
+  secoes: z.record(z.string().max(40), z.record(z.string().max(40), z.union([shortText, shortList]))).optional(),
+  interesses: z.strictObject({ pesquisa: shortList, tipos: shortList, idiomas: shortList }).optional(),
+});
+export type SignupProfile = z.infer<typeof signupProfileSchema>;
+
+export const commentInput = z.strictObject({ body: z.string().trim().min(2, 'Escreva o comentário.').max(2000, 'Use até 2.000 caracteres.') });
+export interface CommentDto { id: string; body: string; authorName: string; authorProfileId: string | null; createdAt: string; mine: boolean }
+export const adminCommentInput = z.strictObject({ status: z.enum(['visible', 'hidden']), reason: z.string().trim().max(300).nullable().optional() });
+
+export const congressStatuses = ['confirmado', 'adiado', 'cancelado'] as const;
+const httpsUrl = z.string().trim().url().max(500).refine((u) => u.startsWith('https://'), 'Use um endereço https://.');
+export const congressInput = z.strictObject({
+  name: z.string().trim().min(3).max(200), area: z.string().trim().min(2).max(80),
+  startsOn: isoDay, endsOn: isoDay, location: z.string().trim().max(120).nullable(),
+  siteUrl: httpsUrl, source: z.string().trim().max(200).nullable(),
+  status: z.enum(congressStatuses).default('confirmado'), statusDocument: z.string().trim().max(500).nullable().optional(),
+}).refine((c) => c.endsOn >= c.startsOn, { message: 'O fim precisa ser igual ou depois do início.', path: ['endsOn'] });
+/** Situação calculada pela data (America/Sao_Paulo) quando o evento não foi cancelado nem adiado. */
+export type CongressPhase = 'em_breve' | 'acontecendo' | 'encerrado';
+export interface CongressDto {
+  id: string; name: string; area: string; startsOn: string; endsOn: string; location: string | null; siteUrl: string; source: string | null;
+  status: (typeof congressStatuses)[number]; statusDocument: string | null; phase: CongressPhase;
+}
+
+/** Imagem do artigo: arquivo enviado pela equipe, sempre com crédito e fonte (Figma "artigo com imagem"). Nunca gerada por IA. */
+export const ARTICLE_IMAGE_MAX_BYTES = 1_500_000;
+export const articleImageInput = z.strictObject({
+  mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  dataBase64: z.string().min(4).max(Math.ceil(ARTICLE_IMAGE_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
+  alt: z.string().trim().min(3).max(300), credit: z.string().trim().min(2).max(200),
+  sourceUrl: httpsUrl.nullable(), license: z.string().trim().max(120).nullable(),
+});
+export interface ArticleImage { url: string; alt: string; credit: string; sourceUrl: string | null; license: string | null }
+
+export const supportAttachmentMimes = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] as const;
+export const SUPPORT_ATTACHMENT_MAX_BYTES = 2_000_000;
+export const supportAttachmentInput = z.strictObject({
+  filename: z.string().trim().min(1).max(120),
+  mime: z.enum(supportAttachmentMimes),
+  dataBase64: z.string().min(4).max(Math.ceil(SUPPORT_ATTACHMENT_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
+});
+export interface SupportAttachmentDto { id: string; filename: string; mime: string; sizeBytes: number; author: 'leitor' | 'equipe'; createdAt: string }

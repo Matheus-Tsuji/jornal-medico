@@ -19,14 +19,23 @@ function Chip({ t, checked, onToggle, strong = false, tone = '', plain = false }
 /** Seleção de interesses (área → subárea → tema). Só itens habilitados aparecem. */
 export default function TopicPicker({ topics, value, onChange, variant = 'abas' }: { topics: Topic[]; value: string[]; onChange: (v: string[]) => void; variant?: 'abas' | 'lista' }) {
   const sel = new Set(value);
-  const toggle = (slug: string) => {
-    const n = new Set(sel);
-    if (n.has(slug)) n.delete(slug);
-    else n.add(slug);
-    onChange([...n]);
-  };
   const enabled = useMemo(() => topics.filter((t) => t.enabled), [topics]);
   const children = (slug: string) => enabled.filter((t) => t.parentSlug === slug);
+  const descendants = (slug: string): string[] => children(slug).flatMap((c) => [c.slug, ...descendants(c.slug)]);
+  // Cascata: marcar área/subárea marca tudo o que está dentro; desmarcar tira tudo. Desmarcar um tema tira os "pais";
+  // marcar o último tema que faltava marca o pai também.
+  const toggle = (slug: string) => {
+    const n = new Set(sel);
+    const on = !n.has(slug);
+    for (const s of [slug, ...descendants(slug)]) { if (on) n.add(s); else n.delete(s); }
+    for (let p = bySlug.get(slug)?.parentSlug; p; p = bySlug.get(p)?.parentSlug) {
+      const kids = children(p);
+      if (on && kids.length > 0 && kids.every((k) => n.has(k.slug))) n.add(p);
+      else if (!on) n.delete(p);
+      else break;
+    }
+    onChange([...n]);
+  };
   const areas = enabled.filter((t) => t.level === 'area');
   const [area, setArea] = useState(areas[0]?.slug ?? '');
   const [q, setQ] = useState('');

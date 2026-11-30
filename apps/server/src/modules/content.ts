@@ -326,6 +326,9 @@ export function articleDetail(db: Db, slug: string, opts: { userId?: string | nu
     model: an.model as string,
     locked,
     journalClassification: cls ? { system: cls.system, stratum: cls.stratum, cycle: cls.cycle, sourceUrl: cls.source_url } : null,
+    image: art.image_data_base64 && art.image_alt && art.image_credit
+      ? { url: `/api/v1/articles/${art.slug as string}/image?v=${encodeURIComponent((art.updated_at as string) ?? '')}`, alt: art.image_alt as string, credit: art.image_credit as string, sourceUrl: (art.image_source_url as string) ?? null, license: (art.image_license as string) ?? null }
+      : null,
     summary: payload.summary ?? null,
     analysis: locked ? null : {
       ...payload,

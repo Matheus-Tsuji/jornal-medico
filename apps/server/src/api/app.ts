@@ -16,6 +16,7 @@ import { publicRoutes } from './routes-public.ts';
 import { userRoutes } from './routes-user.ts';
 import { adminRoutes } from './routes-admin.ts';
 import { billingRoutes } from './routes-billing.ts';
+import { extraRoutes } from './routes-extra.ts';
 import { openapi } from './openapi.ts';
 
 declare module 'fastify' {
@@ -124,6 +125,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
     await userRoutes(api, ctx);
     await billingRoutes(api, ctx);
     await adminRoutes(api, ctx);
+    await extraRoutes(api, ctx);
   }, { prefix: '/api/v1' });
 
   // Front-end compilado (produção/e2e): SPA servida pelo mesmo processo.

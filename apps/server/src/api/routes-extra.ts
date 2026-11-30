@@ -1,0 +1,212 @@
+// Backend das telas novas do Figma FINAL (2026-11-30): cadastro estendido, comentários, congressos,
+// imagem do artigo e anexos do suporte. Autorização sempre aqui no servidor.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  adminCommentInput, articleImageInput, ARTICLE_IMAGE_MAX_BYTES, commentInput, congressInput, signupProfileSchema, supportAttachmentInput,
+  type CommentDto, type CongressDto, type CongressPhase, type SignupProfile,
+} from '@jm/contracts';
+import { AppError, id, localDate, nowIso } from '../lib/util.ts';
+import { takeSlot } from '../lib/rate-limits.ts';
+import { audit } from '../modules/audit.ts';
+import { visibleAnalysisIdsForArticles } from '../modules/content.ts';
+import { addAttachment, readAttachment, sniffMime } from '../modules/support.ts';
+import { requireRole, requireUser, type Ctx } from './app.ts';
+
+const idParam = z.object({ id: z.string().min(1).max(64) });
+const slugParam = z.object({ slug: z.string().min(1).max(200) });
+const UPLOAD_LIMIT = 3 * 1024 * 1024; // base64 de até 2 MB + JSON
+const MAX_COMMENTS_PER_DAY = 20;
+
+const signupOf = (raw: string | null): SignupProfile => {
+  if (!raw) return {};
+  try {
+    const p = signupProfileSchema.safeParse(JSON.parse(raw));
+    return p.success ? p.data : {};
+  } catch {
+    return {};
+  }
+};
+
+export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
+  const staffOf = (req: FastifyRequest) => !!req.user && req.user.role !== 'reader';
+  const editor = (req: FastifyRequest) => requireRole(req, 'editor', 'admin');
+  const visibleArticle = (slug: string) => {
+    const a = db.get<{ id: string }>('SELECT id FROM articles WHERE slug = ?', slug);
+    if (!a || !visibleAnalysisIdsForArticles(db, [a.id]).size) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    return a.id;
+  };
+
+  // ---------- Cadastro estendido (dados pessoais, formação, interesses científicos) ----------
+  app.get('/me/cadastro', async (req) => {
+    const u = requireUser(req);
+    return signupOf(db.get<{ signup_profile: string | null }>('SELECT signup_profile FROM users WHERE id = ?', u.id)?.signup_profile ?? null);
+  });
+  // Mescla por bloco (pessoais, secoes, interesses): cada tela do cadastro manda só o que mudou.
+  app.put('/me/cadastro', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Crie sua conta para guardar o cadastro.');
+    const patch = signupProfileSchema.parse(req.body);
+    const cur = signupOf(db.get<{ signup_profile: string | null }>('SELECT signup_profile FROM users WHERE id = ?', u.id)?.signup_profile ?? null);
+    const next = signupProfileSchema.parse({ ...cur, ...patch, ...(patch.secoes ? { secoes: { ...cur.secoes, ...patch.secoes } } : {}) });
+    const json = JSON.stringify(next);
+    if (json.length > 32_000) throw new AppError(413, 'too_large', 'Cadastro grande demais.');
+    db.run('UPDATE users SET signup_profile = ? WHERE id = ?', json, u.id);
+    return next;
+  });
+
+  // ---------- Comentários ----------
+  const commentDto = (r: { id: string; body: string; user_id: string | null; display_name: string | null; profile_public: number | null; created_at: string }, viewer?: string): CommentDto => ({
+    id: r.id, body: r.body, authorName: r.display_name ?? 'Leitor do Indi', authorProfileId: r.profile_public === 1 ? r.user_id : null,
+    createdAt: r.created_at, mine: !!viewer && r.user_id === viewer,
+  });
+  const COMMENT_SELECT = 'SELECT c.id, c.body, c.user_id, c.created_at, u.display_name, u.profile_public FROM article_comments c LEFT JOIN users u ON u.id = c.user_id';
+
+  app.get('/articles/:slug/comments', async (req) => {
+    const { slug } = slugParam.parse(req.params);
+    const aid = visibleArticle(slug);
+    const rows = db.all<Parameters<typeof commentDto>[0]>(`${COMMENT_SELECT} WHERE c.article_id = ? AND c.status = 'visible' ORDER BY c.created_at DESC LIMIT 200`, aid);
+    return { items: rows.map((r) => commentDto(r, req.user?.id)) };
+  });
+  app.post('/articles/:slug/comments', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para comentar, entre com sua conta.');
+    const { slug } = slugParam.parse(req.params);
+    const { body } = commentInput.parse(req.body);
+    const aid = visibleArticle(slug);
+    if (!takeSlot(db, `comment:${u.id}`, cfg.NODE_ENV === 'test' ? 1000 : MAX_COMMENTS_PER_DAY, 86_400_000)) throw new AppError(429, 'rate_limited', 'Limite diário de comentários atingido. Tente amanhã.');
+    const cid = id();
+    const now = nowIso();
+    db.run('INSERT INTO article_comments (id, article_id, user_id, body, created_at, updated_at) VALUES (?,?,?,?,?,?)', cid, aid, u.id, body, now, now);
+    audit(db, u.id, 'comment.created', 'article', aid);
+    return commentDto(db.get<Parameters<typeof commentDto>[0]>(`${COMMENT_SELECT} WHERE c.id = ?`, cid)!, u.id);
+  });
+  // O autor apaga o próprio comentário; a equipe usa a moderação (ocultar), que fica registrada.
+  app.delete('/comments/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: cid } = idParam.parse(req.params);
+    const c = db.get<{ user_id: string | null }>('SELECT user_id FROM article_comments WHERE id = ?', cid);
+    if (!c || c.user_id !== u.id) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
+    db.run('DELETE FROM article_comments WHERE id = ?', cid);
+    return { ok: true };
+  });
+  app.get('/admin/comments', async (req) => {
+    editor(req);
+    const { status } = z.object({ status: z.enum(['visible', 'hidden']).optional() }).parse(req.query);
+    return {
+      items: db.all(
+        `SELECT c.id, c.body, c.status, c.hidden_reason, c.created_at, a.slug AS article_slug, a.original_title AS article_title, u.display_name AS author
+         FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
+         ${status ? 'WHERE c.status = ?' : ''} ORDER BY c.created_at DESC LIMIT 200`, ...(status ? [status] : []),
+      ),
+    };
+  });
+  app.patch('/admin/comments/:id', async (req) => {
+    const u = editor(req);
+    const { id: cid } = idParam.parse(req.params);
+    const b = adminCommentInput.parse(req.body);
+    const r = db.run('UPDATE article_comments SET status = ?, hidden_reason = ?, updated_at = ? WHERE id = ?', b.status, b.status === 'hidden' ? (b.reason ?? null) : null, nowIso(), cid);
+    if (!r.changes) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
+    audit(db, u.id, `comment.${b.status}`, 'comment', cid, { reason: b.reason ?? null });
+    return { ok: true };
+  });
+
+  // ---------- Congressos ----------
+  const congressDto = (r: Record<string, unknown>, today: string): CongressDto => {
+    const startsOn = r.starts_on as string;
+    const endsOn = r.ends_on as string;
+    const phase: CongressPhase = endsOn < today ? 'encerrado' : startsOn <= today ? 'acontecendo' : 'em_breve';
+    return {
+      id: r.id as string, name: r.name as string, area: r.area as string, startsOn, endsOn, location: (r.location as string) ?? null,
+      siteUrl: r.site_url as string, source: (r.source as string) ?? null, status: r.status as CongressDto['status'],
+      statusDocument: (r.status_document as string) ?? null, phase,
+    };
+  };
+  app.get('/congresses', async (req) => {
+    const { past } = z.object({ past: z.enum(['0', '1']).optional() }).parse(req.query);
+    const today = localDate(cfg.APP_TIMEZONE);
+    const rows = past === '1'
+      ? db.all('SELECT * FROM congresses ORDER BY starts_on DESC LIMIT 300')
+      : db.all('SELECT * FROM congresses WHERE ends_on >= ? ORDER BY starts_on LIMIT 300', today);
+    const last = db.get<{ updated_at: string | null }>('SELECT MAX(updated_at) AS updated_at FROM congresses');
+    return { items: rows.map((r) => congressDto(r, today)), checkedAt: last?.updated_at ?? null };
+  });
+  app.post('/admin/congresses', async (req) => {
+    const u = editor(req);
+    const b = congressInput.parse(req.body);
+    const cid = id();
+    const now = nowIso();
+    db.run('INSERT INTO congresses (id, name, area, starts_on, ends_on, location, site_url, source, status, status_document, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      cid, b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, now, now);
+    audit(db, u.id, 'congress.created', 'congress', cid);
+    return congressDto(db.get('SELECT * FROM congresses WHERE id = ?', cid)!, localDate(cfg.APP_TIMEZONE));
+  });
+  app.put('/admin/congresses/:id', async (req) => {
+    const u = editor(req);
+    const { id: cid } = idParam.parse(req.params);
+    const b = congressInput.parse(req.body);
+    const r = db.run('UPDATE congresses SET name = ?, area = ?, starts_on = ?, ends_on = ?, location = ?, site_url = ?, source = ?, status = ?, status_document = ?, updated_at = ? WHERE id = ?',
+      b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, nowIso(), cid);
+    if (!r.changes) throw new AppError(404, 'not_found', 'Congresso não encontrado.');
+    audit(db, u.id, 'congress.updated', 'congress', cid, { status: b.status });
+    return congressDto(db.get('SELECT * FROM congresses WHERE id = ?', cid)!, localDate(cfg.APP_TIMEZONE));
+  });
+  app.delete('/admin/congresses/:id', async (req) => {
+    const u = editor(req);
+    const { id: cid } = idParam.parse(req.params);
+    if (!db.run('DELETE FROM congresses WHERE id = ?', cid).changes) throw new AppError(404, 'not_found', 'Congresso não encontrado.');
+    audit(db, u.id, 'congress.deleted', 'congress', cid);
+    return { ok: true };
+  });
+
+  // ---------- Imagem do artigo ----------
+  app.get('/articles/:slug/image', async (req, reply) => {
+    const { slug } = slugParam.parse(req.params);
+    const aid = visibleArticle(slug);
+    const r = db.get<{ image_mime: string | null; image_data_base64: string | null }>('SELECT image_mime, image_data_base64 FROM articles WHERE id = ?', aid);
+    if (!r?.image_mime || !r.image_data_base64) throw new AppError(404, 'not_found', 'Este artigo não tem imagem.');
+    reply.header('content-type', r.image_mime).header('cache-control', 'public, max-age=86400').header('x-content-type-options', 'nosniff');
+    return reply.send(Buffer.from(r.image_data_base64, 'base64'));
+  });
+  app.put('/admin/articles/:slug/image', { bodyLimit: UPLOAD_LIMIT }, async (req) => {
+    const u = editor(req);
+    const { slug } = slugParam.parse(req.params);
+    const b = articleImageInput.parse(req.body);
+    const a = db.get<{ id: string }>('SELECT id FROM articles WHERE slug = ?', slug);
+    if (!a) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    const buf = Buffer.from(b.dataBase64, 'base64');
+    if (buf.length === 0 || buf.length > ARTICLE_IMAGE_MAX_BYTES) throw new AppError(413, 'too_large', 'A imagem pode ter no máximo 1,5 MB.');
+    if (sniffMime(buf) !== b.mime) throw new AppError(400, 'bad_file', 'O arquivo não corresponde ao tipo informado (PNG, JPEG ou WebP).');
+    db.run('UPDATE articles SET image_url = ?, image_mime = ?, image_data_base64 = ?, image_alt = ?, image_credit = ?, image_source_url = ?, image_license = ?, updated_at = ? WHERE id = ?',
+      `/api/v1/articles/${slug}/image`, b.mime, buf.toString('base64'), b.alt, b.credit, b.sourceUrl, b.license, nowIso(), a.id);
+    audit(db, u.id, 'article.image_set', 'article', a.id, { credit: b.credit });
+    return { ok: true };
+  });
+  app.delete('/admin/articles/:slug/image', async (req) => {
+    const u = editor(req);
+    const { slug } = slugParam.parse(req.params);
+    const r = db.run('UPDATE articles SET image_url = NULL, image_mime = NULL, image_data_base64 = NULL, image_alt = NULL, image_credit = NULL, image_source_url = NULL, image_license = NULL, updated_at = ? WHERE slug = ?', nowIso(), slug);
+    if (!r.changes) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    audit(db, u.id, 'article.image_removed', 'article', slug);
+    return { ok: true };
+  });
+
+  // ---------- Anexos do suporte ----------
+  const uploadAttachment = async (req: FastifyRequest) => {
+    const u = requireUser(req);
+    const { id: tid } = idParam.parse(req.params);
+    if (!takeSlot(db, `attach:${u.id}`, cfg.NODE_ENV === 'test' ? 1000 : 20, 3_600_000)) throw new AppError(429, 'rate_limit', 'Muitos anexos em pouco tempo. Tente mais tarde.');
+    return addAttachment(db, tid, { id: u.id, staff: staffOf(req) }, supportAttachmentInput.parse(req.body));
+  };
+  app.post('/support/tickets/:id/attachments', { bodyLimit: UPLOAD_LIMIT }, uploadAttachment);
+  app.post('/admin/support/:id/attachments', { bodyLimit: UPLOAD_LIMIT }, async (req) => { editor(req); return uploadAttachment(req); });
+  app.get('/support/attachments/:id', async (req, reply) => {
+    const u = requireUser(req);
+    const { id: aid } = idParam.parse(req.params);
+    const f = readAttachment(db, aid, { id: u.id, staff: staffOf(req) });
+    // Sempre como download: nada enviado por leitor é exibido inline no site.
+    reply.header('content-type', f.mime).header('content-disposition', `attachment; filename="${encodeURIComponent(f.filename)}"`)
+      .header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store');
+    return reply.send(f.data);
+  });
+}

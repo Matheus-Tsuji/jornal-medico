@@ -25,6 +25,7 @@ export function reviewDetail(db: Db, analysisId: string) {
   const a = db.get('SELECT * FROM analyses WHERE id = ?', analysisId);
   if (!a) throw new AppError(404, 'not_found', 'Análise não encontrada.');
   const article = db.get('SELECT ar.*, j.title AS journal FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id WHERE ar.id = ?', a.article_id as string)!;
+  delete article.image_data_base64; // o arquivo da imagem é servido à parte (/articles/:slug/image)
   return {
     analysis: { ...a, payload: json<AiAnalysis>(a.payload, {} as AiAnalysis), validation: json(a.validation, []) },
     results: db.all('SELECT * FROM evidence_results WHERE analysis_id = ? ORDER BY ord', analysisId),

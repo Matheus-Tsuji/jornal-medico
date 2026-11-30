@@ -1,6 +1,6 @@
 // Central de ajuda: solicitações com protocolo, conversa leitor ↔ equipe e pedidos do titular (LGPD).
 import { randomBytes } from 'node:crypto';
-import { supportCategoryLabels, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
+import { SUPPORT_ATTACHMENT_MAX_BYTES, supportCategoryLabels, type SupportAttachmentDto, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/index.ts';
 import { AppError, id, nowIso } from '../lib/util.ts';
@@ -59,6 +59,48 @@ const messages = (db: Db, ticketId: string) =>
   db.all<{ author: 'leitor' | 'equipe'; body: string; created_at: string }>('SELECT author, body, created_at FROM support_messages WHERE ticket_id = ? ORDER BY created_at, rowid', ticketId)
     .map((m) => ({ author: m.author, body: m.body, createdAt: m.created_at }));
 
+export const attachments = (db: Db, ticketId: string): SupportAttachmentDto[] =>
+  db.all<{ id: string; filename: string; mime: string; size_bytes: number; author: 'leitor' | 'equipe'; created_at: string }>(
+    'SELECT id, filename, mime, size_bytes, author, created_at FROM support_attachments WHERE ticket_id = ? ORDER BY created_at, rowid', ticketId,
+  ).map((a) => ({ id: a.id, filename: a.filename, mime: a.mime, sizeBytes: a.size_bytes, author: a.author, createdAt: a.created_at }));
+
+const MAX_ATTACHMENTS_PER_TICKET = 5;
+/** Anexo do leitor (dono) ou da equipe. Confere o tipo pelo conteúdo, não só pelo que o navegador declarou. */
+export function addAttachment(db: Db, ticketId: string, viewer: { id: string; staff: boolean }, f: { filename: string; mime: string; dataBase64: string }): SupportAttachmentDto {
+  const r = db.get<{ user_id: string | null; status: string }>('SELECT user_id, status FROM support_tickets WHERE id = ?', ticketId);
+  if (!r || (!viewer.staff && r.user_id !== viewer.id)) throw new AppError(404, 'not_found', 'Solicitação não encontrada.');
+  if (r.status === 'encerrada') throw new AppError(409, 'closed', 'Esta solicitação foi encerrada.');
+  const buf = Buffer.from(f.dataBase64, 'base64');
+  if (buf.length === 0 || buf.length > SUPPORT_ATTACHMENT_MAX_BYTES) throw new AppError(413, 'too_large', 'O arquivo pode ter no máximo 2 MB.');
+  if (sniffMime(buf) !== f.mime) throw new AppError(400, 'bad_file', 'O arquivo não corresponde ao tipo informado (PNG, JPEG, WebP ou PDF).');
+  const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM support_attachments WHERE ticket_id = ?', ticketId)!.n;
+  if (n >= MAX_ATTACHMENTS_PER_TICKET) throw new AppError(409, 'too_many', `Cada solicitação aceita até ${MAX_ATTACHMENTS_PER_TICKET} anexos.`);
+  const aid = id();
+  const now = nowIso();
+  const filename = f.filename.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 120);
+  db.run('INSERT INTO support_attachments (id, ticket_id, filename, mime, size_bytes, data_base64, author, created_at) VALUES (?,?,?,?,?,?,?,?)',
+    aid, ticketId, filename, f.mime, buf.length, buf.toString('base64'), viewer.staff ? 'equipe' : 'leitor', now);
+  db.run('UPDATE support_tickets SET updated_at = ? WHERE id = ?', now, ticketId);
+  return { id: aid, filename, mime: f.mime, sizeBytes: buf.length, author: viewer.staff ? 'equipe' : 'leitor', createdAt: now };
+}
+
+export function readAttachment(db: Db, attachmentId: string, viewer: { id: string; staff: boolean }) {
+  const a = db.get<{ filename: string; mime: string; data_base64: string; user_id: string | null }>(
+    'SELECT a.filename, a.mime, a.data_base64, t.user_id FROM support_attachments a JOIN support_tickets t ON t.id = a.ticket_id WHERE a.id = ?', attachmentId,
+  );
+  if (!a || (!viewer.staff && a.user_id !== viewer.id)) throw new AppError(404, 'not_found', 'Anexo não encontrado.');
+  return { filename: a.filename, mime: a.mime, data: Buffer.from(a.data_base64, 'base64') };
+}
+
+/** Assinatura dos primeiros bytes: PNG, JPEG, WebP ou PDF. */
+export function sniffMime(b: Buffer): string | null {
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.length >= 5 && b.toString('latin1', 0, 5) === '%PDF-') return 'application/pdf';
+  return null;
+}
+
 export const listMine = (db: Db, userId: string) =>
   db.all('SELECT * FROM support_tickets WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100', userId).map(dto);
 
@@ -66,7 +108,7 @@ export const listMine = (db: Db, userId: string) =>
 export function getTicket(db: Db, ticketId: string, viewer: { id: string; staff: boolean }): SupportTicketDto & { name?: string; email?: string; errorCode?: string | null; page?: string | null; techInfo?: unknown } {
   const r = db.get('SELECT * FROM support_tickets WHERE id = ?', ticketId);
   if (!r || (!viewer.staff && r.user_id !== viewer.id)) throw new AppError(404, 'not_found', 'Solicitação não encontrada.');
-  const base = { ...dto(r), messages: messages(db, ticketId) };
+  const base = { ...dto(r), messages: messages(db, ticketId), attachments: attachments(db, ticketId) };
   return viewer.staff
     ? { ...base, name: r.name as string, email: r.email as string, errorCode: (r.error_code as string) ?? null, page: (r.page as string) ?? null, techInfo: r.tech_info ? JSON.parse(r.tech_info as string) : null }
     : base;

@@ -32,8 +32,9 @@ const schema = z.object({
   VERCEL_PROJECT_PRODUCTION_URL: optStr,
   OPENAI_API_KEY: optStr,
   OPENAI_TRIAGE_MODEL: optStr,
-  OPENAI_ANALYSIS_MODEL: optStr,
-  OPENAI_EDITORIAL_MODEL: optStr,
+  // Padrão: gpt-6-luna em todas as tarefas (decisão do Matheus, 2026-11-30). gpt-6.1-terra só se configurado de propósito.
+  OPENAI_ANALYSIS_MODEL: optStr.transform((v) => v ?? 'gpt-6-luna'),
+  OPENAI_EDITORIAL_MODEL: optStr.transform((v) => v ?? 'gpt-6-luna'),
   AI_DAILY_BUDGET_USD: optNum,
   AI_MONTHLY_BUDGET_USD: optNum,
   AI_MAX_ARTICLES_PER_DAY: z.coerce.number().int().min(0).default(20),

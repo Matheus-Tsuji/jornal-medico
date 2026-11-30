@@ -1,12 +1,12 @@
 // Cadastro estendido (Figma FINAL, seção 05): vem logo depois de "Criar conta".
-// Dados pessoais e formação ficam num rascunho local até existir backend; interesses gravam na conta (/me/preferences).
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+// Dados pessoais, formação e interesses científicos gravam na conta (/me/cadastro); temas seguidos vão para /me/preferences.
+import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import type { Topic } from '@jm/contracts';
 import { api, ApiError, useMe, useTopics } from '../lib/api';
-import { COUNTRIES, LANGUAGES, PUBLICATION_TYPES, RESEARCH_TOPICS, SECTIONS, UFS, readDraft, validBirth, writeDraft, type Field } from '../lib/cadastro';
+import { COUNTRIES, LANGUAGES, PUBLICATION_TYPES, RESEARCH_TOPICS, SECTIONS, UFS, pullDraft, readDraft, validBirth, writeDraft, type Field } from '../lib/cadastro';
 import { Loading } from '../components/ui';
 
 function Shell({ kicker, title, lead, back, children }: { kicker?: string; title: string; lead?: string; back?: ReactNode; children: ReactNode }) {
@@ -23,7 +23,15 @@ function Shell({ kicker, title, lead, back, children }: { kicker?: string; title
   );
 }
 
-const LocalNote = () => <p className="m-0 text-xs text-muted">Por enquanto estes dados ficam guardados só neste navegador. Eles vão para a sua conta quando esta etapa do cadastro estiver ligada ao servidor.</p>;
+const LocalNote = () => <p className="m-0 text-xs text-muted">Estes dados ficam na sua conta e você pode mudá-los quando quiser em Perfil.</p>;
+
+/** Abre a tela só depois de trazer o cadastro da conta (as telas leem o rascunho ao montar). */
+export function comCadastro<P extends object>(Tela: ComponentType<P>) {
+  return function ComCadastro(props: P) {
+    const q = useQuery({ queryKey: ['cadastro'], queryFn: pullDraft, staleTime: 0, gcTime: 0 });
+    return q.isLoading ? <div className="mx-auto max-w-5xl px-4 py-10"><Loading /></div> : <Tela {...props} />;
+  };
+}
 
 /** Seleção múltipla em chips (Figma: listas com "Selecione…"). */
 function MultiChips({ id, options, value, onChange }: { id: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {

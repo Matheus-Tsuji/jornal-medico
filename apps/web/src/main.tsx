@@ -10,7 +10,12 @@ import Jornal from './routes/Jornal';
 import Artigo from './routes/Artigo';
 import Explorar from './routes/Explorar';
 import Busca from './routes/Busca';
-import { DadosPessoais, FormacaoExperiencia, InteressesCientificos, SecaoFormacao } from './routes/Cadastro';
+import { comCadastro, DadosPessoais as DadosPessoaisTela, FormacaoExperiencia as FormacaoTela, InteressesCientificos as InteressesTela, SecaoFormacao as SecaoTela } from './routes/Cadastro';
+
+const DadosPessoais = comCadastro(DadosPessoaisTela);
+const FormacaoExperiencia = comCadastro(FormacaoTela);
+const SecaoFormacao = comCadastro(SecaoTela);
+const InteressesCientificos = comCadastro(InteressesTela);
 import Aprofundamento from './routes/Aprofundamento';
 import { AbrirSolicitacao, ArtigoAjuda, CentralAjuda, ComparativoSuporte, MinhasSolicitacoes, PedidoLgpd, Transparencia } from './routes/Ajuda';
 import { RecuperarSenha, RedefinirSenha } from './routes/Senha';

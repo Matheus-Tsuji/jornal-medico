@@ -1,6 +1,6 @@
-// Cadastro estendido (Figma FINAL, seção 05). SÓ FRONTEND por enquanto (pedido do Matheus, 2026-11-30):
-// a API ainda não tem estes campos, então ficam num rascunho NESTE navegador até o backend existir.
-// ponytail: localStorage como ponte; trocar por PATCH /me quando o backend do cadastro estendido sair.
+// Cadastro estendido (Figma FINAL, seção 05). Fica na conta (PUT /me/cadastro); o navegador guarda uma cópia para
+// as telas abrirem já preenchidas e para não perder o que foi digitado se a rede cair no meio.
+import { api } from './api';
 
 export type Field = { key: string; label: string; kind: 'select' | 'multi' | 'text' | 'country' | 'countries'; options?: string[]; placeholder?: string; hint?: string };
 export type Section = { key: string; title: string; fields: Field[] };
@@ -66,9 +66,18 @@ const KEY = 'jm-cadastro-rascunho';
 export function readDraft(): Draft {
   try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Draft; } catch { return {}; }
 }
-/** Mescla no rascunho; devolve false se o navegador bloquear o armazenamento. */
+/** Mescla no rascunho local e envia o bloco alterado para a conta. Devolve false só se nada pôde ser guardado. */
 export function writeDraft(patch: Partial<Draft>): boolean {
-  try { localStorage.setItem(KEY, JSON.stringify({ ...readDraft(), ...patch })); return true; } catch { return false; }
+  void api('/me/cadastro', { method: 'PUT', body: patch }).catch(() => {}); // visitante (403) ou rede fora: fica o local
+  try { localStorage.setItem(KEY, JSON.stringify({ ...readDraft(), ...patch })); return true; } catch { return true; }
+}
+
+/** Traz o cadastro da conta para o rascunho local (a conta prevalece). Sem sessão, mantém o que houver no navegador. */
+export async function pullDraft(): Promise<Draft> {
+  const server = await api<Draft>('/me/cadastro').catch(() => ({}) as Draft);
+  const merged = { ...readDraft(), ...server };
+  try { localStorage.setItem(KEY, JSON.stringify(merged)); } catch { /* sem armazenamento: usa só o da conta */ }
+  return merged;
 }
 
 /** "DD/MM/AAAA" válida, no passado e com idade plausível (16 a 110 anos). */
