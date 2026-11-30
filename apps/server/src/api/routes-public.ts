@@ -1,12 +1,12 @@
 // Rotas públicas (sessão opcional): config, catálogo, edições, acervo, rankings, autenticação.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { articleListQuery, slugParam, passwordAuthInput, passwordRegisterInput, requestCodeInput, verifyCodeInput, type ArticleCard, type PublicConfig, type Source, type Topic } from '@jm/contracts';
+import { articleListQuery, articleTimelineQuery, forgotPasswordInput, resetPasswordInput, slugParam, passwordAuthInput, passwordRegisterInput, requestCodeInput, verifyCodeInput, type ArticleCard, type PublicConfig, type Source, type Topic } from '@jm/contracts';
 import type { Params } from '../db/index.ts';
 import { AppError, localDate, sha256 } from '../lib/util.ts';
 import { takeSlot } from '../lib/rate-limits.ts';
 import { allFlags, flag } from '../modules/audit.ts';
-import { createGuest, loginWithPassword, registerWithPassword, requestCode, revokeAllSessions, revokeSession, verifyCode } from '../modules/auth.ts';
+import { createGuest, loginWithPassword, registerWithPassword, requestCode, requestPasswordReset, resetPassword, revokeAllSessions, revokeSession, verifyCode } from '../modules/auth.ts';
 import { listMonitor } from '../modules/monitor.ts';
 import { entitled } from '../modules/billing.ts';
 import { articleDetail, cardMap, cards, editionDto, editionList, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
@@ -91,6 +91,16 @@ export async function publicRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   app.post('/auth/register', authMinute, passwordAuth(true));
   app.post('/auth/login', authMinute, passwordAuth(false));
   // Entrar sem e-mail (visitante). Limite por IP para não encher o banco de contas vazias.
+  app.post('/auth/password/forgot', authLimit(3_600_000), async (req) => {
+    const { email } = forgotPasswordInput.parse(req.body);
+    await requestPasswordReset(db, cfg, email);
+    return { ok: true, message: 'Se houver conta com este e-mail, enviamos um link para criar uma nova senha.' };
+  });
+  app.post('/auth/password/reset', authMinute, async (req) => {
+    const { token, password } = resetPasswordInput.parse(req.body);
+    await resetPassword(db, token, password);
+    return { ok: true };
+  });
   app.post('/auth/guest', authLimit(3_600_000), async (req, reply) => {
     if (req.user) return { ok: true, onboarded: !!db.get('SELECT 1 FROM users WHERE id = ? AND onboarded_at IS NOT NULL', req.user.id) };
     const { token } = createGuest(db, cfg);
@@ -147,8 +157,8 @@ export async function publicRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
 
   // ---------- Acervo ----------
-  app.get('/articles', async (req) => {
-    const q = articleListQuery.parse(req.query);
+  // Filtros comuns da lista e do gráfico de período (busca de artigos).
+  const articleFilters = (q: z.infer<typeof articleTimelineQuery> & { from?: string; to?: string }) => {
     const v = visibility(db);
     const one = oneVisiblePerArticle(db, v);
     const where: string[] = [v.sql, one.sql];
@@ -163,11 +173,45 @@ export async function publicRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     if (q.design) { where.push("json_extract(a.payload, '$.studyDesign') = ?"); params.push(q.design); }
     if (q.source) { where.push('s.slug = ?'); params.push(q.source); }
     if (q.days) { where.push('ar.pub_date >= ?'); params.push(new Date(Date.now() - q.days * 86_400_000).toISOString().slice(0, 10)); }
+    if (q.from) { where.push('ar.pub_date >= ?'); params.push(q.from); }
+    if (q.to) { where.push('ar.pub_date <= ?'); params.push(q.to); }
     if (q.q) {
-      where.push("(ar.original_title LIKE ? ESCAPE '\\' OR json_extract(a.payload, '$.editorialHeadline') LIKE ? ESCAPE '\\')");
       const like = `%${q.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      params.push(like, like);
+      // DOI aceita o link completo (https://doi.org/…); PMID compara só os dígitos.
+      const doi = q.q.replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/i, '').toLowerCase();
+      const pmid = q.q.replace(/\D/g, '');
+      const title = "(ar.original_title LIKE ? ESCAPE '\\' OR json_extract(a.payload, '$.editorialHeadline') LIKE ? ESCAPE '\\')";
+      const byField = {
+        title: [title, [like, like]],
+        author: ["ar.authors LIKE ? ESCAPE '\\'", [like]],
+        doi: ['lower(ar.doi) = ?', [doi]],
+        pmid: ['ar.pmid = ?', [pmid]],
+      } as const;
+      if (q.field === 'all') {
+        where.push(`(${title} OR ar.authors LIKE ? ESCAPE '\\' OR lower(ar.doi) = ? OR ar.pmid = ?)`);
+        params.push(like, like, like, doi, pmid);
+      } else {
+        const [sql, ps] = byField[q.field];
+        where.push(sql);
+        params.push(...ps);
+      }
     }
+    return { where, params };
+  };
+
+  // Artigos por mês de publicação, com os mesmos filtros da busca (gráfico do filtro "Período").
+  app.get('/articles/timeline', async (req) => {
+    const { where, params } = articleFilters(articleTimelineQuery.parse(req.query));
+    return db.all<{ month: string; n: number }>(
+      `SELECT substr(ar.pub_date, 1, 7) AS month, COUNT(*) AS n FROM analyses a JOIN articles ar ON ar.id = a.article_id JOIN sources s ON s.id = ar.source_id
+        WHERE ${where.join(' AND ')} AND ar.pub_date IS NOT NULL GROUP BY month ORDER BY month`,
+      ...params,
+    );
+  });
+
+  app.get('/articles', async (req) => {
+    const q = articleListQuery.parse(req.query);
+    const { where, params } = articleFilters(q);
     // Cursor estável (keyset): chave de ordenação + id.
     const key = q.sort === 'priority' ? 'a.editorial_priority' : "COALESCE(ar.pub_date, '')";
     if (q.cursor) {

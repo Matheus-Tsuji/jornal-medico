@@ -6,6 +6,7 @@ import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/co
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
 import { ErrorState, KeyResultPanel, Loading, PicoTable, StatusChips } from '../components/ui';
+import { EditorialNotice, type NoticeContent } from '../components/EditorialNotice';
 
 const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
 
@@ -226,8 +227,16 @@ export default function Artigo() {
   let cur = topics.data?.find((x) => x.slug === t?.slug);
   while (cur) { chain.unshift({ slug: cur.slug, label: cur.label }); cur = topics.data?.find((x) => x.slug === cur!.parentSlug); }
 
+  const lastFix = a.corrections.at(-1);
+  const notice: NoticeContent | null = a.retractionStatus === 'retracted'
+    ? { id: `${a.id}:retracted`, context: 'Artigo científico', title: 'Esta publicação foi retratada', lead: 'A editora publicou um comunicado de retratação após a inclusão deste artigo no INDI.', status: 'Retratada', document: lastFix?.note ?? 'Comunicado de retratação da editora' }
+    : a.reviewStatus === 'corrected'
+      ? { id: `${a.id}:v${a.analysisVersion}`, context: 'Artigo científico', title: 'Esta análise foi atualizada', lead: 'Publicamos uma nova versão da análise depois da inclusão deste artigo no INDI.', status: `Nova versão (v${a.analysisVersion})`, document: lastFix ? `${fmtDate(lastFix.date)}: ${lastFix.note}` : 'Nota de correção da equipe editorial' }
+      : null;
+
   return (
     <article className="mx-auto max-w-6xl px-4 pb-10">
+      <EditorialNotice notice={notice} />
       <nav aria-label="Trilha" className="scroll-x py-3 text-sm text-muted">
         <ol className="m-0 flex list-none gap-1.5 p-0 whitespace-nowrap">
           <li><Link to="/jornal" className="hover:underline">Jornal</Link></li>
@@ -294,6 +303,13 @@ export default function Artigo() {
             </dl>
             </div>
           </details>
+          {/* Imagem só quando o artigo tiver (comentário do Figma, 2026-11-30). */}
+          {a.image && (
+            <figure className="m-0 mb-8">
+              <img src={a.image.url} alt={a.image.caption ?? ''} loading="lazy" className="block aspect-[16/7] w-full rounded-md border border-line object-cover" />
+              {(a.image.caption || a.image.credit) && <figcaption className="mt-2 text-xs text-muted">{[a.image.caption, a.image.credit && `Fonte: ${a.image.credit}`].filter(Boolean).join(' · ')}</figcaption>}
+            </figure>
+          )}
 
           {/* Camada 1: leitura rápida */}
           <section aria-labelledby="rapida" className="rule-strong pt-4">

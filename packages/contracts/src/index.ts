@@ -24,6 +24,12 @@ export const passwordRegisterInput = passwordAuthInput.extend({
   password: z.string().min(MIN_REGISTER_PASSWORD_LENGTH, `Use pelo menos ${MIN_REGISTER_PASSWORD_LENGTH} caracteres na nova senha.`).max(128),
   displayName: z.string().trim().min(2, 'Informe seu nome (pelo menos 2 letras).').max(80, 'Nome muito longo.'),
 });
+/** Recuperação de senha: pedido do link e troca da senha com o token recebido por e-mail. */
+export const forgotPasswordInput = z.strictObject({ email: emailSchema });
+export const resetPasswordInput = z.strictObject({
+  token: z.string().min(20).max(200),
+  password: z.string().min(MIN_REGISTER_PASSWORD_LENGTH, `Use pelo menos ${MIN_REGISTER_PASSWORD_LENGTH} caracteres na nova senha.`).max(128),
+});
 export const verifyCodeInput = z.strictObject({
   email: emailSchema,
   code: z.string().regex(/^\d{6}$/, 'O código tem 6 dígitos.'),
@@ -126,6 +132,7 @@ export const adminFlagInput = z.strictObject({ enabled: z.boolean() });
 export const adminPlanInput = z.strictObject({ name: z.string().min(2).max(60).optional(), priceCents: z.number().int().min(0).max(1_000_000).optional(), active: z.boolean().optional() });
 export const adminUserInput = z.strictObject({ role: z.enum(['reader', 'editor', 'admin']).optional(), status: z.enum(['active', 'disabled']).optional() });
 
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no formato AAAA-MM-DD.');
 export const articleListQuery = z.object({
   topic: z.string().max(80).optional(),
   design: z.string().max(40).optional(),
@@ -133,9 +140,16 @@ export const articleListQuery = z.object({
   days: z.coerce.number().int().min(1).max(3650).optional(),
   sort: z.enum(['recent', 'priority']).default('recent'),
   q: z.string().trim().max(120).optional(),
+  /** Onde procurar o termo de q: tudo, título, autor, DOI ou PMID. */
+  field: z.enum(['all', 'title', 'author', 'doi', 'pmid']).default('all'),
+  /** Período por data de publicação (AAAA-MM-DD), inclusive. */
+  from: isoDay.optional(),
+  to: isoDay.optional(),
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
+/** Mesmos filtros da lista, sem paginação: base do gráfico de período da busca. */
+export const articleTimelineQuery = articleListQuery.omit({ from: true, to: true, cursor: true, limit: true, sort: true });
 
 // ---------- Saída estruturada da IA (contrato do modelo) ----------
 // Sem limites de tamanho aqui: o JSON Schema estrito vai para o provedor; os limites
@@ -324,6 +338,8 @@ export interface ArticleDetail extends ArticleCard {
   analysis: (Omit<AiAnalysis, 'results'> & { results: EvidenceResultDto[] }) | null;
   summary: string | null;
   corrections: { date: string; note: string }[];
+  /** Imagem do artigo, só quando houver (Figma FINAL 10 · com imagem). Nenhuma fonte preenche ainda. */
+  image?: { url: string; caption: string | null; credit: string | null } | null;
 }
 
 export interface EditionDto {

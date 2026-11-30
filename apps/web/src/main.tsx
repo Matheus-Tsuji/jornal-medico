@@ -9,6 +9,8 @@ import BoasVindas from './routes/BoasVindas';
 import Jornal from './routes/Jornal';
 import Artigo from './routes/Artigo';
 import Explorar from './routes/Explorar';
+import Busca from './routes/Busca';
+import { RecuperarSenha, RedefinirSenha } from './routes/Senha';
 import { Edicoes, Historico, Salvos } from './routes/Acervo';
 import Congressos from './routes/Congressos';
 import Perfil from './routes/Perfil';
@@ -39,6 +41,9 @@ const router = createBrowserRouter([
       { path: '/entrar', element: <Entrar /> },
       { path: '/auth/callback', element: <Entrar /> },
       { path: '/boas-vindas', element: <BoasVindas /> },
+      { path: '/recuperar-senha', element: <RecuperarSenha /> },
+      { path: '/redefinir-senha', element: <RedefinirSenha /> },
+      { path: '/busca', element: <Busca /> },
       { path: '/regulacao', element: <Suspense fallback={<Loading />}><Monitor key="regulation" kind="regulation" /></Suspense> },
       { path: '/publicacoes', element: <Suspense fallback={<Loading />}><Monitor key="publication" kind="publication" /></Suspense> },
       { path: '/jornal', element: <Jornal /> },

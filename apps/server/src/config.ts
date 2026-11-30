@@ -26,6 +26,10 @@ const schema = z.object({
   AUTH_EMAIL_PROVIDER: z.enum(['console', 'resend']).default('console'),
   AUTH_EMAIL_API_KEY: optStr,
   AUTH_EMAIL_FROM: optStr,
+  /** Endereço público do site, usado nos links enviados por e-mail (ex.: https://indi.com.br). */
+  APP_URL: optStr,
+  /** Definido pela Vercel: domínio de produção do projeto, sem https://. Serve de padrão para APP_URL. */
+  VERCEL_PROJECT_PRODUCTION_URL: optStr,
   OPENAI_API_KEY: optStr,
   OPENAI_TRIAGE_MODEL: optStr,
   OPENAI_ANALYSIS_MODEL: optStr,
@@ -121,6 +125,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionSecret: c.SESSION_SECRET ?? (prod ? '' : 'dev-only-secret-not-for-production-000000'),
     PAYMENT_WEBHOOK_SECRET: c.PAYMENT_WEBHOOK_SECRET ?? (prod ? undefined : 'dev-only-webhook-secret'),
     emailLogin: !(prod && c.AUTH_EMAIL_PROVIDER === 'console'),
+    // Links de e-mail nunca usam o Host da requisição (que o cliente controla).
+    APP_URL: (c.APP_URL ?? (c.VERCEL_PROJECT_PRODUCTION_URL ? `https://${c.VERCEL_PROJECT_PRODUCTION_URL}` : prod ? undefined : 'http://localhost:5173'))?.replace(/\/$/, ''),
     adminEmails: new Set(c.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
     dbPath,
   };

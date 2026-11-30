@@ -190,6 +190,7 @@ export function purgeAuthData(db: Db, now = Date.now()) {
   const monthAgo = new Date(now - 30 * 86_400_000).toISOString();
   const nowS = new Date(now).toISOString();
   db.run('DELETE FROM auth_challenges WHERE created_at < ?', monthAgo);
+  db.run('DELETE FROM password_resets WHERE created_at < ?', monthAgo);
   db.run('DELETE FROM sessions WHERE expires_at < ? OR revoked_at IS NOT NULL', nowS);
   db.run('DELETE FROM login_failures WHERE created_at < ?', new Date(now - 86_400_000).toISOString());
   db.run('DELETE FROM rate_limits WHERE expires_at <= ?', now);
@@ -207,6 +208,57 @@ async function sendMail(db: Db, cfg: Config, to: string, subject: string, body: 
     body: JSON.stringify({ from: cfg.AUTH_EMAIL_FROM, to, subject, text: body }),
   });
   if (!res.ok) throw new AppError(502, 'email_failed', 'Não foi possível enviar o e-mail agora. Tente novamente.');
+}
+
+// ---------- Recuperação de senha ----------
+// Link com token aleatório (só o hash fica no banco), uso único, 30 min. A resposta é a mesma exista ou não a conta;
+// quem não tem conta recebe um e-mail dizendo isso, para o tempo de resposta não revelar a existência.
+const RESET_TTL_MIN = 30;
+const MAX_RESETS_PER_USER_HOUR = 3;
+
+export async function requestPasswordReset(db: Db, cfg: Config, email: string, send = sendMail): Promise<void> {
+  if (!cfg.emailLogin || !cfg.APP_URL) throw new AppError(503, 'email_unavailable', 'A recuperação de senha por e-mail ainda não está disponível. Fale com o suporte.');
+  const token = randomToken();
+  const sent = db.tx(() => {
+    const user = db.get<{ id: string }>("SELECT id FROM users WHERE email = ? AND is_guest = 0 AND status = 'active'", email);
+    if (!user) return 'no_account' as const;
+    const recent = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at > ?', user.id, new Date(Date.now() - 3_600_000).toISOString())!;
+    if (recent.n >= MAX_RESETS_PER_USER_HOUR) return 'capped' as const;
+    // Um link novo invalida os anteriores.
+    db.run('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', nowIso(), user.id);
+    db.run('INSERT INTO password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?,?)',
+      id(), user.id, sha256(token), new Date(Date.now() + RESET_TTL_MIN * 60_000).toISOString(), nowIso());
+    audit(db, user.id, 'user.password_reset_requested', 'user', user.id);
+    return 'ok' as const;
+  });
+  if (sent === 'capped') return;
+  if (sent === 'no_account') {
+    await send(db, cfg, email, `Recuperação de senha no ${cfg.BRAND_NAME}`,
+      `Alguém pediu para redefinir a senha deste e-mail no ${cfg.BRAND_NAME}, mas não há conta cadastrada com ele.\nSe foi você, crie a conta em ${cfg.APP_URL}/entrar.\nSe não foi, ignore este e-mail.`);
+    return;
+  }
+  await send(db, cfg, email, `Redefinir sua senha no ${cfg.BRAND_NAME}`,
+    `Para criar uma nova senha, abra o link abaixo:\n${cfg.APP_URL}/redefinir-senha?token=${token}\n\nO link vale por ${RESET_TTL_MIN} minutos e só pode ser usado uma vez.\nSe você não pediu, ignore este e-mail: sua senha continua a mesma.`);
+}
+
+/** Troca a senha com o token do link. Derruba todas as sessões da conta. */
+export async function resetPassword(db: Db, token: string, password: string): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  const ok = db.tx(() => {
+    const row = db.get<{ user_id: string }>(
+      'UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id',
+      nowIso(), sha256(token), nowIso(),
+    );
+    if (!row) return false;
+    const u = db.get<{ email: string }>("SELECT email FROM users WHERE id = ? AND status = 'active'", row.user_id);
+    if (!u) return false;
+    db.run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, row.user_id);
+    db.run('DELETE FROM login_failures WHERE email = ?', u.email);
+    revokeAllSessions(db, row.user_id);
+    audit(db, row.user_id, 'user.password_reset', 'user', row.user_id);
+    return true;
+  });
+  if (!ok) throw new AppError(400, 'invalid_token', 'Este link expirou ou já foi usado. Peça um novo.');
 }
 
 // ---------- E-mail e senha ----------

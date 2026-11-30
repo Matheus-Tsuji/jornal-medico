@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { AlertTriangle, FlaskConical, RefreshCw } from 'lucide-react';
+import { AlertTriangle, FlaskConical } from 'lucide-react';
+import { ErrorPage, kindOf } from './ErrorPage';
 import type { ArticleCard, EvidenceGrade, KeyResult } from '@jm/contracts';
 import { ApiError, fmtCi, fmtNum, fmtP, fmtVal } from '../lib/api';
 
@@ -14,18 +15,13 @@ export function Loading({ label = 'Carregando…', lines = 3 }: { label?: string
   );
 }
 
+/** Falha ao carregar: a página de erro do Figma (401, 403, 404, 429, 5xx ou sem conexão) no lugar do conteúdo. */
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
   const e = error instanceof ApiError ? error : null;
-  const offline = e?.code === 'offline';
-  return (
-    <div role="alert" className="my-6 border-l-4 border-danger bg-danger-soft px-4 py-3">
-      <p className="font-semibold">{offline ? 'Você está sem conexão' : 'Não foi possível carregar'}</p>
-      <p className="text-sm text-muted">{e?.message ?? 'Erro inesperado.'}{e?.requestId ? ` (código ${e.requestId.slice(0, 8)})` : ''}</p>
-      {retry && (
-        <button type="button" className="btn btn-ghost mt-2" onClick={retry}><RefreshCw size={16} aria-hidden /> Tentar de novo</button>
-      )}
-    </div>
-  );
+  const kind = kindOf(error);
+  // 4xx sem tela própria (ex.: validação): mostra a mensagem do servidor.
+  const detail = e && e.status >= 400 && e.status < 500 && !['401', '403', '404', '429'].includes(kind) ? e.message : undefined;
+  return <ErrorPage kind={kind} retry={retry} detail={detail} requestId={e?.requestId} />;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
@@ -207,5 +203,19 @@ export function PageTitle({ kicker, title, children }: { kicker?: string; title:
       <h1 className="m-0 mt-1 font-serif text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
       {children && <div className="mt-2 max-w-prose text-muted">{children}</div>}
     </header>
+  );
+}
+
+/** Telas de acesso (Figma FINAL 01–03 e 06): título à esquerda com fio vinho, formulário num cartão à direita. */
+export function AuthShell({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] md:gap-16 md:py-16">
+      <header>
+        <span className="mb-5 block h-0.5 w-8 bg-primary" aria-hidden />
+        <h1 className="m-0 font-serif text-3xl font-semibold">{title}</h1>
+        {lead && <p className="mt-3 mb-0 max-w-[36ch] text-sm text-muted">{lead}</p>}
+      </header>
+      <div className="grid h-fit gap-4 rounded-lg border border-line bg-surface p-5 md:p-7">{children}</div>
+    </div>
   );
 }

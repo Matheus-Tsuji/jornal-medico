@@ -84,6 +84,7 @@ function MobileMenu({ prefs }: { prefs: LayoutCtx }) {
               </div>
             )}
 
+          <Link to="/busca" className="btn btn-ghost no-underline"><Search size={18} aria-hidden /> Pesquisar artigos</Link>
           <nav aria-label="Seções (menu)" className="grid">
             <p className="kicker m-0 mb-1 text-muted">Seções</p>
             {sections.map(([to, label]) => (
@@ -138,11 +139,10 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 pt-4 pb-4 md:flex-wrap md:items-end md:pt-7 md:pb-6">
         {/* Encolhe com a rolagem só por transform (CSS, sem JS): a altura não muda, então o Safari não pisca. */}
         <Link to="/jornal" className="masthead-logo no-underline" aria-label="Indi — Index Discovery, edição de hoje"><span className="md:hidden"><IndiLogo height={48} /></span><span className="hidden md:block"><IndiLogo /></span></Link>
-        <div className="flex items-center gap-2 md:hidden"><MobileAction /><MobileMenu prefs={prefs} /></div>
+        <div className="flex items-center gap-2 md:hidden"><span className="max-[359px]:hidden"><Link to="/busca" className="btn btn-ghost !min-h-11 !px-3 no-underline" aria-label="Pesquisar artigos"><Search size={20} aria-hidden /></Link></span><MobileAction /><MobileMenu prefs={prefs} /></div>
         <div className="hidden flex-wrap items-center gap-4 md:flex">
           <div className="flex items-center gap-1.5">
-            {/* Busca: só o lugar no layout por enquanto (pedido do Matheus, 2026-11-16). */}
-            <button type="button" className="btn btn-ghost !min-h-11 !px-3" aria-label="Pesquisar (em breve)" title="Pesquisa em breve" aria-disabled="true"><Search size={18} aria-hidden /></button>
+            <Link to="/busca" className="btn btn-ghost !min-h-11 !px-3 no-underline" aria-label="Pesquisar artigos" title="Pesquisar artigos"><Search size={18} aria-hidden /></Link>
             <button type="button" onClick={prefs.cycleScale} className="btn btn-ghost !min-h-11 !px-3.5" aria-label={`Tamanho do texto: ${Math.round(Number(prefs.scale) * 100)}%`}>Aa</button>
             <button type="button" onClick={prefs.cycleTheme} className="btn btn-ghost !min-h-11 !px-3.5 font-medium" aria-label={`Tema: ${themeLabel[prefs.theme]}. Clique para trocar`} title={`Tema: ${themeLabel[prefs.theme]}`}>
               {prefs.theme === 'light' ? <Sun size={16} aria-hidden /> : prefs.theme === 'dark' ? <Moon size={16} aria-hidden /> : <Monitor size={16} aria-hidden />}

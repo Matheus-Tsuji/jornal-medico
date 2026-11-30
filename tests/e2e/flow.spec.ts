@@ -11,9 +11,14 @@ async function login(page: Page, email: string) {
   await page.getByLabel('E-mail').fill(email);
   await page.getByRole('button', { name: 'Receber código' }).click();
   await expect(page.getByLabel('Código')).toBeVisible();
-  // Modo de teste: o código aparece na própria tela (sem provedor de e-mail).
-  await expect(page.getByTestId('dev-code')).toHaveText(/^\d{6}$/);
-  await page.getByRole('button', { name: 'Usar este código' }).click();
+  // Sem provedor de e-mail no teste: o código é lido da caixa postal local (não aparece mais na tela).
+  let code = '';
+  await expect.poll(async () => {
+    const r = await page.request.get(`/api/v1/dev/outbox?email=${encodeURIComponent(email)}`);
+    code = ((await r.json()) as { items: { body: string }[] }).items[0]?.body.match(/\d{6}/)?.[0] ?? '';
+    return code;
+  }).toMatch(/^\d{6}$/);
+  await page.getByLabel('Código').fill(code);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 }
 

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MIN_REGISTER_PASSWORD_LENGTH, passwordAuthInput, passwordRegisterInput, requestCodeInput, verifyCodeInput } from '@jm/contracts';
 import { Eye, EyeOff } from 'lucide-react';
 import { api, ApiError, useConfig, useMe } from '../lib/api';
+import { AuthShell } from '../components/ui';
 
 type Mode = 'login' | 'register' | 'code';
 
@@ -56,16 +57,6 @@ export default function Entrar() {
     },
   });
 
-  // Código por e-mail: só aparece quando há provedor de e-mail configurado.
-  const devCode = useQuery({
-    queryKey: ['dev-code', email],
-    enabled: mode === 'code' && codeStep === 'code' && !!cfg.data?.devOutbox,
-    refetchInterval: 2000,
-    queryFn: async () => {
-      const r = await api<{ items: { body: string }[] }>(`/dev/outbox?email=${encodeURIComponent(email.trim().toLowerCase())}`);
-      return r.items[0]?.body.match(/\d{6}/)?.[0] ?? null;
-    },
-  });
   const request = useMutation({
     mutationFn: () => api<{ message: string }>('/auth/request-code', { method: 'POST', body: requestCodeInput.parse({ email }) }),
     onSuccess: () => { setCodeStep('code'); setErr(''); setCooldown(30); },
@@ -86,12 +77,10 @@ export default function Entrar() {
   const register = mode === 'register';
 
   return (
-    <div className="mx-auto grid max-w-md gap-6 px-4 py-10">
-      <header className="rule-strong pt-4">
-        <h1 className="m-0 font-serif text-3xl font-bold">{register ? 'Criar conta' : 'Entrar'}</h1>
-        <p className="mt-2 text-muted">{register ? 'Leva menos de um minuto. Não pedimos CRM nem dados clínicos.' : 'Entre com seu e-mail e senha para ver sua capa personalizada.'}</p>
-      </header>
-
+    <AuthShell
+      title={register ? 'Criar conta' : 'Entrar'}
+      lead={register ? 'Leva menos de um minuto. Não pedimos CRM nem dados clínicos.' : mode === 'code' ? 'Enviamos um código de 6 dígitos para o seu e-mail.' : 'Entre com seu e-mail e senha para ver sua capa personalizada.'}
+    >
       {cfg.data?.ephemeral && (
         <p role="status" className="m-0 border-l-4 border-warning bg-warning-soft px-4 py-3 text-sm text-warning">
           Versão de testes: contas criadas agora podem ser apagadas quando o servidor reiniciar. O banco permanente entra em breve.
@@ -134,6 +123,7 @@ export default function Entrar() {
             {register ? <>Já tem conta? <button type="button" className="link" onClick={() => switchMode('login')}>Entrar</button></> : <>Ainda não tem conta? <button type="button" className="link" onClick={() => switchMode('register')}>Criar conta</button></>}
           </p>
           {cfg.data?.emailLogin && !register && <button type="button" className="link w-fit text-sm" onClick={() => switchMode('code')}>Entrar com código por e-mail</button>}
+          {cfg.data?.emailLogin && !register && <Link to="/recuperar-senha" className="link w-fit text-sm font-semibold">Esqueci minha senha</Link>}
         </form>
       ) : codeStep === 'email' ? (
         <form onSubmit={(e) => { e.preventDefault(); request.mutate(); }} className="grid gap-3" noValidate>
@@ -156,13 +146,6 @@ export default function Entrar() {
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => { setCodeStep('email'); setCode(''); setErr(''); }}>Trocar e-mail</button>
           </div>
-          {cfg.data?.devOutbox && (
-            <div role="status" className="grid gap-2 border-2 border-dashed border-warning bg-warning-soft p-3 text-sm text-warning">
-              <p className="m-0"><strong>Modo de teste:</strong> nenhum e-mail real é enviado ainda. {devCode.data ? <>Seu código é <strong className="tnum text-base tracking-widest" data-testid="dev-code">{devCode.data}</strong>.</> : 'Buscando o código…'}</p>
-              {devCode.data && <button type="button" className="btn btn-ghost w-fit !min-h-9" onClick={() => setCode(devCode.data!)}>Usar este código</button>}
-              <Link to={`/dev/caixa?email=${encodeURIComponent(email)}`} className="link text-xs" target="_blank">Abrir a caixa postal local</Link>
-            </div>
-          )}
         </form>
       )}
 
@@ -175,6 +158,6 @@ export default function Entrar() {
           <p className="m-0 text-xs text-muted">Como visitante você lê e salva estudos só neste navegador. Crie a conta depois para não perder nada.</p>
         </div>
       )}
-    </div>
+    </AuthShell>
   );
 }

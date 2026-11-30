@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading, PageTitle } from '../components/ui';
 import { DISCLAIMER } from '../components/Brand';
+import { ErrorPage } from '../components/ErrorPage';
 
 const Wrap = ({ children }: { children: React.ReactNode }) => <div className="prose-jm mx-auto max-w-3xl px-4 pb-10">{children}</div>;
 
@@ -73,11 +74,4 @@ export function CaixaDev() {
   );
 }
 
-export function NaoEncontrado() {
-  return (
-    <div className="mx-auto max-w-3xl px-4 py-16">
-      <h1 className="font-serif text-4xl font-bold">Página não encontrada</h1>
-      <p className="text-muted">O endereço pode ter mudado. <Link to="/jornal" className="link">Ir para a edição de hoje</Link>.</p>
-    </div>
-  );
-}
+export const NaoEncontrado = () => <ErrorPage kind="404" />;
