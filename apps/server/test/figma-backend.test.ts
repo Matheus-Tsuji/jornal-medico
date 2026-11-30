@@ -143,3 +143,24 @@ describe('títulos em português', () => {
     expect(await translateMissingTitles(db, testConfig({ OPENAI_API_KEY: 'x' }), p)).toBeGreaterThan(0);
   });
 });
+
+describe('comentários: respostas e útil / não útil', () => {
+  it('responde em um nível, vota uma vez por leitor e não no próprio comentário', async () => {
+    const { app, db } = await setup();
+    const ids = db.all<{ id: string; slug: string }>('SELECT id, slug FROM articles');
+    const vis = (await import('../src/modules/content.ts')).visibleAnalysisIdsForArticles(db, ids.map((a) => a.id));
+    const slug = ids.find((a) => vis.has(a.id))!.slug;
+    const a = await login(app, db, 'a1@example.com');
+    const b = await login(app, db, 'b1@example.com');
+    const top = (await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: a, payload: { body: 'Comentário principal.' } })).json();
+    const rep = await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: b, payload: { body: 'Uma resposta.', parentId: top.id } });
+    expect(rep.json().parentId).toBe(top.id);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: a, payload: { body: 'Resposta da resposta.', parentId: rep.json().id } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/comments/${top.id}/vote`, headers: H, cookies: a, payload: { value: 1 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/comments/${top.id}/vote`, headers: H, cookies: b, payload: { value: 1 } })).json()).toMatchObject({ likes: 1, dislikes: 0, myVote: 1 });
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/comments/${top.id}/vote`, headers: H, cookies: b, payload: { value: -1 } })).json()).toMatchObject({ likes: 0, dislikes: 1, myVote: -1 });
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/comments/${top.id}/vote`, headers: H, cookies: b, payload: { value: 0 } })).json()).toMatchObject({ likes: 0, dislikes: 0, myVote: 0 });
+    await app.inject({ method: 'DELETE', url: `/api/v1/comments/${top.id}`, headers: H, cookies: a });
+    expect((await app.inject({ url: `/api/v1/articles/${slug}/comments` })).json().items).toEqual([]); // a resposta sai junto
+  });
+});

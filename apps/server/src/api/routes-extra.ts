@@ -3,7 +3,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  adminCommentInput, articleImageInput, ARTICLE_IMAGE_MAX_BYTES, commentInput, congressInput, signupProfileSchema, supportAttachmentInput,
+  adminCommentInput, articleImageInput, ARTICLE_IMAGE_MAX_BYTES, commentInput, commentVoteInput, congressInput, signupProfileSchema, supportAttachmentInput,
   type CommentDto, type CongressDto, type CongressPhase, type SignupProfile,
 } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
@@ -55,33 +55,60 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return next;
   });
 
-  // ---------- Comentários ----------
-  const commentDto = (r: { id: string; body: string; user_id: string | null; display_name: string | null; profile_public: number | null; created_at: string }, viewer?: string): CommentDto => ({
-    id: r.id, body: r.body, authorName: r.display_name ?? 'Leitor do Indi', authorProfileId: r.profile_public === 1 ? r.user_id : null,
-    createdAt: r.created_at, mine: !!viewer && r.user_id === viewer,
-  });
-  const COMMENT_SELECT = 'SELECT c.id, c.body, c.user_id, c.created_at, u.display_name, u.profile_public FROM article_comments c LEFT JOIN users u ON u.id = c.user_id';
+  // ---------- Comentários (respostas em um nível; útil / não útil) ----------
+  type CRow = { id: string; parent_id: string | null; body: string; user_id: string | null; display_name: string | null; profile_public: number | null; avatar_updated_at: string | null; created_at: string; likes: number; dislikes: number; my_vote: number | null };
+  const commentDto = (r: CRow, viewer?: string): CommentDto => {
+    const pub = r.profile_public === 1;
+    return {
+      id: r.id, parentId: r.parent_id, body: r.body, authorName: r.display_name ?? 'Leitor do Indi', authorProfileId: r.user_id,
+      avatarUrl: pub && r.avatar_updated_at ? `/api/v1/users/${r.user_id}/avatar?v=${encodeURIComponent(r.avatar_updated_at)}` : null,
+      createdAt: r.created_at, mine: !!viewer && r.user_id === viewer, likes: r.likes, dislikes: r.dislikes, myVote: (r.my_vote ?? 0) as CommentDto['myVote'],
+    };
+  };
+  const COMMENT_SELECT = `SELECT c.id, c.parent_id, c.body, c.user_id, c.created_at, u.display_name, u.profile_public, u.avatar_updated_at,
+      (SELECT COUNT(*) FROM comment_votes v WHERE v.comment_id = c.id AND v.value = 1) AS likes,
+      (SELECT COUNT(*) FROM comment_votes v WHERE v.comment_id = c.id AND v.value = -1) AS dislikes,
+      (SELECT value FROM comment_votes v WHERE v.comment_id = c.id AND v.user_id = ?) AS my_vote
+    FROM article_comments c LEFT JOIN users u ON u.id = c.user_id`;
 
   app.get('/articles/:slug/comments', async (req) => {
     const { slug } = slugParam.parse(req.params);
     const aid = visibleArticle(slug);
-    const rows = db.all<Parameters<typeof commentDto>[0]>(`${COMMENT_SELECT} WHERE c.article_id = ? AND c.status = 'visible' ORDER BY c.created_at DESC LIMIT 200`, aid);
+    const rows = db.all<CRow>(`${COMMENT_SELECT} WHERE c.article_id = ? AND c.status = 'visible' ORDER BY c.created_at DESC LIMIT 300`, req.user?.id ?? '', aid);
     return { items: rows.map((r) => commentDto(r, req.user?.id)) };
   });
   app.post('/articles/:slug/comments', async (req) => {
     const u = requireUser(req);
     if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para comentar, entre com sua conta.');
     const { slug } = slugParam.parse(req.params);
-    const { body } = commentInput.parse(req.body);
+    const { body, parentId } = commentInput.parse(req.body);
     const aid = visibleArticle(slug);
+    if (parentId) {
+      const parent = db.get<{ parent_id: string | null }>("SELECT parent_id FROM article_comments WHERE id = ? AND article_id = ? AND status = 'visible'", parentId, aid);
+      if (!parent) throw new AppError(404, 'not_found', 'Comentário respondido não encontrado.');
+      if (parent.parent_id) throw new AppError(400, 'nested', 'Responda ao comentário principal.');
+    }
     if (!takeSlot(db, `comment:${u.id}`, cfg.NODE_ENV === 'test' ? 1000 : MAX_COMMENTS_PER_DAY, 86_400_000)) throw new AppError(429, 'rate_limited', 'Limite diário de comentários atingido. Tente amanhã.');
     const cid = id();
     const now = nowIso();
-    db.run('INSERT INTO article_comments (id, article_id, user_id, body, created_at, updated_at) VALUES (?,?,?,?,?,?)', cid, aid, u.id, body, now, now);
+    db.run('INSERT INTO article_comments (id, article_id, user_id, body, parent_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', cid, aid, u.id, body, parentId ?? null, now, now);
     audit(db, u.id, 'comment.created', 'article', aid);
-    return commentDto(db.get<Parameters<typeof commentDto>[0]>(`${COMMENT_SELECT} WHERE c.id = ?`, cid)!, u.id);
+    return commentDto(db.get<CRow>(`${COMMENT_SELECT} WHERE c.id = ?`, u.id, cid)!, u.id);
   });
-  // O autor apaga o próprio comentário; a equipe usa a moderação (ocultar), que fica registrada.
+  // Útil (+1), não útil (-1) ou tirar o voto (0). Um voto por leitor; não vale no próprio comentário.
+  app.put('/comments/:id/vote', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para avaliar comentários, entre com sua conta.');
+    const { id: cid } = idParam.parse(req.params);
+    const { value } = commentVoteInput.parse(req.body);
+    const c = db.get<{ user_id: string | null }>("SELECT user_id FROM article_comments WHERE id = ? AND status = 'visible'", cid);
+    if (!c) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
+    if (c.user_id === u.id) throw new AppError(400, 'own_comment', 'Você não pode avaliar o próprio comentário.');
+    if (value === 0) db.run('DELETE FROM comment_votes WHERE comment_id = ? AND user_id = ?', cid, u.id);
+    else db.run('INSERT INTO comment_votes (comment_id, user_id, value, created_at) VALUES (?,?,?,?) ON CONFLICT(comment_id, user_id) DO UPDATE SET value = excluded.value', cid, u.id, value, nowIso());
+    return commentDto(db.get<CRow>(`${COMMENT_SELECT} WHERE c.id = ?`, u.id, cid)!, u.id);
+  });
+  // O autor apaga o próprio comentário (as respostas saem junto); a equipe usa a moderação (ocultar), que fica registrada.
   app.delete('/comments/:id', async (req) => {
     const u = requireUser(req);
     const { id: cid } = idParam.parse(req.params);

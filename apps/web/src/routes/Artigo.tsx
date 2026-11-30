@@ -2,58 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
-import { designLabels, type ArticleDetail, type CommentDto, type EvidenceResultDto } from '@jm/contracts';
+import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/contracts';
 import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
 import { ErrorState, KeyResultPanel, Loading, StatusChips } from '../components/ui';
 import { EditorialNotice, type NoticeContent } from '../components/EditorialNotice';
 import { abntReference } from '../lib/abnt';
+import Comments from '../components/Comments';
 
 const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
-
-/** Comentários dos leitores: qualquer um lê; só conta com e-mail comenta. A equipe pode ocultar (moderação). */
-function Comentarios({ slug }: { slug: string }) {
-  const me = useMe();
-  const qc = useQueryClient();
-  const [body, setBody] = useState('');
-  const key = ['comments', slug];
-  const list = useQuery({ queryKey: key, queryFn: () => api<{ items: CommentDto[] }>(`/articles/${slug}/comments`) });
-  const send = useMutation({
-    mutationFn: () => api<CommentDto>(`/articles/${slug}/comments`, { method: 'POST', body: { body } }),
-    onSuccess: () => { setBody(''); void qc.invalidateQueries({ queryKey: key }); },
-  });
-  const del = useMutation({ mutationFn: (id: string) => api(`/comments/${id}`, { method: 'DELETE' }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
-  const canWrite = !!me.data && !me.data.isGuest;
-  const items = list.data?.items ?? [];
-  return (
-    <section aria-labelledby="comentarios" className="rule-top mt-2 grid gap-3 pt-3">
-      <h2 id="comentarios" className="kicker m-0 text-muted">Comentários{items.length > 0 && ` (${items.length})`}</h2>
-      {canWrite ? (
-        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim().length >= 2) send.mutate(); }}>
-          <label className="sr-only" htmlFor="novo-comentario">Escreva um comentário</label>
-          <textarea id="novo-comentario" className="input min-h-20 text-sm" maxLength={2000} placeholder="Comente ou discuta este estudo. Não inclua dados de pacientes." value={body} onChange={(e) => setBody(e.target.value)} />
-          <button className="btn btn-ghost justify-self-start text-sm" disabled={send.isPending || body.trim().length < 2}>Publicar comentário</button>
-          {send.error && <p role="alert" className="m-0 text-sm text-danger">{send.error.message}</p>}
-        </form>
-      ) : (
-        <p className="m-0 text-sm text-muted"><Link to="/entrar" className="link">Entre com sua conta</Link> para comentar.</p>
-      )}
-      {list.isLoading && <p className="m-0 text-sm text-muted">Carregando comentários…</p>}
-      {!list.isLoading && items.length === 0 && <p className="m-0 text-sm text-muted">Ainda não há comentários.</p>}
-      <ul className="m-0 grid list-none gap-3 p-0">
-        {items.map((c) => (
-          <li key={c.id} className="grid gap-1 border-b border-line pb-3 text-sm last:border-b-0">
-            <p className="m-0 text-xs text-muted">
-              {c.authorProfileId ? <Link to={`/perfil/${c.authorProfileId}`} className="link font-semibold">{c.authorName}</Link> : <span className="font-semibold text-ink">{c.authorName}</span>} · {fmtDateTime(c.createdAt)}
-            </p>
-            <p className="m-0 whitespace-pre-wrap">{c.body}</p>
-            {c.mine && <button type="button" className="link justify-self-start text-xs" onClick={() => del.mutate(c.id)} disabled={del.isPending}>Apagar</button>}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Linhas rótulo | valor num cartão claro (Figma: Desenho e população; Limitações, vieses e conflitos). */
 function FactTable({ rows }: { rows: [string, ReactNode][] }) {
@@ -244,7 +201,6 @@ function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
           </ul>
         </nav>
       )}
-      <Comentarios slug={a.slug} />
     </aside>
   );
 }
@@ -441,6 +397,8 @@ export default function Artigo() {
               Analisado por IA ({a.model}), ainda sem revisão de editor. Confira os números na publicação original.
             </p>
           )}
+          {/* Comentários no fim da leitura, na largura do texto (na lateral ficavam apertados). */}
+          <div id="comentarios-area" className="mt-10 max-w-2xl scroll-mt-20"><Comments slug={a.slug} /></div>
         </div>
         <Actions a={a} toc={toc} />
       </div>

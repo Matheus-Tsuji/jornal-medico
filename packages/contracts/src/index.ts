@@ -587,8 +587,12 @@ export const signupProfileSchema = z.strictObject({
 });
 export type SignupProfile = z.infer<typeof signupProfileSchema>;
 
-export const commentInput = z.strictObject({ body: z.string().trim().min(2, 'Escreva o comentário.').max(2000, 'Use até 2.000 caracteres.') });
-export interface CommentDto { id: string; body: string; authorName: string; authorProfileId: string | null; createdAt: string; mine: boolean }
+export const commentInput = z.strictObject({ body: z.string().trim().min(2, 'Escreva o comentário.').max(2000, 'Use até 2.000 caracteres.'), parentId: z.string().max(64).nullable().optional() });
+export const commentVoteInput = z.strictObject({ value: z.union([z.literal(-1), z.literal(0), z.literal(1)]) });
+export interface CommentDto {
+  id: string; parentId: string | null; body: string; authorName: string; authorProfileId: string | null; avatarUrl: string | null;
+  createdAt: string; mine: boolean; likes: number; dislikes: number; myVote: -1 | 0 | 1;
+}
 export const adminCommentInput = z.strictObject({ status: z.enum(['visible', 'hidden']), reason: z.string().trim().max(300).nullable().optional() });
 
 export const congressStatuses = ['confirmado', 'adiado', 'cancelado'] as const;
