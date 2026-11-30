@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, Navigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Loader2 } from 'lucide-react';
 import type { Source } from '@jm/contracts';
 import { api, useMe, useTopics } from '../lib/api';
 import TopicPicker from '../components/TopicPicker';
@@ -20,7 +22,11 @@ export default function Configuracoes() {
 
   const savePrefs = useMutation({
     mutationFn: () => api('/me/preferences', { method: 'PATCH', body: { topics: sel, sources: srcSel } }),
-    onSuccess: () => { setMsg('Interesses salvos.'); qc.invalidateQueries(); },
+    onSuccess: () => {
+      setMsg('Interesses salvos.');
+      void qc.invalidateQueries();
+      window.setTimeout(() => { setMsg(''); savePrefs.reset(); }, 3200); // o botão volta ao normal e o aviso some
+    },
   });
   const personalization = useMutation({
     mutationFn: (v: boolean) => api('/me', { method: 'PATCH', body: { personalizationEnabled: v } }),
@@ -38,7 +44,7 @@ export default function Configuracoes() {
           Você está como <strong>visitante</strong>: tudo fica ligado a este navegador. <Link to="/entrar" className="link">Guardar com meu e-mail</Link> para não perder seus interesses e salvos.
         </p>
       )}
-      {msg && <p role="status" className="border-l-4 border-primary bg-primary-soft px-3 py-2 text-sm">{msg}</p>}
+      {msg && createPortal(<p role="status" className="toast"><Check size={18} aria-hidden className="text-success" />{msg}</p>, document.body)}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start">
         <div className="min-w-0">
@@ -55,7 +61,10 @@ export default function Configuracoes() {
               ))}
             </div>
             <div className="rule-top mt-5 flex justify-end pt-5">
-              <button type="button" className="btn btn-primary min-w-55" onClick={() => savePrefs.mutate()} disabled={savePrefs.isPending}>Salvar interesses</button>
+              <button type="button" className={`btn min-w-55 ${savePrefs.isSuccess ? 'btn-saved' : 'btn-primary'}`} onClick={() => savePrefs.mutate()} disabled={savePrefs.isPending}>
+                {savePrefs.isPending ? <><Loader2 size={16} aria-hidden className="animate-spin" />Salvando…</> : savePrefs.isSuccess ? <><Check size={18} aria-hidden />Salvo</> : 'Salvar interesses'}
+              </button>
+              {savePrefs.isError && <p role="alert" className="m-0 text-sm text-danger">Não foi possível salvar. Tente de novo.</p>}
             </div>
           </section>
         </div>

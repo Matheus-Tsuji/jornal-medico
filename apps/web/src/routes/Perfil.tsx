@@ -4,7 +4,7 @@ import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Link2, LogOut, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
+import { Link2, LogOut, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
 import { emptyProfileDetails, type ArticleCard, type Me, type ProfileDetails, type Source } from '@jm/contracts';
 import { api } from '../lib/api';
 import { useMe, useTopics } from '../lib/api';
@@ -152,13 +152,17 @@ export default function Perfil() {
 
       {/* Perfil público */}
       {canEdit && (
-        <div className="pf-public">
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={d.isPublic} disabled={save.isPending} onChange={(e) => put({ isPublic: e.target.checked })} className="mt-1" />
-            <span><span className="font-semibold">Perfil público</span><span className="block text-xs text-muted">Outros leitores veem seu nome, especialidade, sobre, formação, certificados, publicações, redes e áreas de interesse. Nunca seu e-mail nem o que você lê.</span></span>
-          </label>
-          {d.isPublic && <Link to={`/perfil/${u.id}`} className="btn btn-ghost shrink-0"><Eye size={16} aria-hidden /> Ver como os outros veem</Link>}
-        </div>
+        <section aria-labelledby="pub-titulo" className="pf-card !flex items-start justify-between gap-6">
+          <div className="grid gap-1.5">
+            <h2 id="pub-titulo" className="m-0 text-base font-semibold">Perfil público</h2>
+            <p className="m-0 max-w-[60ch] text-sm text-muted">Outros leitores veem seu nome, foto, especialidade, sobre, formação, certificados, publicações, redes e áreas de interesse. Nunca seu e-mail nem o que você lê.</p>
+            <p className="m-0 flex items-center gap-2 text-xs font-semibold" aria-live="polite">
+              <span className={`size-2 rounded-full transition-colors duration-300 ${d.isPublic ? 'bg-success' : 'bg-muted'}`} aria-hidden />
+              <span className={d.isPublic ? 'text-success' : 'text-muted'}>{save.isPending ? 'Salvando…' : d.isPublic ? 'Visível na Comunidade' : 'Na Comunidade aparece só o seu nome'}</span>
+            </p>
+          </div>
+          <button type="button" role="switch" aria-checked={d.isPublic} aria-labelledby="pub-titulo" disabled={save.isPending} onClick={() => put({ isPublic: !d.isPublic })} className="switch mt-0.5 shrink-0" />
+        </section>
       )}
 
       </div>
