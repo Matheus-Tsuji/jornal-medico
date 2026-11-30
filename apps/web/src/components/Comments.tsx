@@ -115,7 +115,7 @@ function CommentCard({ c, replies, slug, canWrite }: { c: CommentDto; replies: C
   };
 
   return (
-    <li className="comment-card grid gap-3 rounded-xl border border-line bg-surface p-4">
+    <li className="comment-card grid gap-3 rounded-xl border border-line bg-surface p-4 [.compact-list_&]:rounded-none [.compact-list_&]:border-0 [.compact-list_&]:border-t [.compact-list_&]:px-0 [.compact-list_&]:pb-0">
       {one(c, false)}
       {(replies.length > 0 || replying) && (
         <div className="grid gap-4 border-l-2 border-line pl-4">
@@ -127,7 +127,7 @@ function CommentCard({ c, replies, slug, canWrite }: { c: CommentDto; replies: C
   );
 }
 
-export default function Comments({ slug }: { slug: string }) {
+export default function Comments({ slug, compact = false }: { slug: string; compact?: boolean }) {
   const me = useMe();
   const list = useQuery({ queryKey: ['comments', slug], queryFn: () => api<{ items: CommentDto[] }>(`/articles/${slug}/comments`) });
   const canWrite = !!me.data && !me.data.isGuest;
@@ -136,14 +136,14 @@ export default function Comments({ slug }: { slug: string }) {
   // Respostas em ordem de chegada, abaixo do comentário principal.
   const repliesOf = (id: string) => items.filter((c) => c.parentId === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return (
-    <section aria-labelledby="comentarios" className="rule-top grid gap-4 pt-6">
-      <h2 id="comentarios" className="m-0 font-serif text-2xl font-semibold">Comentários{items.length > 0 && <span className="font-normal text-muted tnum"> ({items.length})</span>}</h2>
+    <section aria-labelledby="comentarios" className={compact ? 'grid gap-3 rounded-lg border border-line bg-surface p-4' : 'rule-top grid gap-4 pt-6'}>
+      <h2 id="comentarios" className={`m-0 font-semibold ${compact ? 'text-lg text-primary' : 'font-serif text-2xl'}`}>Comentários{items.length > 0 && <span className="font-normal text-muted tnum"> ({items.length})</span>}</h2>
       {canWrite
         ? <Composer slug={slug} placeholder="Comente ou discuta este estudo. Não inclua dados de pacientes." />
         : <p className="m-0 text-sm text-muted"><Link to="/entrar" className="link">Entre com sua conta</Link> para comentar e avaliar comentários.</p>}
       {list.isLoading && <p className="m-0 text-sm text-muted">Carregando comentários…</p>}
       {!list.isLoading && tops.length === 0 && <p className="m-0 text-sm text-muted">Ainda não há comentários. Comece a conversa.</p>}
-      <ul className="m-0 grid list-none gap-3 p-0">
+      <ul className={`m-0 grid list-none gap-3 p-0 ${compact ? 'compact-list' : ''}`}>
         {tops.map((c) => <CommentCard key={c.id} c={c} replies={repliesOf(c.id)} slug={slug} canWrite={canWrite} />)}
       </ul>
     </section>

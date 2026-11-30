@@ -145,7 +145,7 @@ function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () =
   );
 }
 
-function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
+function Actions({ a }: { a: ArticleDetail }) {
   const me = useMe();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -164,7 +164,7 @@ function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
     try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(''), 2000); } catch { setCopied('erro'); }
   };
   return (
-    <aside aria-label="Ações" className="grid content-start gap-2 xl:sticky xl:top-16 xl:self-start [&_.btn]:!px-2 [&_.btn]:text-sm">
+    <aside aria-label="Ações" className="grid content-start gap-2 xl:sticky xl:top-16 xl:self-start xl:max-h-[calc(100dvh-5rem)] xl:overflow-y-auto xl:pr-1 [&_.btn]:!px-2 [&_.btn]:text-sm">
       {a.canonicalUrl ? (
         <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary max-xl:hidden"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>
       ) : (
@@ -193,14 +193,8 @@ function Actions({ a, toc }: { a: ArticleDetail; toc: [string, string][] }) {
       {(save.error || done.error || feedback.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error || done.error || feedback.error)?.message} Tente novamente.</p>}
       {copied === 'erro' && <p role="alert" className="m-0 text-sm text-danger">Não foi possível copiar. Selecione o texto e copie manualmente.</p>}
       {report && <ReportDialog articleId={a.id} onClose={() => setReport(false)} />}
-      {toc.length > 1 && (
-        <nav aria-label="Neste artigo" className="mt-3 rounded-lg border border-line bg-surface p-4 max-xl:hidden">
-          <p className="m-0 mb-2 text-lg font-semibold text-primary">Neste artigo</p>
-          <ul className="m-0 grid list-none gap-0 p-0 text-sm">
-            {toc.map(([id, label]) => <li key={id}><a href={`#${id}`} className="block py-2 text-ink no-underline hover:text-primary hover:underline">{label}</a></li>)}
-          </ul>
-        </nav>
-      )}
+      {/* No lugar do índice "Neste artigo": os comentários (pedido do Matheus, 2026-11-30). */}
+      <div className="mt-3"><Comments slug={a.slug} compact /></div>
     </aside>
   );
 }
@@ -238,8 +232,6 @@ export default function Artigo() {
       ? { id: `${a.id}:v${a.analysisVersion}`, context: 'Artigo científico', title: 'Esta análise foi atualizada', lead: 'Publicamos uma nova versão da análise depois da inclusão deste artigo no INDI.', status: `Nova versão (v${a.analysisVersion})`, document: lastFix ? `${fmtDate(lastFix.date)}: ${lastFix.note}` : 'Nota de correção da equipe editorial' }
       : null;
 
-  const toc: [string, string][] = [['rapida', 'Leitura rápida']];
-  if (an && !prefs.quick) toc.push(['contexto', 'Contexto e pergunta'], ['desenho', 'Desenho e população'], ['resultados', 'Resultados'], ['importancia', 'Importância clínica e aplicabilidade'], ['limitacoes', 'Limitações, vieses e conflitos']);
 
   return (
     <article className="mx-auto max-w-6xl px-4 pb-10">
@@ -397,10 +389,8 @@ export default function Artigo() {
               Analisado por IA ({a.model}), ainda sem revisão de editor. Confira os números na publicação original.
             </p>
           )}
-          {/* Comentários no fim da leitura, na largura do texto (na lateral ficavam apertados). */}
-          <div id="comentarios-area" className="mt-10 max-w-2xl scroll-mt-20"><Comments slug={a.slug} /></div>
         </div>
-        <Actions a={a} toc={toc} />
+        <Actions a={a} />
       </div>
     </article>
   );
