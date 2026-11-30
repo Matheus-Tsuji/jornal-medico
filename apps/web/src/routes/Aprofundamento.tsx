@@ -323,7 +323,7 @@ function Referencias({ a }: { a: ArticleDetail }) {
       <dialog ref={ref} aria-labelledby="ref-titulo" className="ref-panel" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === ref.current) setOpen(false); }}>
         <div className="flex items-start justify-between gap-3">
           <p className="kicker m-0 text-muted">Referência 01 · {designLabels[a.studyDesign]}</p>
-          <button type="button" aria-label="Fechar" className="grid size-9 place-items-center text-muted" onClick={() => setOpen(false)}><X size={18} aria-hidden /></button>
+          <button type="button" aria-label="Fechar" className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted transition-colors hover:bg-paper hover:text-ink" onClick={() => setOpen(false)}><X size={18} aria-hidden /></button>
         </div>
         <h2 id="ref-titulo" className="mt-2 mb-1 font-serif text-xl font-semibold">{a.originalTitle}</h2>
         <p className="m-0 text-xs text-muted">{[a.authors.slice(0, 3).join(', ') + (a.authors.length > 3 ? ' et al.' : ''), a.pubDate && fmtDate(a.pubDate)].filter(Boolean).join(' · ')}</p>
@@ -333,7 +333,7 @@ function Referencias({ a }: { a: ArticleDetail }) {
           <div><dt className="text-xs text-muted">DOI</dt><dd className="m-0 font-semibold break-all">{a.doi ?? '—'}</dd></div>
           <div><dt className="text-xs text-muted">PMID</dt><dd className="m-0 font-semibold">{a.pmid ?? '—'}</dd></div>
         </dl>
-        <p className="mt-4 mb-0 rounded bg-surface p-3 text-xs">{cite}</p>
+        <p className="mt-4 mb-0 rounded bg-paper p-3 text-xs">{cite}</p>
         <div className="mt-4 grid grid-cols-2 gap-2">
           {a.canonicalUrl ? <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary !min-h-10 text-sm no-underline"><ExternalLink size={15} aria-hidden /> Publicação original</a> : <span className="btn btn-ghost !min-h-10 text-sm" aria-disabled>Sem link original</span>}
           <button type="button" className="btn btn-ghost !min-h-10 text-sm" onClick={async () => { try { await navigator.clipboard.writeText(cite); setCopied(true); } catch { /* sem permissão */ } }}><Copy size={15} aria-hidden /> {copied ? 'Copiada' : 'Copiar referência'}</button>
