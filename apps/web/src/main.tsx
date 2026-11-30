@@ -18,7 +18,7 @@ import Congressos from './routes/Congressos';
 import Perfil from './routes/Perfil';
 import PerfilPublico, { ListaPerfis } from './routes/PerfilPublico';
 import Configuracoes from './routes/Configuracoes';
-import { Assinatura, SandboxCheckout } from './routes/Assinatura';
+import { Assinatura, AssinaturaConfirmada, Checkout } from './routes/Assinatura';
 import { CaixaDev, Metodologia, NaoEncontrado, Privacidade } from './routes/Paginas';
 import { ApiError } from './lib/api';
 import { Loading } from './components/ui';
@@ -37,6 +37,8 @@ const qc = new QueryClient({
 
 const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/jornal" replace /> },
+  // Checkout em página própria, sem o cabeçalho do site (Figma 52 a 57).
+  { path: '/assinatura/checkout', element: <Checkout /> },
   {
     element: <Layout />,
     children: [
@@ -65,7 +67,8 @@ const router = createBrowserRouter([
       { path: '/congressos', element: <Congressos /> },
       { path: '/configuracoes', element: <Configuracoes /> },
       { path: '/assinatura', element: <Assinatura /> },
-      { path: '/assinatura/sandbox', element: <SandboxCheckout /> },
+      { path: '/assinatura/sandbox', element: <Navigate to="/assinatura" replace /> },
+      { path: '/assinatura/confirmada', element: <AssinaturaConfirmada /> },
       { path: '/metodologia', element: <Metodologia /> },
       { path: '/privacidade', element: <Privacidade /> },
       { path: '/ajuda', element: <CentralAjuda /> },

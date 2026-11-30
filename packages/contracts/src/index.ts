@@ -117,7 +117,14 @@ export const reviewDecisionInput = z.strictObject({
     .optional(),
 });
 
-export const checkoutInput = z.strictObject({ planId: z.string().max(64) });
+export const paymentMethods = ['card', 'pix', 'boleto'] as const;
+export const checkoutInput = z.strictObject({
+  planId: z.string().max(64),
+  method: z.enum(paymentMethods).default('card'),
+  /** Cupom aplicado; null quando o leitor remove o cupom de lançamento. */
+  coupon: z.string().trim().toUpperCase().max(40).nullable().optional(),
+});
+export interface Coupon { code: string; discountCents: number; duration: 'forever' | 'once'; validUntil: string | null }
 
 export const idParam = z.object({ id: z.string().max(64) });
 export const slugParam = z.object({ slug: z.string().max(200) });
@@ -373,6 +380,10 @@ export interface SubscriptionDto {
   cancelAtPeriodEnd: boolean;
   provider: string | null;
   entitled: boolean;
+  /** Valor mensal contratado (já com cupom), cupom e forma de pagamento. */
+  amountCents: number | null;
+  couponCode: string | null;
+  paymentMethod: (typeof paymentMethods)[number] | null;
 }
 
 export interface Paged<T> { items: T[]; nextCursor: string | null }

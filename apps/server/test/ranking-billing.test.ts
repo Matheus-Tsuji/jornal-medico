@@ -111,7 +111,7 @@ describe('assinatura sandbox', () => {
     expect(locked.analysis).toBeNull();
     expect(locked.summary).toBeTruthy();
     const plan = (await app.inject({ url: '/api/v1/billing/plans' })).json().items[0];
-    expect(plan.priceCents).toBe(2990);
+    expect(plan.priceCents).toBe(3990); // preço cheio; o cupom de lançamento tira R$ 10,00
     const co = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: plan.id } })).json();
     const sub = new URL(co.url, 'http://x').searchParams.get('sub')!;
     // retorno do checkout sozinho não ativa nada
@@ -119,6 +119,24 @@ describe('assinatura sandbox', () => {
     const done = await app.inject({ method: 'POST', url: '/api/v1/billing/sandbox/complete', headers: H, cookies: ck, payload: { subscription: sub, outcome: 'approved' } });
     expect(done.json().status).toBe('active');
     expect((await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json().locked).toBe(false);
+  });
+
+  it('cupom de lançamento: valor calculado no servidor, cupom inválido recusado, forma de pagamento guardada', async () => {
+    const { app, db } = await setup();
+    const ck = await login(app, db, 'cupom@example.com');
+    const plans = (await app.inject({ url: '/api/v1/billing/plans' })).json();
+    expect(plans.launchCoupon).toMatchObject({ code: 'JALECONOVO', discountCents: 1000, duration: 'forever' });
+    const pro = plans.items.find((p: { slug: string }) => p.slug === 'pro');
+    const bad = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: pro.id, coupon: 'INVENTADO' } });
+    expect(bad.statusCode).toBe(400);
+    const co = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: pro.id, method: 'pix', coupon: 'jaleconovo' } })).json();
+    expect(co).toMatchObject({ amountCents: 4990, couponCode: 'JALECONOVO' });
+    const sub = (await app.inject({ url: '/api/v1/billing/subscription', cookies: ck })).json();
+    expect(sub).toMatchObject({ status: 'incomplete', amountCents: 4990, couponCode: 'JALECONOVO', paymentMethod: 'pix' });
+    // Sem cupom: preço cheio.
+    const ck2 = await login(app, db, 'semcupom@example.com');
+    const full = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck2, payload: { planId: pro.id, coupon: null } })).json();
+    expect(full.amountCents).toBe(5990);
   });
 
   it('webhook: assinatura inválida rejeitada; evento duplicado ignorado; acesso cruzado bloqueado', async () => {

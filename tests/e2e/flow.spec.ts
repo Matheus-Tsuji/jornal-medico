@@ -279,3 +279,16 @@ test('central de ajuda: busca, abre solicitação com protocolo e acompanha a co
   await page.getByRole('link', { name: 'Acompanhar solicitação' }).click();
   await expect(page.getByRole('region', { name: 'Conversa' }).getByText('Solicitação fictícia criada pelo teste e2e.')).toBeVisible();
 });
+
+test('planos e checkout em modo teste: cupom aplicado, boleto de teste e confirmação', async ({ page }) => {
+  await login(page, 'checkout-e2e@example.com');
+  await page.goto('/assinatura');
+  await expect(page.getByRole('heading', { name: 'Escolha o seu plano' })).toBeVisible();
+  await page.getByRole('link', { name: 'Assinar o Pro' }).click();
+  await expect(page.getByText('JALECONOVO aplicado')).toBeVisible();
+  await page.getByRole('radio', { name: 'Boleto' }).click();
+  await expect(page.getByText('Boleto de teste · sem validade')).toBeVisible();
+  await page.getByRole('button', { name: /Baixar boleto · R\$\s?49,90/ }).click();
+  await expect(page.getByRole('heading', { name: 'Assinatura confirmada' })).toBeVisible();
+  await expect(page.getByText('Boleto (teste)')).toBeVisible();
+});

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Bookmark, ChevronRight, Clock, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { DISCLAIMER, IndiLogo, IndiMark } from './Brand';
-import { useConfig, useMe, useTopics } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import type { SubscriptionDto } from '@jm/contracts';
+import { api, useConfig, useMe, useTopics } from '../lib/api';
 import ScrollRow from './ScrollRow';
 import { useReadingPrefs } from '../lib/prefs';
 
@@ -114,8 +116,10 @@ function MobileMenu({ prefs }: { prefs: LayoutCtx }) {
 function UpgradeButton() {
   const me = useMe();
   const cfg = useConfig();
+  const sub = useQuery({ queryKey: ['subscription', me.data?.id], enabled: !!me.data && !me.data.isGuest, queryFn: () => api<SubscriptionDto>('/billing/subscription'), staleTime: 60_000 });
   if (me.isLoading) return null;
   if (cfg.data?.paywall && me.data?.entitled) return null;
+  if (sub.data && ['active', 'trialing'].includes(sub.data.status)) return null;
   return <Link to="/assinatura" className="btn btn-primary !min-h-10 !px-3.5 text-sm no-underline">Fazer upgrade</Link>;
 }
 

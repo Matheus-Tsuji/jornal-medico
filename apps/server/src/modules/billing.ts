@@ -1,6 +1,6 @@
 // Assinatura provider-agnostic. Só o provedor 'sandbox' existe no MVP: nenhuma cobrança real.
 // O estado da assinatura muda SOMENTE via webhook assinado (nunca pelo retorno do checkout).
-import { billingEventSchema, type BillingEvent, type Plan, type SubscriptionDto } from '@jm/contracts';
+import { billingEventSchema, type BillingEvent, type Coupon, type Plan, type SubscriptionDto } from '@jm/contracts';
 import type { Config } from '../config.ts';
 import type { Db, Row } from '../db/index.ts';
 import { AppError, addDays, hmac, id, nowIso, safeEqual } from '../lib/util.ts';
@@ -46,6 +46,9 @@ export function subscriptionDto(db: Db, cfg: Config, userId: string): Subscripti
     cancelAtPeriodEnd: sub?.cancel_at_period_end === 1,
     provider: (sub?.provider as string) ?? null,
     entitled: isEntitledSub(sub, cfg) || !cfg.PAYWALL_ENABLED,
+    amountCents: (sub?.amount_cents as number) ?? null,
+    couponCode: (sub?.coupon_code as string) ?? null,
+    paymentMethod: (sub?.payment_method as SubscriptionDto['paymentMethod']) ?? null,
   };
 }
 
@@ -61,9 +64,26 @@ export function expireSubscriptions(db: Db, cfg: Config, userId: string, now = D
   );
 }
 
-export function checkout(db: Db, cfg: Config, userId: string, planId: string): { url: string; externalId: string } {
+/** Cupom válido agora (ativo e dentro da validade), ou null. */
+export function findCoupon(db: Db, code: string): Coupon | null {
+  const r = db.get<{ code: string; discount_cents: number; duration: 'forever' | 'once'; valid_until: string | null }>(
+    'SELECT code, discount_cents, duration, valid_until FROM coupons WHERE code = ? AND active = 1 AND (valid_until IS NULL OR valid_until > ?)', code.toUpperCase(), nowIso(),
+  );
+  return r ? { code: r.code, discountCents: r.discount_cents, duration: r.duration, validUntil: r.valid_until } : null;
+}
+/** Oferta de lançamento mostrada já aplicada na página de planos (o cupom ativo mais antigo). */
+export function launchCoupon(db: Db): Coupon | null {
+  const r = db.get<{ code: string }>('SELECT code FROM coupons WHERE active = 1 AND (valid_until IS NULL OR valid_until > ?) ORDER BY created_at LIMIT 1', nowIso());
+  return r ? findCoupon(db, r.code) : null;
+}
+
+export function checkout(db: Db, cfg: Config, userId: string, planId: string, method: 'card' | 'pix' | 'boleto' = 'card', couponCode: string | null = null): { url: string; externalId: string; amountCents: number; couponCode: string | null } {
   const plan = db.get('SELECT * FROM plans WHERE id = ? AND active = 1', planId);
   if (!plan) throw new AppError(404, 'plan_not_found', 'Plano indisponível.');
+  const coupon = couponCode ? findCoupon(db, couponCode) : null;
+  if (couponCode && !coupon) throw new AppError(400, 'invalid_coupon', 'Cupom inválido ou expirado.');
+  // O valor é calculado aqui, nunca recebido do navegador.
+  const amountCents = Math.max(0, (plan.price_cents as number) - (coupon?.discountCents ?? 0));
   expireSubscriptions(db, cfg, userId);
   const existing = db.get("SELECT id FROM subscriptions WHERE user_id = ? AND status IN ('active','trialing','past_due')", userId);
   if (existing) throw new AppError(409, 'already_subscribed', 'Você já tem uma assinatura ativa.');
@@ -71,12 +91,12 @@ export function checkout(db: Db, cfg: Config, userId: string, planId: string): {
   db.tx(() => {
     db.run("UPDATE subscriptions SET status = 'canceled', updated_at = ? WHERE user_id = ? AND status = 'incomplete'", nowIso(), userId);
     db.run(
-      `INSERT INTO subscriptions (id, user_id, plan_id, status, provider, external_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-      id(), userId, planId, 'incomplete', 'sandbox', externalId, nowIso(), nowIso(),
+      `INSERT INTO subscriptions (id, user_id, plan_id, status, provider, external_id, amount_cents, coupon_code, payment_method, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      id(), userId, planId, 'incomplete', 'sandbox', externalId, amountCents, coupon?.code ?? null, method, nowIso(), nowIso(),
     );
   });
-  audit(db, userId, 'billing.checkout_started', 'plan', planId, { provider: 'sandbox' });
-  return { url: `/assinatura/sandbox?sub=${encodeURIComponent(externalId)}`, externalId };
+  audit(db, userId, 'billing.checkout_started', 'plan', planId, { provider: 'sandbox', method, coupon: coupon?.code ?? null, amountCents });
+  return { url: `/assinatura/sandbox?sub=${encodeURIComponent(externalId)}`, externalId, amountCents, couponCode: coupon?.code ?? null };
 }
 
 
