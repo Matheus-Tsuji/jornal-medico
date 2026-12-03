@@ -1,12 +1,12 @@
 // Painel editorial interno. A UI esconde o que não cabe ao papel, mas quem decide é o servidor.
 import { useState } from 'react';
-import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { congressStatuses, supportCategoryLabels, supportStatusLabels, type AiAnalysis, type CongressDto, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import ScrollRow from '../components/ScrollRow';
+import { Account, AdminShell, Evaluations, findItem, Soon, Team } from './AdminShell';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
@@ -458,45 +458,51 @@ function CongressosAdmin() {
   );
 }
 
-const TABS: [string, string, 'editor' | 'admin'][] = [
-  ['', 'Visão geral', 'editor'], ['revisao', 'Revisão', 'editor'], ['edicoes', 'Edições', 'editor'], ['jobs', 'Ingestão e jobs', 'editor'],
-  ['fontes', 'Fontes', 'editor'], ['custos', 'Custos de IA', 'editor'], ['relatos', 'Relatos', 'editor'], ['comentarios', 'Comentários', 'editor'], ['congressos', 'Congressos', 'editor'], ['solicitacoes', 'Solicitações', 'editor'],
-  ['flags', 'Flags', 'admin'], ['planos', 'Planos', 'admin'], ['usuarios', 'Usuários', 'admin'], ['auditoria', 'Auditoria', 'admin'],
-];
+const SUB: Record<string, string> = {
+  revisao: 'Fila de análises geradas aguardando decisão humana', edicoes: 'Uma edição por dia às 06:00', congressos: 'Agenda de congressos médicos',
+  relatos: 'Relatos de erro enviados pelos leitores', fontes: 'De onde vêm os estudos', jobs: 'Ingestão e processamento automático', custos: 'Uso de IA registrado no servidor',
+  comentarios: 'Moderação dos comentários', solicitacoes: 'Pedidos da central de ajuda', avaliacoes: 'Respostas do formulário "Ajude-nos a melhorar"',
+  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Entregas registradas no painel · só administradores', auditoria: 'Registro imutável das ações da equipe',
+};
 
 export default function Admin() {
   const me = useMe();
   const rest = useParams()['*'] ?? '';
-  const [tab, id] = rest.split('/');
+  const [tab = '', id] = rest.split('/');
   if (me.isLoading) return <div className="mx-auto max-w-6xl px-4"><Loading /></div>;
   if (!me.data) return <Navigate to="/entrar" replace />;
-  if (me.data.role === 'reader') return <div className="mx-auto max-w-6xl px-4"><Empty title="Acesso restrito à equipe editorial" /></div>;
-  const tabs = TABS.filter((t) => t[2] === 'editor' || me.data!.role === 'admin');
+  if (me.data.role === 'reader') return <div className="mx-auto max-w-6xl px-4 py-10"><Empty title="Acesso restrito à equipe editorial" /></div>;
+  const isAdmin = me.data.role === 'admin';
+  if (tab === 'conta') {
+    const sub = id || 'dados';
+    return <AdminShell me={me.data} tab="conta" crumbs={['Minha conta']} title="Meu perfil" subtitle={`${me.data.email} · ${isAdmin ? 'Administrador' : 'Editor'}`}><Account me={me.data} sub={sub} /></AdminShell>;
+  }
+  const found = findItem(tab);
+  const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
+  const title = found ? found.item.label : 'Visão geral';
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-10">
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-ink pt-4 pb-2">
-        <h1 className="m-0 text-3xl font-bold">Painel editorial</h1>
-        <p className="m-0 text-sm text-muted">Área interna · {me.data.email} ({me.data.role})</p>
-      </header>
-      <nav aria-label="Seções do painel" className="mt-3 mb-6 overflow-hidden rounded-lg border border-line bg-surface"><ScrollRow className="flex" label="abas">
-        {tabs.map(([path, label]) => (
-          <NavLink key={path} to={`/admin${path ? `/${path}` : ''}`} end className={({ isActive }) => `min-h-11 whitespace-nowrap border-b-2 px-3 py-3 text-sm ${isActive || (path && tab === path) ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted'}`}>{label}</NavLink>
-        ))}
-      </ScrollRow></nav>
-      {!tab && <Overview />}
-      {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <Reviews />)}
-      {tab === 'edicoes' && <Editions />}
-      {tab === 'jobs' && <Jobs />}
-      {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
-      {tab === 'custos' && <Costs />}
-      {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
-      {tab === 'comentarios' && <ComentariosAdmin />}
-      {tab === 'congressos' && <CongressosAdmin />}
-      {tab === 'solicitacoes' && <SupportAdmin id={id} />}
-      {tab === 'flags' && <Flags />}
-      {tab === 'planos' && <Plans />}
-      {tab === 'usuarios' && <Users />}
-      {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
-    </div>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : 'Resumo do dia · dados reais do banco'}>
+      {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
+        <div className="grid gap-6">
+          {!tab && <Overview />}
+          {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <Reviews />)}
+          {tab === 'edicoes' && <Editions />}
+          {tab === 'jobs' && <Jobs />}
+          {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
+          {tab === 'custos' && <Costs />}
+          {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
+          {tab === 'comentarios' && <ComentariosAdmin />}
+          {tab === 'congressos' && <CongressosAdmin />}
+          {tab === 'solicitacoes' && <SupportAdmin id={id} />}
+          {tab === 'avaliacoes' && <Evaluations />}
+          {tab === 'flags' && <Flags />}
+          {tab === 'planos' && <Plans />}
+          {tab === 'usuarios' && <Users />}
+          {tab === 'equipe' && <Team />}
+          {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
+          {tab && !found && <Empty title="Página não encontrada no painel" />}
+        </div>
+      )}
+    </AdminShell>
   );
 }

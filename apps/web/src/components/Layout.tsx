@@ -264,7 +264,10 @@ export default function Layout() {
   const loc = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   const mainRef = useRef<HTMLElement>(null);
-  useEffect(() => (mainRef.current ? startSiteMotion(mainRef.current) : undefined), []);
+  const inAdmin = loc.pathname.startsWith('/admin');
+  useEffect(() => (mainRef.current ? startSiteMotion(mainRef.current) : undefined), [inAdmin]);
+  // O painel da equipe (/admin) tem casca própria (barra lateral do Figma "Dashboard"): sem cabeçalho e rodapé do jornal.
+  if (inAdmin) return <Outlet context={prefs} />;
   return (
     <>
       <a href="#conteudo" className="skip-link">Pular para o conteúdo</a>

@@ -99,6 +99,12 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await page.goto('/admin/auditoria');
   await expect(page.getByRole('cell', { name: 'review.approve' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-auditoria.png` });
+  // Casca nova do painel (Figma Dashboard 03/12/2026): avaliações e Meu perfil com sessões.
+  await page.goto('/admin/avaliacoes');
+  await expect(page.getByRole('heading', { name: 'Avaliações', level: 1 })).toBeVisible();
+  await page.locator('button[aria-haspopup="menu"]').click();
+  await page.getByRole('menuitem', { name: 'Segurança da conta' }).click();
+  await expect(page.getByRole('cell', { name: 'Atual' })).toBeVisible();
 
   await page.goto('/regulacao');
   await page.getByText('Cadastrar documento oficial (equipe editorial)', { exact: true }).click();
@@ -306,7 +312,7 @@ test('planos e checkout em modo teste: cupom aplicado, boleto de teste e confirm
   await expect(page.getByText('JALECONOVO aplicado')).toBeVisible();
   await page.getByRole('radio', { name: 'Boleto' }).click();
   await expect(page.getByText('Boleto de teste · sem validade')).toBeVisible();
-  await page.getByRole('button', { name: /Baixar boleto · R\$\s?49,90/ }).click();
+  await page.getByRole('button', { name: /Baixar boleto · R\$\s?19,90/ }).click();
   await expect(page.getByRole('heading', { name: 'Assinatura confirmada' })).toBeVisible();
   await expect(page.getByText('Boleto (teste)')).toBeVisible();
 });

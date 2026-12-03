@@ -4,7 +4,7 @@
 //   POST /api/v1/platform-evaluations                  recebe as respostas do formulário (corpo: platformEvaluationInput)
 //   GET  /api/v1/platform-evaluations/status           diz se o leitor logado já avaliou (para o lembrete parar)
 //   POST /api/v1/platform-evaluations/reminder-events  registra lembrete mostrado / aceito / dispensado
-// Formulário no site: /avaliacao. Painel do admin para ler as respostas: ainda não existe (vem depois).
+// Formulário no site: /avaliacao. Painel do admin para ler as respostas: GET /api/v1/admin/evaluations (routes-staff.ts).
 import { evaluationReminderInput, platformEvaluationInput, EVALUATION_SCREENSHOT_MAX_BYTES } from '@jm/contracts';
 import { AppError, id, nowIso } from '../lib/util.ts';
 import { takeSlot } from '../lib/rate-limits.ts';

@@ -20,7 +20,7 @@ const methodLabel: Record<Method, string> = { card: 'Cartão (teste)', pix: 'Pix
 const FEATURES: Record<string, string[]> = {
   gratis: ['Edição diária às 06:00', '“Em 1 minuto” e manchetes', 'Leitura rápida de cada estudo', 'Salvos neste navegador'],
   basico: ['Tudo do Gratuito', 'Análise completa: métodos, resultados com IC e p, limitações', 'Salvos e histórico na conta, em qualquer aparelho', '“Para você” pelos seus interesses', 'Edições anteriores'],
-  pro: ['Tudo do Basic', 'Congressos médicos', 'Saúde pública e regulação', 'Publicações científicas (NEJM, JAMA, Lancet, BMJ)', 'Referência ABNT pronta para copiar', 'Atendimento prioritário no suporte'],
+  pro: ['Tudo do Gratuito', 'Análise completa: métodos, resultados com IC e p, limitações', 'Modo Interativo', 'Salvos e histórico na conta, em qualquer aparelho', '“Para você” e edições anteriores', 'Congressos médicos', 'Saúde pública e regulação', 'Publicações científicas (NEJM, JAMA, Lancet, BMJ)', 'Referência ABNT pronta para copiar', 'Atendimento prioritário no suporte'],
 };
 const COMPARE: [string, boolean, boolean, boolean][] = [
   ['Edição diária e “Em 1 minuto”', true, true, true], ['Leitura rápida de cada estudo', true, true, true],
@@ -78,7 +78,7 @@ export function Assinatura() {
       <CurrentSubscription />
       {c && (
         <div className="mt-6 rounded-md border border-primary/40 bg-primary-soft px-4 py-3 text-sm">
-          <p className="m-0 flex items-center gap-2 text-primary"><Tag size={15} aria-hidden /><span><strong>Oferta de lançamento:</strong> cupom <strong>{c.code}</strong> já aplicado. {brl0(c.discountCents)} a menos por mês no Basic e no Pro{c.duration === 'forever' ? ', para sempre' : ''}.</span></p>
+          <p className="m-0 flex items-center gap-2 text-primary"><Tag size={15} aria-hidden /><span><strong>Oferta de lançamento:</strong> cupom <strong>{c.code}</strong> já aplicado. {brl0(c.discountCents)} a menos por mês no Pro{c.duration === 'forever' ? ', para sempre' : ''}.</span></p>
           <p className="mt-1 mb-0 text-xs text-muted">Válido para quem assinar até {c.validUntil ? fmtDate(c.validUntil) : '[DATA FINAL DA OFERTA]'}.</p>
         </div>
       )}
@@ -86,7 +86,7 @@ export function Assinatura() {
       {plans.error && <ErrorState error={plans.error} />}
 
       {plans.data && (
-        <div className="mt-6 grid gap-4 md:grid-cols-3">
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
           <section className="flex flex-col rounded-lg border border-line bg-surface p-5">
             <h2 className="m-0 text-xl font-semibold">Gratuito</h2>
             <p className="mt-1 text-sm text-muted">Para conhecer o jornal e ler os destaques do dia.</p>
@@ -94,15 +94,15 @@ export function Assinatura() {
             {me.data && !me.data.isGuest ? <span className="btn btn-ghost w-full" aria-disabled>Incluído na sua conta</span> : <Link to="/entrar" className="btn btn-ghost w-full no-underline">Criar conta grátis</Link>}
             <ul className="mt-4 mb-0 grid list-none gap-2 p-0 text-sm">{FEATURES.gratis!.map((f) => <li key={f} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
           </section>
-          {(['basico', 'pro'] as const).map((slug) => {
+          {(['pro'] as const).map((slug) => {
             const p = bySlug(slug);
             if (!p) return null;
-            const hot = slug === 'basico';
+            const hot = true;
             return (
               <section key={slug} className={`relative flex flex-col rounded-lg border p-5 ${hot ? 'border-primary bg-primary text-on-primary' : 'border-line bg-surface'}`}>
                 {hot && <p className="kicker absolute inset-x-0 -top-px m-0 rounded-t-lg bg-primary-soft py-1 text-center text-[0.65rem] text-primary">Mais escolhido</p>}
                 <h2 className={`m-0 text-xl font-semibold ${hot ? 'mt-4' : ''}`}>{p.name}</h2>
-                <p className={`mt-1 text-sm ${hot ? 'opacity-85' : 'text-muted'}`}>{slug === 'basico' ? 'Para quem quer a análise completa dos estudos do dia.' : 'Para acompanhar a ciência e o que muda na saúde pública.'}</p>
+                <p className={`mt-1 text-sm ${hot ? 'opacity-85' : 'text-muted'}`}>Análise completa, Modo Interativo e tudo o que o jornal oferece.</p>
                 <div className="mt-auto pt-6">
                   {c && <p className={`m-0 text-xs line-through ${hot ? 'opacity-75' : 'text-muted'}`}>{fmtBRL(p.priceCents)} por mês</p>}
                   <p className="m-0 font-serif text-3xl font-semibold tnum">{fmtBRL(priceAfter(p, c))} <span className="font-sans text-sm font-normal opacity-80">por mês</span></p>
@@ -116,7 +116,7 @@ export function Assinatura() {
         </div>
       )}
       {plans.data && (
-        <p className="mt-3 text-xs text-muted">Valores mensais em reais. Preço cheio: {[bySlug('basico'), bySlug('pro')].filter(Boolean).map((p) => `${p!.name} ${fmtBRL(p!.priceCents)}`).join(' e ')}.{c ? ` Com o ${c.code}, o valor pago na assinatura vira o seu preço mensal enquanto ela estiver ativa, sem reajuste.` : ''}</p>
+        <p className="mt-3 text-xs text-muted">Valores mensais em reais. Preço cheio: {[bySlug('pro')].filter(Boolean).map((p) => `${p!.name} ${fmtBRL(p!.priceCents)}`).join(' e ')}.{c ? ` Com o ${c.code}, o valor pago na assinatura vira o seu preço mensal enquanto ela estiver ativa, sem reajuste.` : ''}</p>
       )}
 
       <h2 className="mt-12 mb-3 text-2xl font-bold">Compare os planos</h2>
@@ -124,11 +124,11 @@ export function Assinatura() {
         <table className="w-full min-w-[560px] border-collapse text-left text-sm">
           <thead><tr className="border-b-2 border-ink bg-surface">
             <th scope="col" className="px-3 py-3 text-xs uppercase">Recurso</th>
-            {(['gratis', 'basico', 'pro'] as const).map((slug) => {
+            {(['gratis', 'pro'] as const).map((slug) => {
               const pl = bySlug(slug);
-              const name = slug === 'gratis' ? 'Gratuito' : pl?.name ?? (slug === 'basico' ? 'Basic' : 'Pro');
+              const name = slug === 'gratis' ? 'Gratuito' : pl?.name ?? 'Pro';
               return (
-                <th key={slug} scope="col" className={`px-3 py-3 text-center ${slug === 'basico' ? 'bg-primary-soft text-primary' : ''}`}>
+                <th key={slug} scope="col" className={`px-3 py-3 text-center ${slug === 'pro' ? 'bg-primary-soft text-primary' : ''}`}>
                   <span className="block font-serif text-base font-semibold">{name}</span>
                   <span className="block text-xs font-normal text-muted tnum">
                     {slug === 'gratis' ? 'R$ 0' : pl ? <>{c && <s className="mr-1">{fmtBRL(pl.priceCents)}</s>}{fmtBRL(priceAfter(pl, c))}/mês</> : null}
@@ -137,7 +137,7 @@ export function Assinatura() {
               );
             })}
           </tr></thead>
-          <tbody>{COMPARE.map(([r, ...v]) => <tr key={r} className="border-b border-line"><th scope="row" className="px-3 py-3 font-normal">{r}</th>{v.map((ok, i) => <td key={i} className={`py-3 text-center ${i === 1 ? 'bg-primary-soft' : ''}`}>{ok ? <Check size={15} className="inline text-primary" aria-label="Incluído" /> : <span className="text-muted" aria-label="Não incluído">—</span>}</td>)}</tr>)}</tbody>
+          <tbody>{COMPARE.map(([r, g, , pr]) => [r, g, pr] as const).map(([r, ...v]) => <tr key={r} className="border-b border-line"><th scope="row" className="px-3 py-3 font-normal">{r}</th>{v.map((ok, i) => <td key={i} className={`py-3 text-center ${i === 1 ? 'bg-primary-soft' : ''}`}>{ok ? <Check size={15} className="inline text-primary" aria-label="Incluído" /> : <span className="text-muted" aria-label="Não incluído">—</span>}</td>)}</tr>)}</tbody>
         </table>
       </div>
 
@@ -186,12 +186,12 @@ export function Checkout() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => api<PlansResponse>('/billing/plans') });
-  const slug = sp.get('plano') === 'pro' ? 'pro' : 'basico';
+  const slug = 'pro';
   const method = (['card', 'pix', 'boleto'].includes(sp.get('metodo') ?? '') ? sp.get('metodo') : 'card') as Method;
   const [noCoupon, setNoCoupon] = useState(false);
   const [save, setSave] = useState(false);
   const plan = plans.data?.items.find((p) => p.slug === slug);
-  const other = plans.data?.items.find((p) => p.slug === (slug === 'pro' ? 'basico' : 'pro'));
+  const other = undefined as PlansResponse['items'][number] | undefined;
   const coupon = noCoupon ? null : plans.data?.launchCoupon ?? null;
   const total = plan ? priceAfter(plan, coupon) : 0;
   const pay = useMutation({

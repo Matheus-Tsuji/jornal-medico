@@ -111,7 +111,7 @@ describe('assinatura sandbox', () => {
     expect(locked.analysis).toBeNull();
     expect(locked.summary).toBeTruthy();
     const plan = (await app.inject({ url: '/api/v1/billing/plans' })).json().items[0];
-    expect(plan.priceCents).toBe(3990); // preço cheio; o cupom de lançamento tira R$ 10,00
+    expect(plan.priceCents).toBe(2990); // Pro, único plano pago desde 03/12/2026; preço cheio; o cupom de lançamento tira R$ 10,00
     const co = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: plan.id } })).json();
     const sub = new URL(co.url, 'http://x').searchParams.get('sub')!;
     // retorno do checkout sozinho não ativa nada
@@ -130,13 +130,13 @@ describe('assinatura sandbox', () => {
     const bad = await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: pro.id, coupon: 'INVENTADO' } });
     expect(bad.statusCode).toBe(400);
     const co = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: pro.id, method: 'pix', coupon: 'jaleconovo' } })).json();
-    expect(co).toMatchObject({ amountCents: 4990, couponCode: 'JALECONOVO' });
+    expect(co).toMatchObject({ amountCents: 1990, couponCode: 'JALECONOVO' });
     const sub = (await app.inject({ url: '/api/v1/billing/subscription', cookies: ck })).json();
-    expect(sub).toMatchObject({ status: 'incomplete', amountCents: 4990, couponCode: 'JALECONOVO', paymentMethod: 'pix' });
+    expect(sub).toMatchObject({ status: 'incomplete', amountCents: 1990, couponCode: 'JALECONOVO', paymentMethod: 'pix' });
     // Sem cupom: preço cheio.
     const ck2 = await login(app, db, 'semcupom@example.com');
     const full = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck2, payload: { planId: pro.id, coupon: null } })).json();
-    expect(full.amountCents).toBe(5990);
+    expect(full.amountCents).toBe(2990);
   });
 
   it('webhook: assinatura inválida rejeitada; evento duplicado ignorado; acesso cruzado bloqueado', async () => {
