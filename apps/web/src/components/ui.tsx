@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, FlaskConical } from 'lucide-react';
 import { ErrorPage, kindOf } from './ErrorPage';
-import type { ArticleCard, EvidenceGrade, KeyResult } from '@jm/contracts';
+import type { ArticleCard, KeyResult } from '@jm/contracts';
 import { ApiError, fmtCi, fmtNum, fmtP, fmtVal } from '../lib/api';
 
 export function Loading({ label = 'Carregando…', lines = 3 }: { label?: string; lines?: number }) {
@@ -50,9 +50,11 @@ export function DemoBanner() {
 export function StatusChips({ a }: { a: Pick<ArticleCard, 'isDemo' | 'reviewStatus' | 'retractionStatus'> & Partial<Pick<ArticleCard, 'evidence' | 'journalQualis'>> & { accessStatus?: string } }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {/* A nota do estudo vem primeiro e em destaque (pedido do Matheus, 2026-11-16). O aviso de que a análise é
-          automática e ainda não revisada fica no banner da capa (PreviewBanner), não em cada card. */}
-      {a.evidence && <EvidenceChips a={{ evidence: a.evidence, journalQualis: a.journalQualis ?? null }} />}
+      {a.journalQualis && (
+        <span className="chip" title={`Qualis CAPES ${a.journalQualis.cycle} da revista. Classifica a revista, não o estudo.`}>
+          <span className="sr-only">Classificação da revista: </span>Qualis {a.journalQualis.stratum}
+        </span>
+      )}
       {a.retractionStatus === 'retracted' && <span className="chip chip-danger"><AlertTriangle size={12} aria-hidden /> Retratado</span>}
       {a.isDemo && <span className="chip chip-demo">Fictício · demonstração</span>}
       {a.reviewStatus === 'corrected' && <span className="chip chip-demo">Corrigido</span>}
@@ -74,56 +76,7 @@ export function ResultLine({ k }: { k: KeyResult }) {
   );
 }
 
-const TIER_LABEL = { A: 'grupo A', B: 'grupo B', C: 'grupo C' } as const;
-const tierOf = (g: EvidenceGrade) => g[0] as keyof typeof TIER_LABEL;
-const GRADE_SCALE = [['A', 'Metanálise, revisão sistemática, ensaio randomizado'], ['B', 'Coorte, caso-controle, diretriz'], ['C', 'Demais desenhos']] as const;
-
-/** Selo "Evidência A1" (nota do estudo) e "Qualis A1" (nota da revista na CAPES). */
-export function EvidenceChips({ a }: { a: Pick<ArticleCard, 'evidence' | 'journalQualis'> }) {
-  const t = tierOf(a.evidence.grade);
-  return (
-    <>
-      <span className={`grade-badge grade-badge-${t}`} title={`Classificação automática do jornal: ${a.evidence.reasons.join(' · ')}`}>
-        <span className="sr-only">Força da evidência do estudo (classificação automática): </span>
-        <strong className="grade-badge-grade">{a.evidence.grade}</strong>
-        <span className="grade-badge-label">{TIER_LABEL[t].replace(/^e/, 'E')}</span>
-      </span>
-      {a.journalQualis && (
-        <span className="chip" title={`Qualis CAPES ${a.journalQualis.cycle} da revista. Classifica a revista, não o estudo.`}>
-          <span className="sr-only">Classificação da revista: </span>Qualis {a.journalQualis.stratum}
-        </span>
-      )}
-    </>
-  );
-}
-
-/** "Por que A1?": explicação da nota, sempre visível como botão (a nota é central para o leitor confiar). */
-export function WhyGrade({ evidence }: { evidence: ArticleCard['evidence'] }) {
-  const t = tierOf(evidence.grade);
-  return (
-    <details className="why-grade">
-      <summary>
-        <span className={`grade-badge grade-badge-${t}`}><strong className="grade-badge-grade">{evidence.grade}</strong></span>
-        <span className="grid">
-          <span className="why-grade-title">Por que {evidence.grade}?</span>
-          <span className="why-grade-hint">Veja o que pesou na nota</span>
-        </span>
-        <svg className="why-grade-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </summary>
-      <div className="grid gap-3 p-3 text-sm">
-        <ul className="m-0 grid gap-1 list-disc pl-5">{evidence.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-        <div className="grade-scale">
-          {GRADE_SCALE.map(([g, d]) => (
-            <div key={g} aria-current={g === t ? 'true' : undefined}><strong>{g}</strong>{d}</div>
-          ))}
-        </div>
-        <p className="m-0 text-xs text-muted">A letra vem do desenho do estudo. O número (1 a 3) cai quando falta IC ou p-valor, a amostra é menor que 500 ou há sinais de incerteza. Classificação automática do jornal, sujeita à validação editorial; não é uma avaliação GRADE e não considera a revista.</p>
-      </div>
-    </details>
-  );
-}
-
-/** Resultado geral: frase clara, tabela com medida, IC e p, e o "Por que A1?". Só números reportados; ausências aparecem como ausências. */
+/** Resultado geral: frase clara, tabela com medida, IC e p. Só números reportados; ausências aparecem como ausências. */
 // PICO (estudos experimentais: Intervenção) ou PECO (observacionais: Exposição).
 const EXPERIMENTAL = new Set(['rct', 'cluster_rct']);
 const OBSERVATIONAL = new Set(['cohort', 'case_control', 'cross_sectional']);
@@ -131,7 +84,7 @@ const OBSERVATIONAL = new Set(['cohort', 'case_control', 'cross_sectional']);
 const picoKind = (design?: string) => (design && EXPERIMENTAL.has(design) ? { l: 'I', t: 'Intervenção', name: 'PICO' } : design && OBSERVATIONAL.has(design) ? { l: 'E', t: 'Exposição', name: 'PECO' } : { l: 'I/E', t: 'Intervenção ou exposição', name: 'PICO/PECO' });
 
 /** Resultado geral: frase clara, desfecho e tabela de medida, IC e p-valor. Só números reportados; ausências aparecem como ausências. */
-export function KeyResultPanel({ k, evidence, compact = false }: { k: KeyResult; evidence?: ArticleCard['evidence']; design?: string; compact?: boolean }) {
+export function KeyResultPanel({ k, compact = false }: { k: KeyResult; design?: string; compact?: boolean }) {
   const na = <span className="font-normal text-muted">não reportado</span>;
   return (
     <section aria-label="Resultado geral" className="tnum grid gap-2 border-t border-line pt-2 text-sm">
@@ -155,8 +108,7 @@ export function KeyResultPanel({ k, evidence, compact = false }: { k: KeyResult;
           </tr>
         </tbody>
       </table>
-      {evidence && <WhyGrade evidence={evidence} />}
-    </section>
+          </section>
   );
 }
 

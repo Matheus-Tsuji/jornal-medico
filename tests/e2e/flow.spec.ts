@@ -171,7 +171,9 @@ test('visitante: entra sem e-mail e a barra de seções indica que há mais iten
   await expect(sections.nth(1)).toHaveText('Congressos');
   // Comunidade é a terceira aba (antes chamada "Perfis (teste)").
   await expect(sections.nth(2)).toHaveText('Comunidade');
-  await expect(sections.nth(3)).toHaveText('Clínica médica');
+  // Odontologia vem logo depois de Comunidade (pedido do Matheus, 2026-12-02).
+  await expect(sections.nth(3)).toHaveText('Odontologia');
+  await expect(sections.nth(4)).toHaveText('Clínica médica');
   const more = page.getByRole('button', { name: 'Ver mais seções' });
   await expect(more).toBeVisible();
   await more.click();

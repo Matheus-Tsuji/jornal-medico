@@ -45,7 +45,7 @@ function MobileMenu({ prefs }: { prefs: LayoutCtx }) {
   const me = useMe();
   const topics = useTopics();
   const loc = useLocation();
-  const areas = (topics.data ?? []).filter((t) => t.level === 'area' && t.enabled);
+  const areas = odontoFirst((topics.data ?? []).filter((t) => t.level === 'area' && t.enabled));
   const u = me.data;
   const guest = !u || u.isGuest;
   const name = guest ? 'Visitante' : u!.displayName ?? u!.email.split('@')[0]!;
@@ -204,9 +204,12 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
   );
 }
 
+/** Odontologia logo depois de Comunidade (pedido do Matheus, 2026-12-02); as demais áreas mantêm a ordem. */
+const odontoFirst = <T extends { slug: string }>(l: T[]) => [...l.filter((a) => a.slug === 'odontologia'), ...l.filter((a) => a.slug !== 'odontologia')];
+
 function AreaNav() {
   const topics = useTopics();
-  const areas = (topics.data ?? []).filter((t) => t.level === 'area');
+  const areas = odontoFirst((topics.data ?? []).filter((t) => t.level === 'area'));
   const cls = ({ isActive }: { isActive: boolean }) =>
     `inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm ${isActive ? 'border-ink font-semibold' : 'border-transparent text-ink/80 hover:border-line'}`;
   return (

@@ -82,7 +82,6 @@ export default function Jornal() {
                   <span className="tnum font-serif text-xl font-bold text-muted" aria-hidden>{i + 1}</span>
                   <p className="m-0 leading-snug">
                     <Link to={`/artigos/${a.slug}`} className="font-semibold hover:underline">{a.headline}</Link>
-                    {a.evidence && <span className="ml-1.5 align-middle text-xs font-bold text-primary">{a.evidence.grade}</span>}
                   </p>
                 </li>
               ))}
