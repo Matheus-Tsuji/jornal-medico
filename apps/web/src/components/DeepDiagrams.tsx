@@ -111,7 +111,7 @@ export function ScopeDiagram({ scope, population }: { scope: DeepBlocks['scope']
         </div>
       </div>
       <span aria-hidden className="text-center text-2xl text-muted max-md:rotate-90">→</span>
-      <div className="rounded-xl border-2 border-dashed border-muted p-4 text-center">
+      <div className="rounded-xl border-2 border-dashed border-gold p-4 text-center">
         <p className="kicker m-0 text-[0.65rem] text-muted">População externa</p>
         <div className="my-4"><Dots n={10} tone="bg-line" /></div>
         <p className="m-0 text-sm text-muted">{s.externalPopulation}</p>
