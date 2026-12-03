@@ -10,7 +10,16 @@ const db = openDb(cfg.dbPath, cfg.DATABASE_AUTH_TOKEN);
 const cmd = process.argv[2];
 if (cmd === 'migrate') console.log('Migrações aplicadas.');
 else if (cmd === 'seed') console.log('Semente aplicada:', seed(db, cfg));
-else if (cmd === 'backup') {
+else if (cmd === 'reset-link') {
+  // Gera o link de redefinição de senha e mostra no terminal (sem e-mail). Só quem tem acesso ao banco roda.
+  // Para produção: DATABASE_URL/DATABASE_AUTH_TOKEN do Turso e APP_URL=https://<site> no ambiente.
+  const email = (process.argv[3] ?? '').trim().toLowerCase();
+  if (!email.includes('@')) throw new Error('Uso: npm run db:reset-link -- seu@email.com');
+  const { requestPasswordReset } = await import('../modules/auth.ts');
+  let link = '';
+  await requestPasswordReset(db, { ...cfg, emailLogin: true, APP_URL: cfg.APP_URL ?? 'http://localhost:5173' }, email, async (_d, _c, _to, _s, body) => { link = body.match(/https?:\/\/\S+redefinir-senha\S*/)?.[0] ?? ''; });
+  console.log(link ? `Abra em até 30 min (uso único):\n${link}` : 'Nenhuma conta ativa com esse e-mail, ou limite de 3 links por hora atingido.');
+} else if (cmd === 'backup') {
   // VACUUM INTO gera cópia consistente mesmo com WAL ativo.
   const dir = join(REPO_ROOT, 'data/backups');
   mkdirSync(dir, { recursive: true });
