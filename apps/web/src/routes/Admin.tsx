@@ -6,7 +6,7 @@ import { congressStatuses, supportCategoryLabels, supportStatusLabels, type AiAn
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { Account, AdminShell, Evaluations, findItem, Soon, Team } from './AdminShell';
+import { Account, AdminShell, Evaluations, findItem, Library, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
@@ -460,6 +460,7 @@ function CongressosAdmin() {
 
 const SUB: Record<string, string> = {
   revisao: 'Fila de análises geradas aguardando decisão humana', edicoes: 'Uma edição por dia às 06:00', congressos: 'Agenda de congressos médicos',
+  biblioteca: 'Todos os artigos ingeridos e a situação da análise', assinaturas: 'Quem assina o Pro · gateway em modo de teste', transacoes: 'Eventos de pagamento recebidos',
   relatos: 'Relatos de erro enviados pelos leitores', fontes: 'De onde vêm os estudos', jobs: 'Ingestão e processamento automático', custos: 'Uso de IA registrado no servidor',
   comentarios: 'Moderação dos comentários', solicitacoes: 'Pedidos da central de ajuda', avaliacoes: 'Respostas do formulário "Ajude-nos a melhorar"',
   planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Entregas registradas no painel · só administradores', auditoria: 'Registro imutável das ações da equipe',
@@ -495,6 +496,9 @@ export default function Admin() {
           {tab === 'congressos' && <CongressosAdmin />}
           {tab === 'solicitacoes' && <SupportAdmin id={id} />}
           {tab === 'avaliacoes' && <Evaluations />}
+          {tab === 'biblioteca' && <Library />}
+          {tab === 'assinaturas' && <Subscriptions />}
+          {tab === 'transacoes' && <Transactions />}
           {tab === 'flags' && <Flags />}
           {tab === 'planos' && <Plans />}
           {tab === 'usuarios' && <Users />}

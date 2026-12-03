@@ -76,4 +76,44 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
     audit(db, u.id, 'session.revoked', 'session', id, {});
     return { ok: true };
   });
+
+  // ---------- Biblioteca de artigos (fase 2) ----------
+  app.get('/admin/library', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const q = z.object({ q: z.string().trim().max(120).optional(), status: z.enum(['in_review', 'blocked', 'rejected', 'published', 'demo', 'none']).optional() }).parse(req.query);
+    const where: string[] = [];
+    const args: string[] = [];
+    if (q.q) { where.push('(a.original_title LIKE ? OR a.doi LIKE ? OR a.pmid = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, q.q); }
+    if (q.status === 'none') where.push('la.status IS NULL');
+    else if (q.status) { where.push('la.status = ?'); args.push(q.status); }
+    const items = db.all(
+      `SELECT a.id, a.slug, a.original_title, a.doi, a.pmid, a.pub_date, a.triage_status, a.retraction_status, a.is_demo, s.name AS source, j.title AS journal,
+         la.status AS analysis_status, la.version AS analysis_version
+       FROM articles a JOIN sources s ON s.id = a.source_id LEFT JOIN journals j ON j.id = a.journal_id
+       LEFT JOIN analyses la ON la.id = (SELECT x.id FROM analyses x WHERE x.article_id = a.id AND x.status <> 'superseded' ORDER BY x.version DESC LIMIT 1)
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY COALESCE(a.pub_date, a.created_at) DESC LIMIT 200`,
+      ...args,
+    );
+    const counts = db.all<{ status: string | null; n: number }>(
+      `SELECT la.status, COUNT(*) AS n FROM articles a LEFT JOIN analyses la ON la.id = (SELECT x.id FROM analyses x WHERE x.article_id = a.id AND x.status <> 'superseded' ORDER BY x.version DESC LIMIT 1) GROUP BY la.status`,
+    );
+    return { items, counts };
+  });
+
+  // ---------- Financeiro: assinaturas e transações (fase 2; gateway em modo de teste) ----------
+  app.get('/admin/subscriptions', async (req) => {
+    requireRole(req, 'admin');
+    const items = db.all(
+      `SELECT s.id, s.status, s.provider, s.amount_cents, s.coupon_code, s.payment_method, s.current_period_end, s.cancel_at_period_end, s.created_at,
+         u.email, u.display_name, p.name AS plan, p.slug AS plan_slug
+       FROM subscriptions s JOIN users u ON u.id = s.user_id JOIN plans p ON p.id = s.plan_id ORDER BY s.created_at DESC LIMIT 300`,
+    );
+    const by = db.all<{ status: string; n: number; mrr: number }>("SELECT status, COUNT(*) AS n, COALESCE(SUM(CASE WHEN status = 'active' THEN amount_cents ELSE 0 END), 0) AS mrr FROM subscriptions GROUP BY status");
+    return { items, byStatus: by, mrrCents: by.reduce((a, r) => a + Number(r.mrr), 0) };
+  });
+  app.get('/admin/transactions', async (req) => {
+    requireRole(req, 'admin');
+    // O payload do gateway não sai do servidor: pode conter dados de pagamento.
+    return { items: db.all('SELECT id, provider, type, received_at, processed_at FROM billing_events ORDER BY received_at DESC LIMIT 300') };
+  });
 }

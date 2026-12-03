@@ -100,6 +100,11 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await expect(page.getByRole('cell', { name: 'review.approve' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-auditoria.png` });
   // Casca nova do painel (Figma Dashboard 03/12/2026): avaliações e Meu perfil com sessões.
+  await page.goto('/admin/biblioteca');
+  await expect(page.getByRole('heading', { name: 'Biblioteca de artigos', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Todos/ })).toBeVisible();
+  await page.goto('/admin/assinaturas');
+  await expect(page.getByText('MRR (ativas)')).toBeVisible();
   await page.goto('/admin/avaliacoes');
   await expect(page.getByRole('heading', { name: 'Avaliações', level: 1 })).toBeVisible();
   await page.locator('button[aria-haspopup="menu"]').click();

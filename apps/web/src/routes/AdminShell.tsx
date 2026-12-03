@@ -18,7 +18,7 @@ export type Dept = { id: string; label: string; icon: typeof BookOpen; items: Na
 export const DEPTS: Dept[] = [
   { id: 'editorial', label: 'Editorial', icon: BookOpen, items: [
     { path: 'revisao', label: 'Revisão médica' }, { path: 'edicoes', label: 'Edições' }, { path: 'congressos', label: 'Congressos' },
-    { path: 'relatos', label: 'Integridade científica' }, { path: 'biblioteca', label: 'Biblioteca de artigos', soon: true },
+    { path: 'relatos', label: 'Integridade científica' }, { path: 'biblioteca', label: 'Biblioteca de artigos' },
   ] },
   { id: 'conteudo', label: 'Conteúdo e inteligência', icon: Cpu, items: [
     { path: 'fontes', label: 'Fontes' }, { path: 'jobs', label: 'Ingestão e automações' }, { path: 'custos', label: 'IA e custos' },
@@ -28,7 +28,7 @@ export const DEPTS: Dept[] = [
     { path: 'comentarios', label: 'Comentários' }, { path: 'solicitacoes', label: 'Suporte' }, { path: 'avaliacoes', label: 'Avaliações' },
   ] },
   { id: 'financeiro', label: 'Financeiro', icon: Wallet, role: 'admin', items: [
-    { path: 'planos', label: 'Planos e cupons' }, { path: 'assinaturas', label: 'Assinaturas', soon: true }, { path: 'transacoes', label: 'Transações', soon: true },
+    { path: 'planos', label: 'Planos e cupons' }, { path: 'assinaturas', label: 'Assinaturas' }, { path: 'transacoes', label: 'Transações' },
   ] },
   { id: 'crescimento', label: 'Crescimento', icon: BarChart3, items: [
     { path: 'analytics', label: 'Analytics de produto', soon: true }, { path: 'marketing', label: 'Marketing', soon: true }, { path: 'newsletter', label: 'Newsletter e notificações', soon: true },
@@ -329,3 +329,94 @@ function Security() {
   );
 }
 
+
+// ---------- Fase 2: biblioteca, assinaturas, transações ----------
+const AN: Record<string, [string, string]> = {
+  in_review: ['Em revisão', 'bg-[#F6EACD] text-[#7C4E06]'], blocked: ['Bloqueada', 'bg-primary-soft text-primary'], rejected: ['Rejeitada', 'bg-primary-soft text-primary'],
+  published: ['Publicada', 'bg-success-soft text-success'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'],
+};
+const Chip = ({ k }: { k: string | null }) => { const c = (k && AN[k]) || ['Sem análise', 'bg-[#EAE3D4] text-muted']; return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${c[1]}`}>{c[0]}</span>; };
+const H2 = ({ children, meta }: { children: React.ReactNode; meta?: React.ReactNode }) => <div className="flex items-end justify-between gap-3 border-b border-ink pb-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{children}</h2>{meta && <span className="text-[13px] font-medium text-muted">{meta}</span>}</div>;
+
+export function Library() {
+  const [q, setQ] = useState('');
+  const [st, setSt] = useState('');
+  const params = new URLSearchParams({ ...(q && { q }), ...(st && { status: st }) }).toString();
+  const r = useQuery({ queryKey: ['admin', 'library', params], queryFn: () => api<{ items: Record<string, string | number | null>[]; counts: { status: string | null; n: number }[] }>(`/admin/library${params ? `?${params}` : ''}`) });
+  const count = (k: string | null) => r.data?.counts.find((c) => c.status === k)?.n ?? 0;
+  const tabs: [string, string, number][] = [['', 'Todos', r.data?.counts.reduce((a, c) => a + c.n, 0) ?? 0], ['in_review', 'Em revisão', count('in_review')], ['published', 'Publicados', count('published')], ['blocked', 'Bloqueados', count('blocked')], ['none', 'Sem análise', count(null)]];
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="search" className="input !w-80" placeholder="Buscar por título, DOI ou PMID" aria-label="Buscar artigos" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div role="tablist" aria-label="Situação" className="flex rounded-lg bg-[#EAE3D4] p-[3px]">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={st === k} type="button" onClick={() => setSt(k)} className={`rounded-md px-3 py-1.5 text-[13px] ${st === k ? 'bg-white font-semibold text-ink' : 'font-medium text-muted'}`}>{l} <span className="text-xs text-muted">{n}</span></button>)}</div>
+      </div>
+      {r.isLoading ? <Loading /> : r.error ? <ErrorState error={r.error} /> : !r.data!.items.length ? <p className="text-muted">Nenhum artigo com esses filtros.</p> : (
+        <table className="tnum w-full border-collapse text-left text-sm">
+          <thead><tr className="text-xs text-muted">{['Artigo', 'Fonte', 'Publicação', 'Análise', ''].map((h) => <th key={h} scope="col" className="pb-2 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{r.data!.items.map((a) => (
+            <tr key={String(a.id)} className="border-t border-line align-top">
+              <td className="max-w-[460px] py-3"><span className="block font-semibold">{a.original_title}</span><span className="text-xs text-muted">{[a.journal, a.doi && `DOI ${a.doi}`, a.pmid && `PMID ${a.pmid}`].filter(Boolean).join(' · ')}{a.is_demo ? ' · fictício' : ''}{a.retraction_status !== 'none' ? ' · retratação' : ''}</span></td>
+              <td className="py-3 text-muted">{a.source}</td>
+              <td className="py-3 text-muted">{a.pub_date ? String(a.pub_date).slice(0, 10).split('-').reverse().join('/') : '—'}</td>
+              <td className="py-3"><Chip k={a.analysis_status as string | null} />{a.analysis_version ? <span className="ml-1 text-xs text-muted">v{a.analysis_version}</span> : null}</td>
+              <td className="py-3 text-right"><Link to={`/artigos/${a.slug}`} className="font-semibold text-primary no-underline">Abrir</Link></td>
+            </tr>))}</tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+const SUB: Record<string, [string, string]> = { active: ['Ativa', 'bg-success-soft text-success'], incomplete: ['Pendente', 'bg-[#F6EACD] text-[#7C4E06]'], past_due: ['Atrasada', 'bg-primary-soft text-primary'], canceled: ['Cancelada', 'bg-[#EAE3D4] text-muted'], trialing: ['Em teste', 'bg-[#EAE3D4] text-muted'] };
+const brl = (c: number | null) => (c === null || c === undefined ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(c / 100));
+
+export function Subscriptions() {
+  const r = useQuery({ queryKey: ['admin', 'subscriptions'], queryFn: () => api<{ items: Record<string, string | number | null>[]; byStatus: { status: string; n: number }[]; mrrCents: number }>('/admin/subscriptions') });
+  if (r.isLoading) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} />;
+  const d = r.data!;
+  const n = (k: string) => d.byStatus.find((x) => x.status === k)?.n ?? 0;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        {[['MRR (ativas)', brl(d.mrrCents)], ['Ativas', n('active')], ['Pendentes', n('incomplete')], ['Canceladas', n('canceled')]].map(([l, v]) => <div key={l as string} className="border-t border-ink pt-3"><p className="m-0 text-[13px] text-muted">{l}</p><p className="tnum m-0 font-serif text-3xl font-semibold">{v}</p></div>)}
+      </div>
+      <section className="grid gap-4">
+        <H2 meta="gateway em modo de teste">Assinaturas</H2>
+        {!d.items.length ? <p className="text-muted">Nenhuma assinatura ainda.</p> : (
+          <table className="tnum w-full border-collapse text-left text-sm">
+            <thead><tr className="text-xs text-muted">{['Pessoa', 'Plano', 'Valor', 'Forma', 'Situação', 'Desde'].map((h) => <th key={h} scope="col" className="pb-2 font-medium">{h}</th>)}</tr></thead>
+            <tbody>{d.items.map((s) => { const c = SUB[String(s.status)] ?? [String(s.status), '']; return (
+              <tr key={String(s.id)} className="border-t border-line">
+                <td className="py-3"><span className="block font-semibold">{s.display_name || s.email}</span><span className="text-xs text-muted">{s.email}</span></td>
+                <td className="py-3">{s.plan}{s.coupon_code ? <span className="block text-xs text-muted">cupom {s.coupon_code}</span> : null}</td>
+                <td className="py-3">{brl(s.amount_cents as number | null)}</td>
+                <td className="py-3 text-muted">{s.payment_method === 'card' ? 'Cartão' : s.payment_method === 'pix' ? 'Pix' : s.payment_method === 'boleto' ? 'Boleto' : '—'}</td>
+                <td className="py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${c[1]}`}>{c[0]}</span>{s.cancel_at_period_end ? <span className="block text-xs text-muted">cancela no fim do período</span> : null}</td>
+                <td className="py-3 text-muted">{fmtDateTime(String(s.created_at))}</td>
+              </tr>); })}</tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}
+
+export function Transactions() {
+  const r = useQuery({ queryKey: ['admin', 'transactions'], queryFn: () => api<{ items: Record<string, string | null>[] }>('/admin/transactions') });
+  if (r.isLoading) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} />;
+  return (
+    <section className="grid gap-4">
+      <H2 meta="eventos recebidos do gateway (modo de teste)">Transações</H2>
+      {!r.data!.items.length ? <p className="text-muted">Nenhum evento de pagamento ainda.</p> : (
+        <table className="w-full border-collapse text-left text-sm">
+          <thead><tr className="text-xs text-muted">{['Recebido', 'Gateway', 'Evento', 'Processado'].map((h) => <th key={h} scope="col" className="pb-2 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{r.data!.items.map((t) => <tr key={String(t.id)} className="border-t border-line"><td className="py-3">{fmtDateTime(t.received_at)}</td><td className="py-3 text-muted">{t.provider}</td><td className="py-3 font-medium">{t.type}</td><td className="py-3 text-muted">{t.processed_at ? fmtDateTime(t.processed_at) : 'aguardando'}</td></tr>)}</tbody>
+        </table>
+      )}
+      <p className="m-0 text-xs text-muted">Dados do cartão nunca aparecem aqui. Valores, taxas e reembolsos dependem do gateway real: [PENDENTE].</p>
+    </section>
+  );
+}
