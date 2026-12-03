@@ -6,6 +6,7 @@ import { congressStatuses, supportCategoryLabels, supportStatusLabels, type AiAn
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
+import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Library, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
 type Row = Record<string, unknown>;
@@ -16,6 +17,16 @@ function useAdmin<T>(path: string, key: unknown[] = []) {
   return useQuery({ queryKey: ['admin', path, ...key], queryFn: () => api<T>(path) });
 }
 
+const PT: Record<string, string> = {
+  in_review: 'Em revisão', blocked: 'Bloqueada', published: 'Publicada', rejected: 'Rejeitada', superseded: 'Substituída', demo: 'Demonstração',
+  draft: 'Rascunho', queued: 'Na fila', running: 'Rodando', failed: 'Falhou', done: 'Concluído', succeeded: 'Concluído', ok: 'Funcionando', error: 'Com erro',
+  open: 'Aberto', resolved: 'Resolvido', dismissed: 'Descartado', visible: 'Visível', hidden: 'Oculto', active: 'Ativo', disabled: 'Desativado',
+  admin: 'Administrador', editor: 'Editor', reader: 'Leitor', aberta: 'Aberta', respondida: 'Respondida', encerrada: 'Encerrada',
+  discover: 'Descoberta', analyze: 'Análise', monitor: 'Monitoramento', compose: 'Montagem da edição', approve: 'Aprovou', request_changes: 'Pediu ajustes', reject: 'Rejeitou',
+};
+const pt = (v: unknown) => (typeof v === 'string' && PT[v]) || s(v);
+const ENUM_COLS = new Set(['status', 'type', 'kind', 'role', 'decision', 'state']);
+
 function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) => React.ReactNode)?][] }) {
   if (!rows.length) return <p className="text-muted">Nada por aqui.</p>;
   return (
@@ -25,7 +36,7 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
         <tbody>
           {rows.map((r, i) => (
             <tr key={String(r.id ?? r.key ?? i)} className="border-b border-line align-top">
-              {cols.map(([k, , f]) => <td key={k} className="max-w-[28rem] py-2 pr-3 break-words">{f ? f(r) : s(r[k])}</td>)}
+              {cols.map(([k, , f]) => <td key={k} className="max-w-[28rem] py-2 pr-3 break-words">{f ? f(r) : ENUM_COLS.has(k) ? pt(r[k]) : s(r[k])}</td>)}
             </tr>
           ))}
         </tbody>
@@ -34,31 +45,6 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
   );
 }
 
-function Stat({ label, v }: { label: string; v: unknown }) {
-  return <div className="border-t-2 border-ink pt-2"><p className="kicker m-0 text-muted">{label}</p><p className="tnum m-0 text-3xl font-bold">{s(v ?? 0)}</p></div>;
-}
-
-function Overview() {
-  const q = useAdmin<Row & { reviews: Record<string, number>; jobs: Record<string, number>; articles: Row; ai: Row; today: string }>('/admin/overview');
-  if (q.isLoading) return <Loading />;
-  if (q.error) return <ErrorState error={q.error} />;
-  const d = q.data!;
-  return (
-    <div className="grid gap-6">
-      <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <Stat label="Em revisão" v={d.reviews.in_review} />
-        <Stat label="Bloqueadas" v={d.reviews.blocked} />
-        <Stat label="Publicadas (reais)" v={d.reviews.published} />
-        <Stat label="Relatos abertos" v={d.openReports} />
-        <Stat label="Artigos ingeridos" v={d.articles.total} />
-        <Stat label="Elegíveis" v={d.articles.eligible} />
-        <Stat label="Jobs com falha" v={(d.jobs.failed ?? 0) + (d.jobs.blocked ?? 0)} />
-        <Stat label="Possíveis duplicatas" v={d.duplicateCandidates} />
-      </div>
-      <p className="m-0 text-sm">IA: {d.ai.configured ? <>configurada · análise <code>{s(d.ai.analysisModel)}</code> · redação <code>{s(d.ai.editorialModel)}</code></> : <strong className="text-warning">não configurada (sem OPENAI_API_KEY): análises reais ficam bloqueadas</strong>}</p>
-    </div>
-  );
-}
 
 function Reviews() {
   const [status, setStatus] = useState('');
@@ -68,13 +54,13 @@ function Reviews() {
       <label className="mb-3 flex items-center gap-2 text-sm">Situação
         <select className="input !w-auto !min-h-10" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Pendentes (em revisão + bloqueadas)</option>
-          {['in_review', 'blocked', 'published', 'rejected', 'superseded', 'demo'].map((x) => <option key={x} value={x}>{x}</option>)}
+          {['in_review', 'blocked', 'published', 'rejected', 'superseded', 'demo'].map((x) => <option key={x} value={x}>{pt(x)}</option>)}
         </select>
       </label>
       {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
         <Table rows={q.data!.items} cols={[
           ['headline', 'Análise', (r) => <Link className="link" to={`/admin/revisao/${s(r.id)}`}>{s(r.headline ?? r.original_title)}</Link>],
-          ['status', 'Situação', (r) => <span className={`chip ${r.status === 'blocked' ? 'chip-danger' : ''}`}>{s(r.status)}{r.is_demo ? ' · demo' : ''}</span>],
+          ['status', 'Situação', (r) => <span className={`chip ${r.status === 'blocked' ? 'chip-danger' : ''}`}>{pt(r.status)}{r.is_demo ? ' · demonstração' : ''}</span>],
           ['flags', 'Sinalizações', (r) => (r.flags as string[]).join(', ') || '—'],
           ['validation', 'Validação', (r) => `${(r.validation as string[]).length} aviso(s)`],
           ['created_at', 'Criada', (r) => fmtDateTime(r.created_at as string)],
@@ -463,7 +449,7 @@ const SUB: Record<string, string> = {
   biblioteca: 'Todos os artigos ingeridos e a situação da análise', assinaturas: 'Quem assina o Pro · gateway em modo de teste', transacoes: 'Eventos de pagamento recebidos',
   relatos: 'Relatos de erro enviados pelos leitores', fontes: 'De onde vêm os estudos', jobs: 'Ingestão e processamento automático', custos: 'Uso de IA registrado no servidor',
   comentarios: 'Moderação dos comentários', solicitacoes: 'Pedidos da central de ajuda', avaliacoes: 'Respostas do formulário "Ajude-nos a melhorar"',
-  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Entregas registradas no painel · só administradores', auditoria: 'Registro imutável das ações da equipe',
+  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Papéis de quem acessa o painel', gestao: 'Entregas registradas no painel · só administradores', integridade: 'Análises bloqueadas por checagem de integridade', auditoria: 'Registro imutável das ações da equipe',
 };
 
 export default function Admin() {
@@ -485,10 +471,10 @@ export default function Admin() {
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
   const title = found ? found.item.label : 'Visão geral';
   return (
-    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : 'Resumo do dia · dados reais do banco'}>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={tab ? undefined : <OverviewHeaderActions />}>
       {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
-          {!tab && <Overview />}
+          {!tab && <AdminOverview />}
           {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <Reviews />)}
           {tab === 'edicoes' && <Editions />}
           {tab === 'jobs' && <Jobs />}
@@ -506,7 +492,9 @@ export default function Admin() {
           {tab === 'flags' && <Flags />}
           {tab === 'planos' && <Plans />}
           {tab === 'usuarios' && <Users />}
-          {tab === 'equipe' && <Team />}
+          {tab === 'equipe' && <Users />}
+          {tab === 'gestao' && <Team />}
+          {tab === 'integridade' && <Library initial="blocked" />}
           {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
           {tab && !found && <Empty title="Página não encontrada no painel" />}
         </div>

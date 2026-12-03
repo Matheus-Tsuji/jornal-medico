@@ -5,39 +5,66 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BarChart3, BookOpen, Building2, ChevronDown, ChevronRight, CircleUser, ExternalLink, LayoutDashboard, LogOut,
-  MessageSquare, Settings, ShieldCheck, Wallet, Bell, Cpu, Search, Menu, Download,
+  Activity, ArrowLeftRight, BarChart3, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUser, ClipboardCheck, Cpu, Database,
+  Download, ExternalLink, Flag, LayoutDashboard, Layers, LibraryBig, LifeBuoy, Lock, LogOut, Mail, Megaphone, Menu, MessageSquare,
+  Newspaper, Plug, Repeat, ScrollText, Search, Settings, ShieldAlert, ShieldCheck, Star, Tags, Ticket, ToggleRight, Users, UsersRound,
+  Wallet, Workflow,
 } from 'lucide-react';
 import type { Me } from '@jm/contracts';
 import { api, ApiError, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
+import { Q1, Q2, Q3COLS, Q3ROWS, Q4, Q6, Q7, Q9, TITLES } from './Avaliacao';
 
-export type NavItem = { path: string; label: string; role?: 'admin'; soon?: boolean };
-export type Dept = { id: string; label: string; icon: typeof BookOpen; items: NavItem[]; role?: 'admin' };
+type Icon = typeof BookOpen;
+export type NavItem = { path: string; label: string; icon: Icon; role?: 'admin'; soon?: boolean; badge?: (o: Overview) => number };
+export type Dept = { id: string; label: string; items: NavItem[]; role?: 'admin' };
+type Overview = { reviews: Record<string, number>; jobs: Record<string, number>; openReports: number; duplicateCandidates: number };
 
+// Nomes, ordem e ícones iguais ao Figma (página Dashboard, barra lateral v2).
 export const DEPTS: Dept[] = [
-  { id: 'editorial', label: 'Editorial', icon: BookOpen, items: [
-    { path: 'revisao', label: 'Revisão médica' }, { path: 'edicoes', label: 'Edições' }, { path: 'congressos', label: 'Congressos' },
-    { path: 'relatos', label: 'Integridade científica' }, { path: 'biblioteca', label: 'Biblioteca de artigos' },
+  { id: 'editorial', label: 'Editorial', items: [
+    { path: 'biblioteca', label: 'Biblioteca de artigos', icon: LibraryBig },
+    { path: 'revisao', label: 'Revisão médica', icon: ClipboardCheck, badge: (o) => o.reviews.in_review ?? 0 },
+    { path: 'edicoes', label: 'Edições', icon: Newspaper },
+    { path: 'congressos', label: 'Congressos', icon: CalendarDays },
+    { path: 'integridade', label: 'Integridade científica', icon: ShieldAlert, badge: (o) => o.reviews.blocked ?? 0 },
   ] },
-  { id: 'conteudo', label: 'Conteúdo e inteligência', icon: Cpu, items: [
-    { path: 'fontes', label: 'Fontes' }, { path: 'jobs', label: 'Ingestão e automações' }, { path: 'custos', label: 'IA e custos' },
-    { path: 'interativo', label: 'Modo Interativo', soon: true }, { path: 'categorias', label: 'Categorias', soon: true },
+  { id: 'conteudo', label: 'Conteúdo e inteligência', items: [
+    { path: 'fontes', label: 'Fontes científicas', icon: Database },
+    { path: 'jobs', label: 'Automações', icon: Workflow, badge: (o) => (o.jobs.failed ?? 0) + (o.jobs.blocked ?? 0) },
+    { path: 'custos', label: 'Inteligência artificial', icon: Cpu },
+    { path: 'interativo', label: 'Modo Interativo', icon: Layers, soon: true },
+    { path: 'categorias', label: 'Categorias', icon: Tags, soon: true },
   ] },
-  { id: 'comunidade', label: 'Comunidade', icon: MessageSquare, items: [
-    { path: 'comentarios', label: 'Comentários' }, { path: 'solicitacoes', label: 'Suporte' }, { path: 'avaliacoes', label: 'Avaliações' },
+  { id: 'comunidade', label: 'Comunidade', items: [
+    { path: 'usuarios', label: 'Usuários', icon: Users, role: 'admin' },
+    { path: 'comentarios', label: 'Comentários', icon: MessageSquare },
+    { path: 'relatos', label: 'Denúncias e relatos', icon: Flag, badge: (o) => o.openReports ?? 0 },
+    { path: 'solicitacoes', label: 'Central de suporte', icon: LifeBuoy },
+    { path: 'avaliacoes', label: 'Avaliações', icon: Star },
   ] },
-  { id: 'financeiro', label: 'Financeiro', icon: Wallet, role: 'admin', items: [
-    { path: 'planos', label: 'Planos e cupons' }, { path: 'assinaturas', label: 'Assinaturas' }, { path: 'transacoes', label: 'Transações' },
+  { id: 'financeiro', label: 'Financeiro', role: 'admin', items: [
+    { path: 'financeiro', label: 'Visão financeira', icon: Wallet, soon: true },
+    { path: 'assinaturas', label: 'Assinaturas', icon: Repeat },
+    { path: 'transacoes', label: 'Transações', icon: ArrowLeftRight },
+    { path: 'planos', label: 'Planos e cupons', icon: Ticket },
   ] },
-  { id: 'crescimento', label: 'Crescimento', icon: BarChart3, items: [
-    { path: 'analytics', label: 'Analytics de produto', soon: true }, { path: 'marketing', label: 'Marketing', soon: true }, { path: 'newsletter', label: 'Newsletter e notificações', soon: true },
+  { id: 'crescimento', label: 'Crescimento', items: [
+    { path: 'analytics', label: 'Analytics de produto', icon: BarChart3, soon: true },
+    { path: 'marketing', label: 'Marketing', icon: Megaphone, soon: true },
+    { path: 'newsletter', label: 'Newsletter e notificações', icon: Mail, soon: true },
   ] },
-  { id: 'sistema', label: 'Sistema', icon: Settings, role: 'admin', items: [
-    { path: 'flags', label: 'Feature flags' }, { path: 'monitoramento', label: 'Monitoramento' }, { path: 'integracoes', label: 'Integrações', soon: true },
+  { id: 'sistema', label: 'Sistema', role: 'admin', items: [
+    { path: 'monitoramento', label: 'Monitoramento', icon: Activity },
+    { path: 'flags', label: 'Feature flags', icon: ToggleRight },
+    { path: 'integracoes', label: 'Integrações', icon: Plug, soon: true },
   ] },
-  { id: 'administracao', label: 'Administração', icon: Building2, role: 'admin', items: [
-    { path: 'usuarios', label: 'Usuários' }, { path: 'equipe', label: 'Gestão da equipe' }, { path: 'auditoria', label: 'Auditoria' },
+  { id: 'administracao', label: 'Administração', role: 'admin', items: [
+    { path: 'equipe', label: 'Equipe e permissões', icon: UsersRound },
+    { path: 'gestao', label: 'Gestão da equipe', icon: BarChart3 },
+    { path: 'seguranca', label: 'Segurança e LGPD', icon: Lock, soon: true },
+    { path: 'auditoria', label: 'Auditoria', icon: ScrollText },
+    { path: 'configuracoes', label: 'Configurações gerais', icon: Settings, soon: true },
   ] },
 ];
 
@@ -50,31 +77,38 @@ const initials = (me: Me) => (me.displayName || me.email).split(/[\s@.]+/).filte
 const roleLabel = (r: string) => (r === 'admin' ? 'Administrador' : r === 'editor' ? 'Editor' : 'Leitor');
 
 function Sidebar({ me, tab, mobileOpen, onSearch }: { me: Me; tab: string; mobileOpen: boolean; onSearch: () => void }) {
-  const current = findItem(tab)?.dept.id ?? (tab ? '' : 'home');
+  const current = findItem(tab)?.dept.id ?? (tab ? '' : 'editorial');
   const [open, setOpen] = useState<string>(current);
   useEffect(() => setOpen(current), [current]);
+  const ov = useQuery({ queryKey: ['admin', '/admin/overview'], queryFn: () => api<Overview>('/admin/overview'), staleTime: 60_000 });
   const itemCls = ({ isActive }: { isActive: boolean }) =>
-    `flex min-h-9 items-center gap-2.5 rounded-lg px-3 text-sm no-underline ${isActive ? 'bg-[#2E2A25] font-semibold text-white' : 'text-[#D9D1C2] hover:bg-[#26231F]'}`;
+    `flex h-9 items-center gap-2.5 rounded-md px-3 text-sm no-underline transition-colors ${isActive ? 'bg-[#342F29] font-semibold text-[#FFFCF5]' : 'text-[#D9D1C2] hover:bg-[#282521]'}`;
   return (
-    <aside className={`${mobileOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'} h-dvh w-[264px] shrink-0 flex-col bg-[#1C1A17] px-3 py-5 text-[#D9D1C2] lg:sticky lg:top-0 lg:flex`}>
-      <Link to="/admin" className="mb-5 flex items-center gap-2.5 px-2 no-underline">
-        <span className="grid size-8 place-items-center rounded bg-[#7A1E2C] font-serif text-[0.6rem] leading-[0.7rem] font-semibold text-white">IN<br />DI</span>
-        <span><span className="block text-sm font-semibold text-white">Index Discovery</span><span className="block text-xs text-[#A39C8F]">Painel da equipe</span></span>
+    <aside className={`${mobileOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'} h-dvh w-[264px] shrink-0 flex-col bg-[#1C1A17] px-4 py-5 text-[#D9D1C2] lg:sticky lg:top-0 lg:flex`}>
+      <Link to="/admin" className="mb-5 flex items-center gap-2.5 no-underline">
+        <span aria-hidden className="grid size-9 shrink-0 place-content-center rounded-[2px] bg-[#7A1E2C] text-center font-serif text-[13px] leading-[14px] font-bold text-[#F4EFE3]"><span>IN</span><span>DI</span></span>
+        <span><span className="block text-sm font-semibold text-[#E8E2D4]">Index Discovery</span><span className="block text-xs text-[#AAA192]">Painel da equipe</span></span>
       </Link>
-      <button type="button" onClick={onSearch} className="mb-4 flex min-h-9 items-center gap-2 rounded-lg border border-[#3A352E] bg-[#26231F] px-3 text-sm text-[#A39C8F]"><Search size={15} aria-hidden /> Buscar<kbd className="ml-auto rounded border border-[#3A352E] px-1.5 text-[0.7rem]">Ctrl K</kbd></button>
+      <button type="button" onClick={onSearch} className="mb-4 flex h-[37px] items-center gap-2 rounded-lg bg-[#282521] px-3 text-[13px] text-[#AAA192]"><Search size={16} strokeWidth={1.5} aria-hidden /> Buscar<kbd className="ml-auto rounded border border-[#3A352E] px-1.5 font-sans text-[11px] font-medium">Ctrl K</kbd></button>
       <nav aria-label="Painel" className="-mx-1 flex-1 overflow-y-auto px-1">
-        <NavLink to="/admin" end className={itemCls}><LayoutDashboard size={16} aria-hidden /> Visão geral</NavLink>
+        <NavLink to="/admin" end className={itemCls}><LayoutDashboard size={20} strokeWidth={1.5} aria-hidden /> Visão geral</NavLink>
         {DEPTS.filter((d) => !d.role || me.role === 'admin').map((d) => {
           const items = d.items.filter((i) => !i.role || me.role === 'admin');
+          const total = ov.data ? items.reduce((a, i) => a + (i.badge?.(ov.data) ?? 0), 0) : 0;
           const isOpen = open === d.id;
           return (
-            <div key={d.id} className="mt-3">
-              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? '' : d.id)} className="flex min-h-8 w-full items-center justify-between px-3 text-xs font-medium text-[#A39C8F] hover:text-white">
-                {d.label}{isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+            <div key={d.id} className="mt-2">
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? '' : d.id)} className="flex h-[29px] w-full items-center gap-2 px-1 text-xs font-semibold text-[#AAA192] hover:text-[#E8E2D4]">
+                <span className="flex-1 text-left">{d.label}</span>{!isOpen && total > 0 && <span className="tnum font-medium">{total}</span>}{isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
               </button>
-              {isOpen && <div className="mt-1 grid gap-0.5">{items.map((i) => (i.soon
-                ? <span key={i.path} className="flex min-h-9 items-center justify-between rounded-lg px-3 text-sm text-[#6F685D]" title="Ainda não implementado">{i.label}<span className="text-[0.65rem]">em breve</span></span>
-                : <NavLink key={i.path} to={`/admin/${i.path}`} className={itemCls}>{i.label}</NavLink>))}</div>}
+              {isOpen && <div className="mt-0.5 grid gap-0.5">{items.map((i) => {
+                const n = ov.data && i.badge ? i.badge(ov.data) : 0;
+                return (
+                  <NavLink key={i.path} to={`/admin/${i.path}`} className={itemCls}>
+                    <i.icon size={18} strokeWidth={1.5} aria-hidden className="shrink-0" /><span className="flex-1 truncate">{i.label}</span>{n > 0 && <span className="tnum text-xs font-medium text-[#AAA192]">{n}</span>}
+                  </NavLink>
+                );
+              })}</div>}
             </div>
           );
         })}
@@ -170,9 +204,9 @@ export function AdminShell({ me, tab, crumbs, title, subtitle, actions, children
               <h1 className="m-0 font-serif text-[32px] leading-tight font-semibold tracking-[-0.01em]">{title}</h1>
               {subtitle && <p className="m-0 text-sm text-muted">{subtitle}</p>}
             </div>
-            <div className="flex gap-3">{actions}<Notifications /></div>
+            <div className="flex items-center gap-3"><Notifications />{actions}</div>
           </header>
-          {children}
+          <div key={title} className="admin-enter grid gap-9">{children}</div>
         </div>
       </main>
       {search && <CommandSearch me={me} onClose={() => setSearch(false)} />}
@@ -273,7 +307,23 @@ export function Soon({ label }: { label: string }) {
 // ---------- Avaliações e sugestões ----------
 type Evaluation = { id: string; createdAt: string; nps: number | null; hasScreenshot: boolean; who: { name: string | null; email: string } | null; answers: Record<string, unknown> };
 const npsClass = (n: number | null) => (n === null ? null : n >= 9 ? ['Promotor', 'text-success bg-success-soft'] : n >= 7 ? ['Neutro', 'text-muted bg-[#EAE3D4]'] : ['Detrator', 'text-primary bg-primary-soft']);
-const showAnswer = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Sim' : 'Não') : String(v));
+const lbl = (list: readonly (readonly unknown[])[], v: unknown) => String(list.find((x) => x[0] === v)?.[1] ?? v);
+const many = (list: readonly (readonly unknown[])[], v: unknown, none: string) => (v === none ? 'Nenhum' : Array.isArray(v) ? v.map((x) => lbl(list, x)).join(' · ') : '—');
+// Respostas do formulário com o texto das perguntas e das opções, como o leitor viu.
+const ANSWERS: [string, string, (v: unknown) => string][] = [
+  ['q1Satisfaction', TITLES[0]!, (v) => `${v} · ${lbl(Q1, v)}`],
+  ['q2Contribution', TITLES[1]!, (v) => lbl(Q2, v)],
+  ['q3Content', TITLES[2]!, (v) => Q3ROWS.map(([k, l]) => `${l}: ${lbl(Q3COLS, (v as Record<string, unknown> | null)?.[k])}`).join(' · ')],
+  ['q4Improve', TITLES[3]!, (v) => many(Q4, v, 'nenhum')],
+  ['q4Other', 'Outros (pergunta 4)', (v) => String(v ?? '—')],
+  ['q5Suggestion', TITLES[4]!, (v) => String(v ?? '—')],
+  ['q6Useful', TITLES[5]!, (v) => (v === null ? '—' : v === 'nao_utilizei' ? 'Ainda não utilizei' : many(Q6, v, ''))],
+  ['q7FindOutside', TITLES[6]!, (v) => (v === null ? '—' : lbl(Q7, v))],
+  ['q8Problem', TITLES[7]!, (v) => (v === null ? '—' : v ? 'Sim' : 'Não')],
+  ['q8Description', 'Descrição do problema', (v) => String(v ?? '—')],
+  ['q9CostBenefit', TITLES[8]!, (v) => (v === null ? '—' : lbl(Q9, v))],
+  ['q10Nps', TITLES[9]!, (v) => (v === null ? '—' : `${v} de 10`)],
+];
 
 export function Evaluations() {
   const q = useQuery({ queryKey: ['admin', 'evaluations'], queryFn: () => api<{ summary: { total: number; withNps: number; promoters: number; passives: number; detractors: number; nps: number | null }; items: Evaluation[] }>('/admin/evaluations') });
@@ -305,7 +355,7 @@ export function Evaluations() {
       </section>
       {sel && <Drawer title={sel.who ? `Resposta de ${sel.who.name || sel.who.email}` : 'Resposta anônima'} onClose={() => setSel(null)}>
         <p className="m-0 text-sm text-muted">{fmtDateTime(sel.createdAt)}</p>
-        <dl className="m-0 grid">{Object.entries(sel.answers).map(([k, v]) => <div key={k} className="grid grid-cols-[140px_1fr] gap-3 border-t border-line py-2.5 text-sm"><dt className="text-muted">{k.replace(/^q(\d+)/, 'Pergunta $1 · ')}</dt><dd className="m-0 font-medium break-words">{showAnswer(v)}</dd></div>)}</dl>
+        <dl className="m-0 grid">{ANSWERS.filter(([k, , f]) => k in sel.answers && (f((sel.answers as Record<string, unknown>)[k]) !== '—' || !k.match(/Other|Description/))).map(([k, t, f], i) => <div key={k} className="grid gap-1 border-t border-line py-3 text-sm"><dt className="text-muted">{/^q\d/.test(k) && !/Other|Description/.test(k) ? `${k.match(/^q(\d+)/)![1]}. ` : ''}{t}</dt><dd className="m-0 font-medium break-words" data-i={i}>{f((sel.answers as Record<string, unknown>)[k] ?? null)}</dd></div>)}</dl>
         {sel.hasScreenshot && <img alt="Captura enviada pelo leitor" src={`/api/v1/admin/evaluations/${sel.id}/screenshot`} className="max-w-full rounded-lg border border-line" />}
       </Drawer>}
     </>
@@ -313,13 +363,28 @@ export function Evaluations() {
 }
 
 /** Painel lateral: cantos esquerdos arredondados e alça de arrastar (comentários do Figma de 03/12/2026). */
+/** Painel lateral: largura fixa, entra deslizando e pode ser arrastado pela alça para a direita para fechar. */
 export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const drag = useRef<{ x: number; dx: number } | null>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
+  const move = (e: React.PointerEvent) => {
+    if (!drag.current || !ref.current) return;
+    drag.current.dx = Math.max(0, e.clientX - drag.current.x);
+    ref.current.style.transform = `translateX(${drag.current.dx}px)`;
+  };
+  const end = () => {
+    const el = ref.current; const dx = drag.current?.dx ?? 0; drag.current = null;
+    if (!el) return;
+    el.style.transition = 'transform .28s cubic-bezier(0.32, 0.72, 0, 1)';
+    if (dx > 120) { el.style.transform = 'translateX(100%)'; setTimeout(onClose, 220); } else el.style.transform = '';
+    setTimeout(() => { el.style.transition = ''; }, 300);
+  };
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} className="m-0 ml-auto h-dvh max-h-dvh w-[520px] max-w-[92vw] rounded-l-2xl border-0 bg-surface p-0 text-ink backdrop:bg-[#1C1A17]/45">
-      <span aria-hidden className="absolute top-1/2 left-2 h-12 w-1 -translate-y-1/2 rounded-full bg-[#C8BEAA]" />
-      <div className="grid gap-4 p-7">
+    <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} className="drawer m-0 ml-auto h-dvh max-h-dvh w-[520px] max-w-[92vw] overflow-visible rounded-l-2xl border-0 bg-surface p-0 text-ink backdrop:bg-[#1C1A17]/45">
+      <span role="separator" aria-label="Arraste para fechar" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, dx: 0 }; }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+        className="absolute top-1/2 -left-4 grid h-16 w-4 -translate-y-1/2 cursor-grab touch-none place-items-center active:cursor-grabbing"><span className="h-12 w-1 rounded-full bg-[#C8BEAA]" /></span>
+      <div className="grid h-full content-start gap-4 overflow-y-auto p-7">
         <div className="flex items-start justify-between gap-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{title}</h2><button type="button" className="text-muted" aria-label="Fechar" onClick={onClose}>✕</button></div>
         {children}
       </div>
@@ -436,11 +501,11 @@ const AN: Record<string, [string, string]> = {
   published: ['Publicada', 'bg-success-soft text-success'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'],
 };
 const Chip = ({ k }: { k: string | null }) => { const c = (k && AN[k]) || ['Sem análise', 'bg-[#EAE3D4] text-muted']; return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${c[1]}`}>{c[0]}</span>; };
-const H2 = ({ children, meta }: { children: React.ReactNode; meta?: React.ReactNode }) => <div className="flex items-end justify-between gap-3 border-b border-ink pb-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{children}</h2>{meta && <span className="text-[13px] font-medium text-muted">{meta}</span>}</div>;
+export const H2 = ({ children, meta }: { children: React.ReactNode; meta?: React.ReactNode }) => <div className="flex items-end justify-between gap-3 border-b border-ink pb-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{children}</h2>{meta && <span className="text-[13px] font-medium text-muted">{meta}</span>}</div>;
 
-export function Library() {
+export function Library({ initial = '' }: { initial?: string }) {
   const [q, setQ] = useState('');
-  const [st, setSt] = useState('');
+  const [st, setSt] = useState(initial);
   const params = new URLSearchParams({ ...(q && { q }), ...(st && { status: st }) }).toString();
   const r = useQuery({ queryKey: ['admin', 'library', params], queryFn: () => api<{ items: Record<string, string | number | null>[]; counts: { status: string | null; n: number }[] }>(`/admin/library${params ? `?${params}` : ''}`) });
   const count = (k: string | null) => r.data?.counts.find((c) => c.status === k)?.n ?? 0;

@@ -88,6 +88,9 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
 
 test('editor: aprova análise pendente com justificativa e trilha de auditoria', async ({ page }) => {
   await login(page, 'editor-e2e@example.com');
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Central de pendências' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Indicadores principais' })).toBeVisible();
   await page.goto('/admin/revisao');
   await page.getByRole('link', { name: 'Análise fictícia usada para demonstrar a revisão editorial' }).click();
   const approve = page.getByRole('button', { name: 'Aprovar e publicar análise' });

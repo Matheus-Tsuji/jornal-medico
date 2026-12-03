@@ -18,16 +18,16 @@ interface A {
 }
 const empty: A = { q3: {}, q4: [], q4Other: '', q5: '', q6: [], q8Desc: '', q8Shot: null, anonymous: true };
 
-const Q1 = [[1, 'Muito insatisfeito', Frown], [2, 'Insatisfeito', Frown], [3, 'Neutro', Meh], [4, 'Satisfeito', Smile], [5, 'Muito satisfeito', Laugh]] as const;
-const Q2 = [['nao_contribui', 'Não contribui'], ['pouco', 'Contribui pouco'], ['moderado', 'Contribui moderadamente'], ['muito', 'Contribui muito'], ['extremamente_util', 'É extremamente útil']] as const;
-const Q3ROWS = [['quality', 'Qualidade científica'], ['clarity', 'Clareza dos resumos'], ['reliability', 'Confiabilidade das informações']] as const;
-const Q3COLS: [R5, string, string][] = [[1, '1', 'Muito ruim'], [2, '2', 'Ruim'], [3, '3', 'Razoável'], [4, '4', 'Bom'], [5, '5', 'Excelente'], ['nao_sei', '—', 'Não sei avaliar']];
-const Q4 = [['design', 'Design e organização das telas'], ['navegacao', 'Navegação e facilidade de uso'], ['busca', 'Busca e filtros de artigos'], ['resumos', 'Qualidade dos resumos'], ['variedade', 'Variedade e relevância dos artigos'], ['modo_interativo', 'Modo Interativo'], ['quiz_flashcards_feynman', 'Quiz, flashcards e método Feynman'], ['desempenho', 'Desempenho e velocidade'], ['personalizacao', 'Personalização de conteúdo'], ['preco', 'Preço e planos de assinatura'], ['outros', 'Outros']] as const;
-const Q6 = [['selecao_diaria', 'Seleção diária de artigos'], ['resumos', 'Resumos científicos'], ['indicadores', 'Indicadores e dados estatísticos'], ['busca', 'Busca de artigos'], ['modo_interativo', 'Modo Interativo'], ['quiz', 'Quiz'], ['flashcards', 'Flashcards'], ['feynman', 'Explique você mesmo (método Feynman)'], ['personalizacao', 'Personalização por especialidade']] as const;
-const Q7 = [['muito_dificil', 'Muito difícil'], ['dificil', 'Difícil'], ['razoavel', 'Razoável'], ['facil', 'Fácil'], ['muito_facil', 'Muito fácil']] as const;
-const Q9 = [['muito_ruim', 'Muito ruim'], ['ruim', 'Ruim'], ['razoavel', 'Razoável'], ['bom', 'Bom'], ['excelente', 'Excelente'], ['nao_assinante', 'Ainda não sou assinante']] as const;
+export const Q1 = [[1, 'Muito insatisfeito', Frown], [2, 'Insatisfeito', Frown], [3, 'Neutro', Meh], [4, 'Satisfeito', Smile], [5, 'Muito satisfeito', Laugh]] as const;
+export const Q2 = [['nao_contribui', 'Não contribui'], ['pouco', 'Contribui pouco'], ['moderado', 'Contribui moderadamente'], ['muito', 'Contribui muito'], ['extremamente_util', 'É extremamente útil']] as const;
+export const Q3ROWS = [['quality', 'Qualidade científica'], ['clarity', 'Clareza dos resumos'], ['reliability', 'Confiabilidade das informações']] as const;
+export const Q3COLS: [R5, string, string][] = [[1, '1', 'Muito ruim'], [2, '2', 'Ruim'], [3, '3', 'Razoável'], [4, '4', 'Bom'], [5, '5', 'Excelente'], ['nao_sei', '—', 'Não sei avaliar']];
+export const Q4 = [['design', 'Design e organização das telas'], ['navegacao', 'Navegação e facilidade de uso'], ['busca', 'Busca e filtros de artigos'], ['resumos', 'Qualidade dos resumos'], ['variedade', 'Variedade e relevância dos artigos'], ['modo_interativo', 'Modo Interativo'], ['quiz_flashcards_feynman', 'Quiz, flashcards e método Feynman'], ['desempenho', 'Desempenho e velocidade'], ['personalizacao', 'Personalização de conteúdo'], ['preco', 'Preço e planos de assinatura'], ['outros', 'Outros']] as const;
+export const Q6 = [['selecao_diaria', 'Seleção diária de artigos'], ['resumos', 'Resumos científicos'], ['indicadores', 'Indicadores e dados estatísticos'], ['busca', 'Busca de artigos'], ['modo_interativo', 'Modo Interativo'], ['quiz', 'Quiz'], ['flashcards', 'Flashcards'], ['feynman', 'Explique você mesmo (método Feynman)'], ['personalizacao', 'Personalização por especialidade']] as const;
+export const Q7 = [['muito_dificil', 'Muito difícil'], ['dificil', 'Difícil'], ['razoavel', 'Razoável'], ['facil', 'Fácil'], ['muito_facil', 'Muito fácil']] as const;
+export const Q9 = [['muito_ruim', 'Muito ruim'], ['ruim', 'Ruim'], ['razoavel', 'Razoável'], ['bom', 'Bom'], ['excelente', 'Excelente'], ['nao_assinante', 'Ainda não sou assinante']] as const;
 
-const TITLES = [
+export const TITLES = [
   'Como você avalia sua experiência geral com a plataforma?',
   'O quanto o Index Discovery contribui para sua atualização científica e seus estudos?',
   'Como você avalia a qualidade, a clareza e a confiabilidade dos conteúdos apresentados?',

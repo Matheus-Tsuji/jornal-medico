@@ -101,6 +101,66 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
   });
 
   // ---------- Financeiro: assinaturas e transações (fase 2; gateway em modo de teste) ----------
+  // Visão geral do Figma: tudo calculado das tabelas reais; o que não é medido volta null (a tela mostra "sem dados").
+  app.get('/admin/dashboard', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(366).default(30) }).parse(req.query);
+    const now = Date.now();
+    const since = new Date(now - days * 86_400_000).toISOString();
+    const prev = new Date(now - 2 * days * 86_400_000).toISOString();
+    const n = (sql: string, ...a: string[]) => Number(db.get<{ n: number }>(sql, ...a)?.n ?? 0);
+    const isAdmin = u.role === 'admin';
+    const users = {
+      total: n('SELECT COUNT(*) AS n FROM users WHERE is_guest = 0'),
+      newPeriod: n('SELECT COUNT(*) AS n FROM users WHERE is_guest = 0 AND created_at >= ?', since),
+      newPrev: n('SELECT COUNT(*) AS n FROM users WHERE is_guest = 0 AND created_at >= ? AND created_at < ?', prev, since),
+      staff: n("SELECT COUNT(*) AS n FROM users WHERE is_guest = 0 AND role IN ('editor','admin')"),
+      activeReaders7d: n("SELECT COUNT(DISTINCT user_id) AS n FROM read_events WHERE created_at >= ?", new Date(now - 7 * 86_400_000).toISOString()),
+    };
+    const money = isAdmin ? {
+      pro: n("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active'"),
+      proNew: n("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'active' AND created_at >= ?", since),
+      canceledPeriod: n("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'canceled' AND updated_at >= ?", since),
+      failedPayments: n("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'past_due'"),
+      mrrCents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM subscriptions WHERE status = 'active'"),
+      grossPeriodCents: n("SELECT COALESCE(SUM(amount_cents), 0) AS n FROM subscriptions WHERE status IN ('active','canceled') AND created_at >= ?", since),
+    } : null;
+    const weeks = Array.from({ length: 12 }, (_, i) => new Date(now - (11 - i) * 7 * 86_400_000).toISOString());
+    const growth = weeks.map((w) => ({ week: w.slice(0, 10), users: n('SELECT COUNT(*) AS n FROM users WHERE is_guest = 0 AND created_at <= ?', w), pro: isAdmin ? n("SELECT COUNT(*) AS n FROM subscriptions WHERE status IN ('active','canceled') AND created_at <= ?", w) : null }));
+    const funnel = {
+      collected: n('SELECT COUNT(*) AS n FROM articles WHERE is_demo = 0'),
+      duplicates: n("SELECT COUNT(*) AS n FROM duplicate_candidates"),
+      eligible: n("SELECT COUNT(*) AS n FROM articles WHERE is_demo = 0 AND triage_status = 'eligible'"),
+      analyzed: n("SELECT COUNT(DISTINCT article_id) AS n FROM analyses WHERE is_demo = 0"),
+      inReview: n("SELECT COUNT(*) AS n FROM analyses WHERE status = 'in_review'"),
+      approved: n("SELECT COUNT(*) AS n FROM analyses WHERE status = 'published' AND is_demo = 0"),
+    };
+    const today = new Date(now).toISOString().slice(0, 10);
+    const mostRead = db.all<{ title: string; slug: string; n: number }>(
+      `SELECT a.original_title AS title, a.slug, COUNT(*) AS n FROM read_events r JOIN articles a ON a.id = r.article_id WHERE r.day = ? GROUP BY a.id ORDER BY n DESC LIMIT 5`, today);
+    const specialties = db.all<{ label: string; n: number }>(
+      `SELECT t.label_pt AS label, COUNT(*) AS n FROM read_events r JOIN article_topics at ON at.article_id = r.article_id JOIN topics t ON t.id = at.topic_id
+       WHERE t.level = 'area' AND r.created_at >= ? GROUP BY t.id ORDER BY n DESC LIMIT 6`, since);
+    const pending = [
+      ['Alta', 'Análises aguardando revisão médica', n("SELECT COUNT(*) AS n FROM analyses WHERE status = 'in_review'"), 'Revisão médica', '/admin/revisao', 'Revisar'],
+      ['Alta', 'Análises bloqueadas por integridade', n("SELECT COUNT(*) AS n FROM analyses WHERE status = 'blocked'"), 'Revisão médica', '/admin/integridade', 'Investigar'],
+      ['Alta', 'Solicitações de LGPD', n("SELECT COUNT(*) AS n FROM support_tickets WHERE kind = 'lgpd' AND status NOT IN ('resolvida','encerrada')"), 'Encarregado de dados', '/admin/solicitacoes', 'Atender'],
+      ['Alta', 'Pagamentos recusados', money?.failedPayments ?? 0, 'Financeiro', '/admin/assinaturas', 'Ver'],
+      ['Média', 'Solicitações de suporte', n("SELECT COUNT(*) AS n FROM support_tickets WHERE kind <> 'lgpd' AND status NOT IN ('resolvida','encerrada')"), 'Suporte', '/admin/solicitacoes', 'Atender'],
+      ['Média', 'Relatos de erro dos leitores', n("SELECT COUNT(*) AS n FROM error_reports WHERE status IN ('open','investigating')"), 'Integridade', '/admin/relatos', 'Conferir'],
+      ['Média', 'Falhas na ingestão e automações', n("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('failed','blocked')"), 'Sistema', '/admin/jobs', 'Reprocessar'],
+      ['Baixa', 'Possíveis artigos duplicados', n("SELECT COUNT(*) AS n FROM duplicate_candidates WHERE status = 'open'"), 'Revisão médica', '/admin/biblioteca', 'Conferir'],
+      ['Baixa', 'Comentários ocultos pela moderação', n("SELECT COUNT(*) AS n FROM article_comments WHERE status = 'hidden'"), 'Moderação', '/admin/comentarios', 'Moderar'],
+    ].map(([priority, label, count, owner, to, action]) => ({ priority, label, count, owner, to, action }));
+    const edition = db.get<{ edition_date: string; number: number; status: string; items: number }>(
+      `SELECT e.edition_date, e.number, e.status, (SELECT COUNT(*) FROM edition_items i WHERE i.edition_id = e.id) AS items FROM editions e WHERE e.is_demo = 0 ORDER BY e.edition_date DESC, e.version DESC LIMIT 1`);
+    const activity = db.all<{ created_at: string; action: string; target_type: string | null; actor: string | null }>(
+      `SELECT e.created_at, e.action, e.target_type, COALESCE(u.display_name, u.email) AS actor FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id ORDER BY e.created_at DESC LIMIT 7`);
+    const lastIngest = db.get<{ at: string | null }>("SELECT MAX(finished_at) AS at FROM ingestion_runs")?.at ?? null;
+    const sources = { total: n('SELECT COUNT(*) AS n FROM sources WHERE enabled = 1'), ok: n("SELECT COUNT(*) AS n FROM sources WHERE enabled = 1 AND last_error IS NULL") };
+    return { days, users, money, growth, funnel, mostRead, specialties, pending, edition: edition ?? null, activity, lastIngest, sources };
+  });
+
   app.get('/admin/subscriptions', async (req) => {
     requireRole(req, 'admin');
     const items = db.all(

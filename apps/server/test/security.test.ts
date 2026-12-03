@@ -181,6 +181,14 @@ describe('SEG-11: papel e inatividade da equipe', () => {
     await login(app, db, 'admin@example.com');
     expect(db.get<{ role: string }>("SELECT role FROM users WHERE email = 'admin@example.com'")!.role).toBe('reader');
   });
+  it('e-mail comprovado que entra em ADMIN_EMAILS depois vira admin sem novo login', async () => {
+    const { app, db } = await setup();
+    const c = await login(app, db, 'admin@example.com');
+    db.run("UPDATE users SET role = 'reader' WHERE email = 'admin@example.com'");
+    db.run('DELETE FROM audit_events'); // conta que nunca foi admin
+    const me = (await app.inject({ url: '/api/v1/me', cookies: c })).json();
+    expect(me.role).toBe('admin');
+  });
   it('sessão de editor parada além do limite cai', async () => {
     const { app, db } = await setup();
     const c = await login(app, db, 'admin@example.com');

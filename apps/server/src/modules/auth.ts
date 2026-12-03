@@ -79,6 +79,9 @@ export function verifyCode(db: Db, cfg: Config, email: string, code: string, gue
   return result;
 }
 
+/** Já foi admin alguma vez? Se sim e hoje é leitor, alguém rebaixou de propósito: ADMIN_EMAILS não promove de novo. */
+const wasAdmin = (db: Db, userId: string) => !!db.get(`SELECT 1 FROM audit_events WHERE target_id = ? AND detail LIKE '%"role":"admin"%' LIMIT 1`, userId);
+
 /** Cria (ou reaproveita) a conta do e-mail, absorve o visitante e abre uma sessão. Chamar dentro de db.tx. */
 function signIn(db: Db, cfg: Config, email: string, guestUserId: string | undefined, opts: { verified: boolean; passwordHash?: string; displayName?: string }): { token: string; userId: string } {
     let user = db.get<{ id: string; role: string; status: string; verified_at: string | null }>('SELECT id, role, status, verified_at FROM users WHERE email = ? AND is_guest = 0', email);
@@ -116,6 +119,11 @@ function signIn(db: Db, cfg: Config, email: string, guestUserId: string | undefi
       revokeAllSessions(db, user.id);
       audit(db, user.id, 'user.email_verified', 'user', user.id, { role });
       user = { ...user, role, verified_at: nowIso() };
+    } else if (user.verified_at && user.role === 'reader' && cfg.adminEmails.has(email) && !wasAdmin(db, user.id)) {
+      // E-mail já comprovado e listado em ADMIN_EMAILS: vira admin em qualquer forma de entrada (senha, Google, código).
+      db.run("UPDATE users SET role = 'admin' WHERE id = ?", user.id);
+      audit(db, user.id, 'user.role_changed', 'user', user.id, { role: 'admin', via: 'ADMIN_EMAILS' });
+      user = { ...user, role: 'admin' };
     }
     if (user.status !== 'active') throw new AppError(403, 'account_disabled', 'Conta desativada. Fale com o suporte.');
     const token = randomToken();
@@ -170,6 +178,12 @@ export function userFromToken(db: Db, token: string | undefined, cfg?: Config): 
     sha256(token), nowIso(),
   );
   if (!row) return null;
+  // Sessão já aberta de e-mail comprovado que entrou em ADMIN_EMAILS depois: promove sem exigir novo login.
+  if (row.role === 'reader' && !row.is_guest && row.verified_at && cfg?.adminEmails.has(row.email.toLowerCase()) && !wasAdmin(db, row.id)) {
+    db.run("UPDATE users SET role = 'admin' WHERE id = ?", row.id);
+    audit(db, row.id, 'user.role_changed', 'user', row.id, { role: 'admin', via: 'ADMIN_EMAILS' });
+    row.role = 'admin';
+  }
   // Equipe sem e-mail comprovado não tem sessão válida (defesa em profundidade para promoções feitas direto no banco).
   if (row.role !== 'reader' && !row.verified_at) return null;
   if (row.role !== 'reader' && row.last_seen_at && Date.now() - Date.parse(row.last_seen_at) > STAFF_IDLE_DAYS * 86_400_000) {
