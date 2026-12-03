@@ -114,7 +114,7 @@ export function cardMap(db: Db, analysisIds: string[], userId?: string | null, c
   const current = currentRecommendations ? oneVisiblePerArticle(db) : null;
   const rows = db.all(
     `SELECT a.id AS aid, a.payload, a.status, a.is_demo, ar.id, ar.slug, ar.original_title, ar.title_pt, ar.publication_types, ar.pub_date,
-            ar.retraction_status, ar.access_status, ar.journal_id, j.title AS journal, s.name AS source_name
+            ar.retraction_status, ar.access_status, ar.doi, ar.pmid, ar.pmcid, ar.journal_id, j.title AS journal, s.name AS source_name
        FROM analyses a JOIN articles ar ON ar.id = a.article_id
        LEFT JOIN journals j ON j.id = ar.journal_id JOIN sources s ON s.id = ar.source_id
       WHERE a.id IN (${ph(analysisIds.length)})
@@ -201,6 +201,9 @@ export function cardMap(db: Db, analysisIds: string[], userId?: string | null, c
       journal: (r.journal as string) ?? null,
       sourceName: r.source_name as string,
       pubDate: (r.pub_date as string) ?? null,
+      doi: (r.doi as string) ?? null,
+      pmid: (r.pmid as string) ?? null,
+      pmcid: (r.pmcid as string) ?? null,
       topics: topicsByArticle.get(r.id as string) ?? [],
       isDemo: r.is_demo === 1,
       retractionStatus: retraction,

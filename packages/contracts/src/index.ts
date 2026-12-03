@@ -319,7 +319,8 @@ const cardKeyResult = z.object({
 const articleCardSchema = z.object({
   id: z.string(), slug: z.string(), headline: z.string(), originalTitle: z.string(), inShort: z.string().nullable(),
   studyDesign: z.enum(studyDesigns), publicationType: z.string(), journal: z.string().nullable(), sourceName: z.string(),
-  pubDate: z.string().nullable(), topics: z.array(z.object({ slug: z.string(), label: z.string(), color: z.string().nullable() })),
+  pubDate: z.string().nullable(), doi: z.string().nullable(), pmid: z.string().nullable(), pmcid: z.string().nullable(),
+  topics: z.array(z.object({ slug: z.string(), label: z.string(), color: z.string().nullable() })),
   isDemo: z.boolean(), retractionStatus: z.enum(['none', 'corrected', 'retracted']), accessStatus: z.string(),
   keyResult: cardKeyResult.nullable(), evidence: z.object({ grade: z.enum(evidenceGrades), reasons: z.array(z.string()) }),
   journalQualis: z.object({ stratum: z.string(), cycle: z.string() }).nullable(), readingMinutes: z.number(),

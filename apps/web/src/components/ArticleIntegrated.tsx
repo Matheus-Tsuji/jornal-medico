@@ -3,7 +3,7 @@
 // Sem leitura guiada pronta, cada bloco usa só a análise; o que faltar aparece como "não informado".
 import { Fragment, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { designLabels, type ArticleDetail, type DeepDive, type EvidenceResultDto } from '@jm/contracts';
+import { designLabels, type ArticleCard, type ArticleDetail, type DeepDive, type EvidenceResultDto } from '@jm/contracts';
 import { fmtCi, fmtNum, fmtVal } from '../lib/api';
 import { ScopeDiagram } from './DeepDiagrams';
 
@@ -138,12 +138,16 @@ const BiblioRow = ({ k, v, src }: { k: string; v: ReactNode; src: string }) => (
 );
 
 /** Perfil bibliográfico (Figma 10.9 · Leitura rápida): o que o INDI sabe hoje; o resto fica "A verificar". */
-export function BiblioProfile({ a }: { a: ArticleDetail }) {
+/** Dados mínimos do perfil bibliográfico: servem ao artigo (ArticleDetail) e aos cards (ArticleCard). */
+export type BiblioSource = Pick<ArticleCard, 'journal' | 'sourceName' | 'doi' | 'pmid' | 'pmcid' | 'retractionStatus'> & { journalQualis?: ArticleCard['journalQualis']; journalClassification?: ArticleDetail['journalClassification'] };
+
+export function BiblioProfile({ a, compact = false }: { a: BiblioSource; compact?: boolean }) {
+  const qualis = a.journalClassification ?? a.journalQualis;
   const toCheck = <span className="text-muted">A verificar</span>;
   return (
-    <details className="group mt-5 rounded-lg border border-line bg-surface">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-5">
-        <span><span className="block font-serif text-2xl font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação</span></span>
+    <details className={`group rounded-lg border border-line bg-surface ${compact ? '' : 'mt-5'}`}>
+      <summary className={`flex cursor-pointer list-none items-center justify-between gap-3 ${compact ? 'px-4 py-3' : 'p-5'}`}>
+        <span><span className={`block font-serif font-semibold ${compact ? 'text-lg' : 'text-2xl'}`}>Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação</span></span>
         <ChevronDown size={18} aria-hidden className="text-muted transition-transform group-open:rotate-180" />
       </summary>
       <div className="grid gap-5 border-t border-line px-5 pt-4 pb-5">
@@ -151,7 +155,7 @@ export function BiblioProfile({ a }: { a: ArticleDetail }) {
           <p className="m-0 text-xs font-semibold tracking-wide text-primary uppercase">Periódico</p>
           <p className="m-0 mt-1 font-serif text-2xl font-semibold">{a.journal ?? a.sourceName}</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {([['Qualis CAPES', a.journalClassification ? `${a.journalClassification.stratum} (${a.journalClassification.cycle})` : 'Não classificado', 'Sucupira'], ['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, s]) => (
+            {([['Qualis CAPES', qualis ? `${qualis.stratum}${qualis.cycle ? ` (${qualis.cycle})` : ''}` : 'Não classificado', 'Sucupira'], ['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, s]) => (
               <div key={k} className="rounded-md bg-line/40 p-3"><p className="m-0 flex justify-between text-sm font-semibold">{k}<span className="text-xs font-normal text-primary">{s}</span></p><p className="m-0 mt-1 text-lg font-semibold text-primary">{v}</p></div>
             ))}
           </div>

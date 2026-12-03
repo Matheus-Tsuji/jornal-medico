@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { Bookmark, Check, Clock } from 'lucide-react';
 import { designLabels, type ArticleCard as Card } from '@jm/contracts';
 import { fmtDate } from '../lib/api';
+import { BiblioProfile } from './ArticleIntegrated';
 import { KeyResultPanel, ResultLine, StatusChips, TopicKicker } from './ui';
 
 function Meta({ a }: { a: Card }) {
@@ -29,6 +30,7 @@ export function LeadStory({ a, reasons }: { a: Card; reasons?: string[] }) {
       {a.inShort && <p className="m-0 max-w-[60ch] font-serif text-lg leading-relaxed text-ink/90">{a.inShort}</p>}
       <StatusChips a={a} />
       {a.keyResult && <KeyResultPanel k={a.keyResult} design={a.studyDesign} />}
+      <BiblioProfile a={a} compact />
       <Meta a={a} />
       <Link to={`/artigos/${a.slug}`} className="link w-fit text-sm font-semibold">Ler a análise completa</Link>
     </article>
@@ -45,6 +47,7 @@ export function SecondaryStory({ a, showResult = true }: { a: Card; showResult?:
       {a.inShort && <p className="m-0 text-[0.95rem] leading-relaxed text-muted">{a.inShort}</p>}
       <StatusChips a={a} />
       {a.keyResult && (showResult ? <KeyResultPanel k={a.keyResult} design={a.studyDesign} compact /> : <ResultLine k={a.keyResult} />)}
+      {showResult && <BiblioProfile a={a} compact />}
       <Meta a={a} />
     </article>
   );
