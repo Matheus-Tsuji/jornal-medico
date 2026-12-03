@@ -52,7 +52,6 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
   const metrics = mainResult.getByRole('table', { name: 'Dados do resultado geral' });
   await expect(metrics.getByRole('columnheader')).toHaveText(['HR', 'IC 95%', 'p-valor']);
   await expect(metrics).toContainText('0,64 a 0,95');
-  // O PICO/PECO saiu da página do artigo (fica no modo aprofundamento).
   await expect(page.getByRole('table', { name: /Pergunta do estudo no formato/ })).toHaveCount(0);
   await expect(mainResult.getByRole('table')).toHaveCount(1);
   await page.getByRole('link', { name: 'Ver limitações, vieses e conflitos' }).click();
@@ -186,7 +185,7 @@ for (const width of [320, 360, 390, 768, 820, 1024, 1440]) {
   test(`responsivo sem overflow horizontal em ${width}px`, async ({ page }) => {
     test.setTimeout(180_000); // muitas telas por largura
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ['/', '/jornal', '/artigos/demo-001', '/areas/clinica-medica', '/entrar', '/regulacao', '/publicacoes', '/congressos', '/busca?q=a', '/ajuda', '/ajuda/lgpd', '/assinatura', '/artigos/demo-001/aprofundamento', '/recuperar-senha', '/nao-existe']) {
+    for (const path of ['/', '/jornal', '/artigos/demo-001', '/areas/clinica-medica', '/entrar', '/regulacao', '/publicacoes', '/congressos', '/busca?q=a', '/ajuda', '/ajuda/lgpd', '/assinatura', '/artigos/demo-001/interativo', '/recuperar-senha', '/nao-existe']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       if (path === '/jornal') {
@@ -264,19 +263,19 @@ test('barra de seções fica presa no topo sem mudar a altura do cabeçalho ao r
   expect(top).toBeLessThanOrEqual(1);
 });
 
-test('modo aprofundamento: leitura guiada, quiz e flashcards do estudo de demonstração', async ({ page }) => {
+test('Modo Interativo: explique, quiz e flashcards do estudo de demonstração', async ({ page }) => {
   await page.goto('/artigos/demo-001');
-  await page.getByRole('link', { name: 'Modo aprofundamento' }).click();
-  await expect(page.getByRole('heading', { name: /Compreendendo o efeito da meta intensiva/ })).toBeVisible();
-  await expect(page.getByText('Atenção à interpretação')).toBeVisible();
-  await page.goto('/artigos/demo-001/aprofundamento?secao=quiz');
+  await page.getByRole('link', { name: 'Modo Interativo' }).click();
+  await expect(page).toHaveURL(/\/artigos\/demo-001\/interativo/);
+  await expect(page.getByRole('heading', { name: 'Explique o estudo com suas palavras' })).toBeVisible();
+  await page.goto('/artigos/demo-001/interativo?secao=quiz');
   await page.getByRole('radio', { name: /ritmo menor no grupo intensivo/ }).click();
   await page.getByRole('button', { name: 'Conferir resposta' }).click();
   await expect(page.getByText(/Você acertou\.|Resposta correta:/)).toBeVisible();
-  await page.goto('/artigos/demo-001/aprofundamento?secao=flashcards');
+  await page.goto('/artigos/demo-001/interativo?secao=flashcards');
   await page.getByRole('button', { name: 'Virar cartão' }).click();
   await expect(page.getByRole('button', { name: 'Ver pergunta' })).toBeVisible();
-  await page.getByRole('link', { name: 'Sair do modo aprofundamento' }).click();
+  await page.getByRole('link', { name: 'Sair do Modo Interativo' }).click();
   await expect(page).toHaveURL(/\/artigos\/demo-001$/);
 });
 

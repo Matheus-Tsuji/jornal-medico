@@ -146,7 +146,7 @@ function MobileAction() {
 function EditionStrip() {
   const path = useLocation().pathname;
   const me = useMe();
-  const hidden = /^\/(admin|entrar|cadastro|senha|boas-vindas|assinatura\/checkout|perfil\/(formacao|interesses))|\/aprofundamento$/.test(path);
+  const hidden = /^\/(admin|entrar|cadastro|senha|boas-vindas|assinatura\/checkout|perfil\/(formacao|interesses))|\/(aprofundamento|interativo)$/.test(path);
   // Mesma chave da capa (Jornal): uma requisição só, reaproveitada em todas as páginas.
   const q = useQuery({
     queryKey: ['edition', 'latest', me.data?.id ?? 'anon'],
@@ -171,7 +171,7 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
   const path = useLocation().pathname;
   const internal = path.startsWith('/admin'); // painel interno: sem a barra de seções (Figma 23–33). No artigo ela fica (pedido do Matheus, 2026-11-30).
   // Cadastro e modo aprofundamento: no celular o Figma mostra só o logo (sem Planos, menu nem barra de seções).
-  const lean = /^\/cadastro|^\/perfil\/(formacao|interesses)|\/aprofundamento$/.test(path); 
+  const lean = /^\/cadastro|^\/perfil\/(formacao|interesses)|\/(aprofundamento|interativo)$/.test(path); 
   return (
     <>
     <header className="border-b border-line bg-paper">

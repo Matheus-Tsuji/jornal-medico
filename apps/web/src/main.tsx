@@ -60,7 +60,8 @@ const router = createBrowserRouter([
       { path: '/edicoes', element: <Edicoes /> },
       { path: '/edicoes/:date', element: <Jornal /> },
       { path: '/artigos/:slug', element: <Artigo /> },
-      { path: '/artigos/:slug/aprofundamento', element: <Aprofundamento /> },
+      { path: '/artigos/:slug/interativo', element: <Aprofundamento /> },
+      { path: '/artigos/:slug/aprofundamento', element: <Aprofundamento /> }, // endereço antigo (modo aprofundamento)
       { path: '/areas/:area', element: <Explorar /> },
       { path: '/areas/:area/:subarea', element: <Explorar /> },
       { path: '/temas/:slug', element: <Explorar /> },

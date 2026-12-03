@@ -6,7 +6,7 @@ import { H, fakeProvider, login, setup, testConfig } from './helpers.ts';
 const demoAid = (db: import('../src/db/index.ts').Db) =>
   db.get<{ id: string; payload: string }>("SELECT a.id, a.payload FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE ar.slug = 'demo-001'")!;
 
-describe('modo aprofundamento', () => {
+describe('Modo Interativo (aprofundamento)', () => {
   it('o conteúdo fictício do DEMO-001 passa no validador e aparece na rota', async () => {
     const { app, db } = await setup();
     const a = demoAid(db);

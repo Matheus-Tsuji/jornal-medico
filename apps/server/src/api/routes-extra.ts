@@ -186,6 +186,18 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return { ok: true };
   });
 
+  // ---------- Artigo sem análise liberada (Figma canvas 14 · "Análise indisponível") ----------
+  // Só dados bibliográficos públicos (título, revista, data, DOI, link); nada da análise. Demonstração fica de fora.
+  app.get('/articles/:slug/basic', async (req) => {
+    const { slug } = slugParam.parse(req.params);
+    const r = db.get<Record<string, string | null>>(
+      `SELECT ar.slug, ar.original_title, ar.title_pt, ar.pub_date, ar.doi, ar.canonical_url, j.title AS journal, s.name AS source_name
+         FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id JOIN sources s ON s.id = ar.source_id WHERE ar.slug = ? AND ar.is_demo = 0`, slug);
+    if (!r) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    const url = r.canonical_url && /^https:\/\//.test(r.canonical_url) ? r.canonical_url : r.doi ? `https://doi.org/${r.doi}` : null;
+    return { slug: r.slug, title: r.title_pt ?? r.original_title, originalTitle: r.original_title, journal: r.journal, sourceName: r.source_name, pubDate: r.pub_date, doi: r.doi, url };
+  });
+
   // ---------- Imagem do artigo ----------
   app.get('/articles/:slug/image', async (req, reply) => {
     const { slug } = slugParam.parse(req.params);

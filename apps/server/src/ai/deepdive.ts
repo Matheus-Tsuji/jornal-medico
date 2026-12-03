@@ -42,7 +42,7 @@ function record(db: Db, task: string, model: string, version: string, u: Usage, 
 function checkCaps(db: Db, cfg: Config, task: string, maxPerDay: number) {
   const dayStart = new Date(Date.now() - 86_400_000).toISOString();
   const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ai_usage WHERE task = ? AND created_at > ?', task, dayStart)!.n;
-  if (n >= maxPerDay) throw new AppError(429, 'ai_daily_limit', 'Limite diário do modo aprofundamento atingido. Tente amanhã.');
+  if (n >= maxPerDay) throw new AppError(429, 'ai_daily_limit', 'Limite diário do Modo Interativo atingido. Tente amanhã.');
   const spent = (since: string) => db.get<{ s: number | null }>('SELECT SUM(cost_usd) AS s FROM ai_usage WHERE created_at > ?', since)!.s ?? 0;
   if ((cfg.AI_DAILY_BUDGET_USD && spent(dayStart) >= cfg.AI_DAILY_BUDGET_USD)
     || (cfg.AI_MONTHLY_BUDGET_USD && spent(new Date(Date.now() - 30 * 86_400_000).toISOString()) >= cfg.AI_MONTHLY_BUDGET_USD)) {
@@ -115,7 +115,7 @@ export function validateDeepDive(d: DeepDive, extraction: string, source: string
 
 /** Gera (ou devolve) o aprofundamento da análise. Bloqueado fica guardado com os erros, sem nova chamada. */
 export async function generateDeepDive(db: Db, cfg: Config, provider: AiProvider | null, analysisId: string): Promise<'ready' | 'blocked' | 'generating'> {
-  if (!aiReady(cfg, provider)) throw new AppError(503, 'ai_unavailable', 'O modo aprofundamento ainda não está disponível para este artigo.');
+  if (!aiReady(cfg, provider)) throw new AppError(503, 'ai_unavailable', 'O Modo Interativo ainda não está disponível para este artigo.');
   const now = nowIso();
   const claimed = db.tx(() => {
     const cur = db.get<{ status: string; updated_at: string; prompt_version: string | null }>('SELECT status, updated_at, prompt_version FROM deep_dives WHERE analysis_id = ?', analysisId);
@@ -144,7 +144,7 @@ export async function generateDeepDive(db: Db, cfg: Config, provider: AiProvider
     // Falha de rede ou do provedor: libera a trava para tentar de novo.
     db.run("DELETE FROM deep_dives WHERE analysis_id = ? AND status = 'generating'", analysisId);
     process.stdout.write(JSON.stringify({ t: nowIso(), level: 'warn', svc: 'deepdive', event: 'generate_failed', analysisId, error: String((e as Error)?.message ?? e).slice(0, 300) }) + '\n');
-    throw e instanceof AppError ? e : new AppError(502, 'ai_failed', 'Não foi possível preparar o modo aprofundamento agora. Tente de novo em instantes.');
+    throw e instanceof AppError ? e : new AppError(502, 'ai_failed', 'Não foi possível preparar o Modo Interativo agora. Tente de novo em instantes.');
   }
 }
 

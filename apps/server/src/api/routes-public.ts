@@ -260,7 +260,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
     const { slug } = slugParam.parse(req.params);
     const u = req.user;
     const detail = articleDetail(db, slug, { userId: u?.id, entitled: entitled(db, cfg, u), staff: !!u && u.role !== 'reader' });
-    if (detail.locked) throw new AppError(403, 'locked', 'O modo aprofundamento faz parte da análise completa, disponível para assinantes.');
+    if (detail.locked) throw new AppError(403, 'locked', 'O Modo Interativo faz parte da análise completa, disponível para assinantes.');
     const aid = visibleAnalysisIdsForArticles(db, [detail.id]).get(detail.id)!;
     return { aid, isDemo: detail.isDemo };
   };
@@ -272,7 +272,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
     if (d?.status === 'ready' && d.content) return { status: 'ready', content: d.content, model: d.model, promptVersion: d.promptVersion, createdAt: d.updatedAt, isDemo };
     if (d?.status === 'blocked') return { status: 'blocked', reason: 'O conteúdo gerado não passou na conferência automática (números ou linguagem fora da fonte) e aguarda a equipe editorial.' };
     // Estudos fictícios só têm o aprofundamento de demonstração já gravado; a IA não escreve sobre dados inventados.
-    if (isDemo) return { status: 'missing', canGenerate: false, reason: 'Este estudo de demonstração não tem modo aprofundamento.' };
+    if (isDemo) return { status: 'missing', canGenerate: false, reason: 'Este estudo de demonstração não tem Modo Interativo.' };
     return aiReady(cfg, provider)
       ? { status: 'missing', canGenerate: true, reason: null }
       : { status: 'missing', canGenerate: false, reason: 'A geração por IA ainda não está configurada neste ambiente.' };
@@ -285,7 +285,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.post('/articles/:slug/aprofundamento', deepLimit('generate', 10), async (req) => {
     const { aid, isDemo } = deepTarget(req);
-    if (isDemo) throw new AppError(400, 'demo', 'Este estudo de demonstração não tem modo aprofundamento.');
+    if (isDemo) throw new AppError(400, 'demo', 'Este estudo de demonstração não tem Modo Interativo.');
     return { status: await generateDeepDive(db, cfg, provider, aid) };
   });
   app.post('/articles/:slug/aprofundamento/explicacao', deepLimit('explain', 20), async (req) => {

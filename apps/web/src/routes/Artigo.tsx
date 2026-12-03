@@ -2,120 +2,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
-import { designLabels, type ArticleDetail, type EvidenceResultDto } from '@jm/contracts';
-import { api, ApiError, fmtCi, fmtDate, fmtDateTime, fmtNum, fmtP, fmtVal, useMe, useTopics } from '../lib/api';
+import { designLabels, type ArticleDetail, type DeepDiveDto } from '@jm/contracts';
+import { api, ApiError, fmtDate, fmtDateTime, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
 import { ErrorState, KeyResultPanel, Loading, StatusChips } from '../components/ui';
-import { EditorialNotice, type NoticeContent } from '../components/EditorialNotice';
+import { NoticeSequence, type SequenceNotice } from '../components/EditorialNotice';
 import { abntReference } from '../lib/abnt';
 import Comments from '../components/Comments';
-
-const locatorLabel: Record<string, string> = { title: 'título', abstract: 'abstract', result: 'resultados', table: 'tabela', section: 'seção do texto', metadata: 'metadados' };
-
-/** Linhas rótulo | valor num cartão claro (Figma: Desenho e população; Limitações, vieses e conflitos). */
-function FactTable({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="m-0 overflow-hidden rounded-sm bg-surface">
-      {rows.map(([k, v]) => (
-        <div key={k} className="grid gap-1 border-b border-line px-4 py-3 last:border-b-0 sm:grid-cols-[12.5rem_1fr] sm:gap-4">
-          <dt className="text-sm text-muted">{k}</dt>
-          <dd className="m-0">{v ?? <span className="text-muted">Não informado</span>}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-const subTitle = 'm-0 mt-5 mb-1 font-sans text-base font-semibold';
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="rule-top scroll-mt-20 py-8">
-      <h2 id={id} className="m-0 mb-3 font-serif text-2xl font-semibold">{title}</h2>
-      {children}
-    </section>
-  );
-}
+import ArticleIntegrated, { BiblioProfile } from '../components/ArticleIntegrated';
 
 const Missing = ({ children = 'Não informado no material disponível ou não se aplica a esse desenho de estudo.' }: { children?: ReactNode }) => <p className="m-0 text-muted italic">{children}</p>;
-const Text = ({ v }: { v: string | null | undefined }) => (v ? <p className="m-0 max-w-[68ch] leading-relaxed">{v}</p> : <Missing />);
-
-function ResultsTable({ results }: { results: EvidenceResultDto[] }) {
-  if (!results.length) return <Missing>Este tipo de publicação não traz resultados quantitativos estruturados (por exemplo, diretrizes e revisões narrativas).</Missing>;
-  return (
-    <div className="min-w-0">
-      <table role="table" className="results-table tnum w-full border-collapse text-left text-sm">
-        <caption className="sr-only">Resultados quantitativos reportados pelo estudo</caption>
-        <thead role="rowgroup">
-          <tr role="row" className="border-b-2 border-ink text-xs">
-            {['Desfecho', 'Medida', 'Estimativa', 'IC', 'p-valor', 'n', 'Origem'].map((h) => <th role="columnheader" key={h} scope="col" className="py-2 pr-3 font-semibold">{h}</th>)}
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          {results.map((r) => (
-            <tr role="row" key={r.id} className="border-b border-line align-top">
-              <th role="rowheader" scope="row" className="py-2 pr-3 font-medium">
-                {r.outcome}
-                <span className="block text-xs font-normal text-muted">
-                  {[{ primary: 'primário', secondary: 'secundário', safety: 'segurança', subgroup: 'subgrupo', other: 'outro', unknown: '' }[r.outcomeType], r.comparator && `vs ${r.comparator}`, r.timepoint, r.adjusted ? 'ajustado' : null].filter(Boolean).join(' · ')}
-                </span>
-              </th>
-              <td role="cell" className="py-2 pr-3"><span className="result-label" aria-hidden="true">Medida</span>{r.measure ?? '—'}</td>
-              <td role="cell" className="py-2 pr-3 font-semibold" title={r.estimateRaw ?? undefined}><span className="result-label" aria-hidden="true">Estimativa</span>{fmtVal(r.estimate, r.estimateRaw)}{r.estimate !== null && r.unit === '%' ? '%' : r.estimate !== null && r.unit ? ` ${r.unit}` : ''}</td>
-              <td role="cell" className="py-2 pr-3" title={r.confidenceInterval?.raw}><span className="result-label" aria-hidden="true">Intervalo de confiança</span>{r.confidenceInterval ? `${fmtNum(r.confidenceInterval.level)}%: ${fmtCi(r.confidenceInterval)}` : <span className="text-muted">não reportado</span>}</td>
-              <td role="cell" className="py-2 pr-3" title={r.pValue?.raw}><span className="result-label" aria-hidden="true">p-valor</span>{fmtP(r.pValue, r.pValue?.raw) ?? <span className="text-muted">não reportado</span>}</td>
-              <td role="cell" className="py-2 pr-3"><span className="result-label" aria-hidden="true">Amostra (n)</span>{r.sampleSize?.toLocaleString('pt-BR') ?? '—'}</td>
-              <td role="cell" className="py-2 text-xs text-muted"><span className="result-label" aria-hidden="true">Origem</span>{locatorLabel[r.evidenceRef.locator] ?? r.evidenceRef.locator}{r.missingReason ? ` · ${r.missingReason}` : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Gráfico de efeito: só com estimativa + IC reais, mesma família de medida. Eixo log para razões. */
-function EffectPlot({ results }: { results: EvidenceResultDto[] }) {
-  const rows = results.filter((r) => r.estimate !== null && r.confidenceInterval && (r.measureKind === 'ratio' || r.measureKind === 'difference'));
-  const kind = rows[0]?.measureKind;
-  const same = rows.filter((r) => r.measureKind === kind && (kind !== 'difference' || r.unit === rows[0]!.unit));
-  if (!kind || same.length === 0) return null;
-  const ratio = kind === 'ratio';
-  const t = (v: number) => (ratio ? Math.log(v) : v);
-  const vals = same.flatMap((r) => [r.confidenceInterval!.lower, r.confidenceInterval!.upper]).concat(ratio ? 1 : 0);
-  const lo = Math.min(...vals.map(t));
-  const hi = Math.max(...vals.map(t));
-  const pad = (hi - lo) * 0.1 || 0.1;
-  // posição horizontal em % da faixa do gráfico
-  const x = (v: number) => ((t(v) - lo + pad) / (hi - lo + 2 * pad)) * 100;
-  const nullV = ratio ? 1 : 0;
-  return (
-    <figure className="m-0 my-5" role="group" aria-label={`Gráfico de efeito com ${same.length} resultado(s); os mesmos dados estão na tabela acima.`}>
-      <div className="grid gap-3">
-        {same.map((r) => (
-          <div key={r.id} className="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]">
-            <p className="m-0 text-sm leading-snug font-medium">{r.outcome}</p>
-            <div className="relative h-6" aria-hidden>
-              <span className="absolute inset-y-0 border-l border-dashed border-muted/60" style={{ left: `${x(nullV)}%` }} />
-              <span className="absolute top-1/2 h-0.5 -translate-y-1/2 bg-accent" style={{ left: `${x(r.confidenceInterval!.lower)}%`, width: `${x(r.confidenceInterval!.upper) - x(r.confidenceInterval!.lower)}%` }} />
-              <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 bg-accent" style={{ left: `${x(r.estimate!)}%` }} />
-            </div>
-            <p className="tnum m-0 text-sm text-muted sm:text-right">
-              {r.measure ? `${r.measure} ` : ''}<strong className="text-ink">{fmtVal(r.estimate, r.estimateRaw)}</strong> ({fmtCi(r.confidenceInterval!)})
-            </p>
-          </div>
-        ))}
-        <div className="grid gap-x-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]" aria-hidden>
-          <span className="hidden sm:block" />
-          <div className="relative h-4 text-[0.7rem] text-muted"><span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `clamp(3.5rem, ${x(nullV)}%, calc(100% - 3.5rem))` }}>{ratio ? '1 = sem diferença' : '0 = sem diferença'}</span></div>
-        </div>
-      </div>
-      <figcaption className="mt-2 text-xs text-muted">
-        {ratio ? 'Medidas de razão em escala logarítmica.' : `Diferenças${same[0]!.unit ? ` em ${same[0]!.unit}` : ''}.`} Quadrado = estimativa; linha = intervalo de confiança. A linha tracejada não define “resultado verdadeiro”: leia com o desenho e as limitações.
-      </figcaption>
-    </figure>
-  );
-}
 
 function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () => void }) {
   const [msg, setMsg] = useState('');
@@ -170,7 +66,7 @@ function Actions({ a }: { a: ArticleDetail }) {
       ) : (
         <p className="m-0 border border-dashed border-line p-2 text-xs text-muted">Sem link original: item fictício de demonstração.</p>
       )}
-      {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
+      {!a.locked && <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-ghost" aria-pressed={!!a.bookmarked} onClick={() => !need() && save.mutate()} disabled={save.isPending}>
           {a.bookmarked ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
@@ -199,12 +95,50 @@ function Actions({ a }: { a: ArticleDetail }) {
   );
 }
 
+type Basic = { slug: string; title: string; originalTitle: string; journal: string | null; sourceName: string; pubDate: string | null; doi: string | null; url: string | null };
+/** Artigo existe, mas a análise ainda não foi liberada (Figma canvas 14 · "Análise indisponível"). */
+function AnaliseIndisponivel({ slug }: { slug: string }) {
+  const nav = useNavigate();
+  const b = useQuery({ queryKey: ['article-basic', slug], queryFn: () => api<Basic>(`/articles/${slug}/basic`), retry: false });
+  if (b.isLoading) return <div className="mx-auto max-w-6xl px-4"><Loading lines={4} /></div>;
+  if (!b.data) return <div className="mx-auto max-w-6xl px-4 py-10"><h1 className="font-serif text-3xl">Artigo não encontrado</h1><Link to="/jornal" className="link">Voltar ao jornal</Link></div>;
+  const d = b.data;
+  return (
+    <article className="mx-auto max-w-6xl px-4 pt-6 pb-12">
+      <header className="grid gap-2">
+        <h1 className="m-0 font-serif text-3xl leading-tight font-semibold text-balance sm:text-[2.6rem]">{d.title}</h1>
+        <p className="m-0 text-sm text-muted">{[d.sourceName.replace(/\s*\(.*\)$/, ''), d.pubDate && fmtDate(d.pubDate)].filter(Boolean).join(' · ')}</p>
+        {d.journal && <p className="m-0 text-sm text-muted italic">{d.journal}</p>}
+        <p className="m-0 text-xs text-muted">Informações bibliográficas · análise indisponível</p>
+      </header>
+      <details className="mt-5 rounded-lg border border-line bg-surface">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-sm font-semibold text-primary">Referências · DOI <ChevronDown size={14} aria-hidden /></summary>
+        <div className="grid gap-1 px-5 pb-4 text-sm"><p className="m-0">Título original: <span lang="en" className="italic">{d.originalTitle}</span></p>{d.doi && <p className="m-0">DOI: {d.doi}</p>}</div>
+      </details>
+      <section className="mt-6 grid justify-items-center gap-3 rounded-lg border border-line bg-surface px-6 py-10 text-center">
+        <h2 className="m-0 font-serif text-2xl font-semibold">Análise indisponível</h2>
+        <p className="m-0 text-muted">O INDI ainda precisa verificar se pode disponibilizar a análise desta publicação.</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-3">
+          {d.url && <a href={d.url} target="_blank" rel="noopener noreferrer" className="btn btn-primary no-underline">Abrir publicação original</a>}
+          <button type="button" className="btn btn-ghost" onClick={() => (window.history.length > 1 ? nav(-1) : nav('/jornal'))}>Voltar</button>
+        </div>
+      </section>
+    </article>
+  );
+}
+
 export default function Artigo() {
   const { slug = '' } = useParams();
   const prefs = useOutletContext<LayoutCtx>();
   const me = useMe();
   const topics = useTopics();
   const q = useQuery({ queryKey: ['article', slug, me.data?.id ?? 'anon'], queryFn: () => api<ArticleDetail>(`/articles/${slug}`) });
+  const deepQ = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!q.data && !q.data.locked, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
+  const qc = useQueryClient();
+  const gen = useMutation({ mutationFn: () => api(`/articles/${slug}/aprofundamento`, { method: 'POST' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['deep', slug] }) });
+  const canGen = deepQ.data?.status === 'missing' && deepQ.data.canGenerate && !!me.data;
+  useEffect(() => { if (canGen && gen.isIdle) gen.mutate(); }, [canGen, gen]);
+  const deep = deepQ.data?.status === 'ready' ? deepQ.data.content : null;
   const loggedRead = useRef<string | null>(null);
   useEffect(() => {
     if (q.data && me.data && loggedRead.current !== `${me.data.id}:${q.data.id}`) {
@@ -215,7 +149,7 @@ export default function Artigo() {
 
   if (q.isLoading) return <div className="mx-auto max-w-6xl px-4"><Loading lines={8} /></div>;
   if (q.error) {
-    if (q.error instanceof ApiError && q.error.status === 404) return <div className="mx-auto max-w-6xl px-4 py-10"><h1 className="font-serif text-3xl">Artigo não encontrado</h1><Link to="/jornal" className="link">Voltar ao jornal</Link></div>;
+    if (q.error instanceof ApiError && q.error.status === 404) return <AnaliseIndisponivel slug={slug} />;
     return <div className="mx-auto max-w-6xl px-4"><ErrorState error={q.error} retry={() => q.refetch()} /></div>;
   }
   const a = q.data!;
@@ -225,17 +159,23 @@ export default function Artigo() {
   let cur = topics.data?.find((x) => x.slug === t?.slug);
   while (cur) { chain.unshift({ slug: cur.slug, label: cur.label }); cur = topics.data?.find((x) => x.slug === cur!.parentSlug); }
 
-  const lastFix = a.corrections.at(-1);
-  const notice: NoticeContent | null = a.retractionStatus === 'retracted'
-    ? { id: `${a.id}:retracted`, context: 'Artigo científico', title: 'Esta publicação foi retratada', lead: 'A editora publicou um comunicado de retratação após a inclusão deste artigo no INDI.', status: 'Retratada', document: lastFix?.note ?? 'Comunicado de retratação da editora' }
-    : a.reviewStatus === 'corrected'
-      ? { id: `${a.id}:v${a.analysisVersion}`, context: 'Artigo científico', title: 'Esta análise foi atualizada', lead: 'Publicamos uma nova versão da análise depois da inclusão deste artigo no INDI.', status: `Nova versão (v${a.analysisVersion})`, document: lastFix ? `${fmtDate(lastFix.date)}: ${lastFix.note}` : 'Nota de correção da equipe editorial' }
-      : null;
-
+  // Avisos editoriais em sequência (Figma canvas 14): retratação primeiro (situação atual), depois as correções.
+  const orig = a.canonicalUrl ?? (a.doi ? `https://doi.org/${a.doi}` : null);
+  const fixes = [...a.corrections].reverse();
+  const notices: SequenceNotice[] = [
+    ...(a.retractionStatus === 'retracted' ? [{ id: `${a.id}:retracted`, tag: 'Mais recente', title: 'Esta publicação foi retratada', lead: 'A editora publicou um comunicado de retratação. Consulte o aviso oficial antes de utilizar esta publicação.', status: 'Situação atual: publicação retratada.', link: orig }] : []),
+    ...fixes.map((c, k) => ({
+      id: `${a.id}:fix:${c.date}`, tag: a.retractionStatus === 'retracted' || k > 0 ? 'Histórico' : 'Mais recente',
+      title: a.retractionStatus === 'retracted' ? 'Correção anterior à retratação' : 'Esta análise foi atualizada',
+      lead: `${fmtDate(c.date)}: ${c.note}`,
+      status: a.retractionStatus === 'retracted' ? 'Este aviso integra o histórico. A situação atual continua sendo publicação retratada.' : `Nova versão da análise (v${a.analysisVersion}).`,
+      link: orig,
+    })),
+  ];
 
   return (
     <article className="mx-auto max-w-6xl px-4 pb-10">
-      <EditorialNotice notice={notice} />
+      <NoticeSequence items={notices} />
       <nav aria-label="Trilha" className="scroll-x py-3 text-sm text-muted">
         <ol className="m-0 flex list-none gap-1.5 p-0 whitespace-nowrap">
           <li><Link to="/jornal" className="hover:underline">Jornal</Link></li>
@@ -269,12 +209,13 @@ export default function Artigo() {
               {a.pubDate && <span className="chip"><span className="sr-only">Publicado em </span>{fmtDate(a.pubDate)}</span>}
             </span>
             {a.journal && <p className="m-0 text-sm text-muted italic">{a.journal}</p>}
+            <p className="m-0 text-xs text-muted">Material consultado · {an?.inputScope === 'full_text' ? 'Texto integral autorizado' : 'Resumo científico'}</p>
           </header>
 
 
           <details id="sobre" className="publication-details mb-6 border-y border-line py-2">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
-              Sobre a publicação · autores, DOI e classificação
+              Sobre a publicação · autores e DOI
               <span className="publication-toggle ml-auto inline-flex items-center gap-1 text-xs font-normal text-muted">
                 <span className="publication-toggle-label" />
                 <ChevronDown size={14} aria-hidden />
@@ -304,7 +245,7 @@ export default function Artigo() {
           </details>
           <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:hidden">
             {a.canonicalUrl && <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>}
-            {!a.locked && <Link to={`/artigos/${a.slug}/aprofundamento`} className="btn btn-ghost no-underline"><GraduationCap size={16} aria-hidden /> Modo aprofundamento</Link>}
+            {!a.locked && <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost no-underline"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>}
           </div>
 
           {/* Imagem só quando o artigo tiver (comentário do Figma, 2026-11-30). */}
@@ -322,6 +263,7 @@ export default function Artigo() {
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 border-l-4 border-primary bg-primary-soft px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
             {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} evidence={a.evidence} design={a.studyDesign} /></div>}
+            <div className="mb-6"><BiblioProfile a={a} /></div>
             {an && <div className="mb-5 border-y border-line py-4">
               <h3 className="m-0 mb-3 font-serif text-2xl font-semibold">Limitações em destaque</h3>
               {an.limitations.length
@@ -345,44 +287,8 @@ export default function Artigo() {
             </div>
           )}
 
-          {/* Camada 2: análise aprofundada */}
-          {an && !prefs.quick && (
-            <div className="mt-6">
-              <Section id="contexto" title="Contexto e pergunta">
-                <h3 className="m-0 mb-1 font-sans text-base font-semibold">Contexto</h3><Text v={an.context} />
-                <h3 className={subTitle}>Objetivo</h3><Text v={an.objective} />
-              </Section>
-              <Section id="desenho" title="Desenho e população">
-                <FactTable rows={[
-                  ['Desenho', designLabels[an.studyDesign]],
-                  ['População', an.population.description],
-                  ['Amostra', an.population.sampleSize?.toLocaleString('pt-BR')],
-                  ['Seguimento', an.population.followUp],
-                  ['Intervenção / exposição', an.interventionOrExposure],
-                  ['Comparador', an.comparator],
-                ]} />
-                <h3 className={subTitle}>Métodos</h3><Text v={an.methods} />
-              </Section>
-              <Section id="resultados" title="Resultados">
-                <ResultsTable results={an.results} />
-                <EffectPlot results={an.results} />
-                <p className="m-0 mt-3 max-w-[68ch] text-xs text-muted">P-valor e intervalo de confiança são reportados por desfecho, como na fonte. O p-valor mede a compatibilidade dos dados com a hipótese nula sob os pressupostos do teste; não é a probabilidade de o resultado ser verdadeiro. Resultado não significativo não prova ausência de efeito.</p>
-              </Section>
-              <Section id="importancia" title="Importância clínica e aplicabilidade">
-                <Text v={an.clinicalImplications} />
-                <h3 className={subTitle}>A quem se aplica</h3><Text v={an.applicability} />
-                <p className="m-0 mt-3 text-xs text-muted">Conteúdo informativo. Não constitui recomendação de conduta para pacientes nem indica mudança de protocolo.</p>
-              </Section>
-              <Section id="limitacoes" title="Limitações, vieses e conflitos">
-                {an.limitations.length ? <ul className="m-0 grid list-none gap-4 p-0">{an.limitations.map((l) => <li key={l}>• {l}</li>)}</ul> : <Missing />}
-                <div className="mt-5"><FactTable rows={[
-                  ['Risco de viés', an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale : 'Não avaliado formalmente.'],
-                  ['Financiamento', an.funding],
-                  ['Conflitos de interesse', an.conflictsOfInterest],
-                ]} /></div>
-              </Section>
-            </div>
-          )}
+          {/* Camada 2 · Compreensão Científica Integrada (Figma canvas 14 · 10.9 V3.0). */}
+          {an && !prefs.quick && <ArticleIntegrated a={a} an={an} deep={deep} />}
           {an && prefs.quick && <p className="rule-top mt-6 pt-4 text-sm text-muted">Modo leitura rápida ativo. Recarregue a página para ver a análise aprofundada.</p>}
           {a.reviewStatus === 'ai_unreviewed' && (
             <p className="m-0 mt-6 border-l-2 border-warning bg-warning-soft px-3 py-2 text-xs text-warning">
