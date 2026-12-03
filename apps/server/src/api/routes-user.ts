@@ -253,6 +253,7 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       reports: db.all('SELECT article_id, message, status, created_at FROM error_reports WHERE user_id = ?', u.id),
       subscriptions: db.all('SELECT status, provider, current_period_end, created_at FROM subscriptions WHERE user_id = ?', u.id),
       comments: db.all('SELECT c.body, c.status, c.created_at, a.slug AS article_slug FROM article_comments c JOIN articles a ON a.id = c.article_id WHERE c.user_id = ?', u.id),
+      platformEvaluations: db.all('SELECT answers_json, nps, screenshot_filename, created_at FROM platform_evaluations WHERE user_id = ?', u.id),
       supportTickets: db.all('SELECT protocol, kind, category, lgpd_kind, subject, status, rating, created_at FROM support_tickets WHERE user_id = ?', u.id),
       supportMessages: db.all('SELECT t.protocol, m.author, m.body, m.created_at FROM support_messages m JOIN support_tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.created_at', u.id),
     };

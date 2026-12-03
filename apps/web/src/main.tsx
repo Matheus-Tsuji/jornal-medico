@@ -31,6 +31,7 @@ import { Loading } from './components/ui';
 
 const Monitor = lazy(() => import('./routes/Monitor'));
 const Admin = lazy(() => import('./routes/Admin'));
+const Avaliacao = lazy(() => import('./routes/Avaliacao'));
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -77,6 +78,8 @@ const router = createBrowserRouter([
       { path: '/historico', element: <Historico /> },
       { path: '/mais-lidos', element: <Navigate to="/jornal#em-alta" replace /> },
       { path: '/congressos', element: <Congressos /> },
+      // Formulário de avaliação (envia para POST /api/v1/platform-evaluations).
+      { path: '/avaliacao', element: <Suspense fallback={<Loading />}><Avaliacao /></Suspense> },
       { path: '/configuracoes', element: <Configuracoes /> },
       { path: '/assinatura', element: <Assinatura /> },
       { path: '/assinatura/sandbox', element: <Navigate to="/assinatura" replace /> },

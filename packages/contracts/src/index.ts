@@ -637,3 +637,39 @@ export const avatarInput = z.strictObject({
   dataBase64: z.string().min(4).max(Math.ceil(AVATAR_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
 });
 export interface ProfileListItem { id: string; displayName: string; headline: string | null; avatarUrl: string | null; isPublic: boolean }
+
+// ---------- Avaliação e sugestões da plataforma (Figma "Index Discovery" · "Avaliação e sugestões · uma pergunta por vez") ----------
+// Rota do backend: POST /api/v1/platform-evaluations (ver apps/server/src/api/routes-evaluation.ts).
+export const EVALUATION_ROUTE = '/platform-evaluations';
+export const EVALUATION_SCREENSHOT_MAX_BYTES = 1_000_000;
+const rating5 = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal('nao_sei')]);
+export const EVALUATION_IMPROVE = ['design', 'navegacao', 'busca', 'resumos', 'variedade', 'modo_interativo', 'quiz_flashcards_feynman', 'desempenho', 'personalizacao', 'preco', 'outros'] as const;
+export const EVALUATION_USEFUL = ['selecao_diaria', 'resumos', 'indicadores', 'busca', 'modo_interativo', 'quiz', 'flashcards', 'feynman', 'personalizacao'] as const;
+export const platformEvaluationInput = z.strictObject({
+  // 1 a 4 obrigatórias
+  q1Satisfaction: z.number().int().min(1).max(5),
+  q2Contribution: z.enum(['nao_contribui', 'pouco', 'moderado', 'muito', 'extremamente_util']),
+  q3Content: z.strictObject({ quality: rating5, clarity: rating5, reliability: rating5 }),
+  q4Improve: z.union([z.literal('nenhum'), z.array(z.enum(EVALUATION_IMPROVE)).min(1).max(EVALUATION_IMPROVE.length)]),
+  q4Other: z.string().trim().max(300).nullable().default(null),
+  // 5 a 10 opcionais (null = pulada)
+  q5Suggestion: z.string().trim().max(2000).nullable().default(null),
+  q6Useful: z.union([z.literal('nao_utilizei'), z.array(z.enum(EVALUATION_USEFUL)).min(1).max(EVALUATION_USEFUL.length)]).nullable().default(null),
+  q7FindOutside: z.enum(['muito_dificil', 'dificil', 'razoavel', 'facil', 'muito_facil']).nullable().default(null),
+  q8Problem: z.boolean().nullable().default(null),
+  q8Description: z.string().trim().max(2000).nullable().default(null),
+  q8Screenshot: z.strictObject({
+    filename: z.string().trim().min(1).max(120),
+    mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+    dataBase64: z.string().min(4).max(Math.ceil(EVALUATION_SCREENSHOT_MAX_BYTES / 3) * 4 + 8).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido.'),
+  }).nullable().default(null),
+  q9CostBenefit: z.enum(['muito_ruim', 'ruim', 'razoavel', 'bom', 'excelente', 'nao_assinante']).nullable().default(null),
+  q10Nps: z.number().int().min(0).max(10).nullable().default(null),
+  anonymous: z.boolean().default(true),
+});
+export type PlatformEvaluationInput = z.input<typeof platformEvaluationInput>;
+// Lembrete "avalie o sistema": a UI registra quando mostrou e o que a pessoa fez.
+export const evaluationReminderInput = z.strictObject({
+  trigger: z.enum(['saiu_do_artigo', 'voltou_para_hoje', 'intervalo_10min']),
+  action: z.enum(['mostrado', 'aceito', 'dispensado']),
+});

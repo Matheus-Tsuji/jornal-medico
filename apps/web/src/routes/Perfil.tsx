@@ -188,6 +188,7 @@ export default function Perfil() {
         <Tile to="/salvos" letter="S" title="Salvos" hint={`${saved.data?.items.length ?? 0} estudos guardados`} />
         <Tile to="/historico" letter="H" title="Histórico" hint={`${history.data?.items.length ?? 0} leituras`} />
         <Tile to="/configuracoes" letter="P" title="Preferências" hint="Temas, fontes e personalização" />
+        <Tile to="/avaliacao" letter="A" title="Avaliação e sugestões" hint="Ajude-nos a melhorar o Index Discovery" />
         <Tile to="/perfil/formacao" letter="F" title="Formação e experiência" hint="Graduação, especialidades e atuação" />
         <Tile to="/assinatura" letter="A" title="Assinatura" hint={u.entitled ? 'Plano ativo' : 'Conheça os planos'} />
       </section>

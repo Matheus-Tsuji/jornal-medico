@@ -310,3 +310,41 @@ test('planos e checkout em modo teste: cupom aplicado, boleto de teste e confirm
   await expect(page.getByRole('heading', { name: 'Assinatura confirmada' })).toBeVisible();
   await expect(page.getByText('Boleto (teste)')).toBeVisible();
 });
+
+test('avaliação e sugestões: uma pergunta por vez, envio anônimo e lembrete', async ({ page }) => {
+  // Lembrete ao sair de um artigo.
+  await page.goto('/jornal');
+  await page.locator('a[href^="/artigos/"]').first().click();
+  await expect(page).toHaveURL(/\/artigos\//);
+  await page.getByRole('link', { name: 'Hoje' }).first().click();
+  const reminder = page.getByRole('dialog', { name: 'Avalie o Index Discovery' });
+  await expect(reminder).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/avaliacao-lembrete.png` });
+  await reminder.getByRole('link', { name: 'Avaliar agora' }).click();
+
+  await expect(page).toHaveURL(/\/avaliacao$/);
+  await page.getByRole('button', { name: 'Começar' }).click();
+  await page.getByRole('button', { name: 'Próxima' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Escolha uma opção da escala.');
+  await page.getByText('Satisfeito', { exact: true }).click();
+  await page.getByRole('button', { name: 'Próxima' }).click();
+  await page.getByText('Contribui muito').click();
+  await page.getByRole('button', { name: 'Próxima' }).click();
+  await page.getByLabel('Qualidade científica: Bom').check({ force: true });
+  await page.getByLabel('Clareza dos resumos: Excelente').check({ force: true });
+  await page.getByLabel('Confiabilidade das informações: Não sei avaliar').check({ force: true });
+  await page.screenshot({ path: `${SHOTS}/avaliacao-p3.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Próxima' }).click();
+  await page.getByText('Busca e filtros de artigos').click();
+  await page.getByRole('button', { name: 'Próxima' }).click();
+  for (let i = 5; i <= 9; i++) await page.getByRole('button', { name: 'Pular pergunta' }).click();
+  await expect(page.getByText('Pergunta 10 de 10')).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'Nota de 0 a 10' }).getByText('9', { exact: true }).click();
+  await page.getByRole('button', { name: 'Enviar avaliação' }).click();
+  await expect(page.getByRole('heading', { name: 'Obrigado pela sua contribuição!' })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/avaliacao-obrigado.png` });
+
+  // Depois de avaliar, o lembrete não volta.
+  await page.getByRole('link', { name: 'Voltar para Hoje' }).click();
+  await expect(page.getByRole('dialog', { name: 'Avalie o Index Discovery' })).toHaveCount(0);
+});

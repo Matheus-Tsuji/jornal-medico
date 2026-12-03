@@ -21,6 +21,8 @@ const bodies: Record<string, z.ZodType> = {
   'post /api/v1/topics/{slug}/follow': c.followTopicInput,
   'post /api/v1/events/read': c.readEventInput,
   'post /api/v1/feedback': c.feedbackInput,
+  'post /api/v1/platform-evaluations': c.platformEvaluationInput,
+  'post /api/v1/platform-evaluations/reminder-events': c.evaluationReminderInput,
   'post /api/v1/reports': c.errorReportInput,
   'post /api/v1/billing/checkout': c.checkoutInput,
   'post /api/v1/admin/reviews/{id}/decision': c.reviewDecisionInput,

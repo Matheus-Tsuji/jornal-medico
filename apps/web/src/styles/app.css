@@ -500,3 +500,51 @@ button:not(:disabled), [role='button'], summary, label:has(> input[type='checkbo
 /* Campos nunca passam da largura da tela (o filtro do painel vazava a 360 px). */
 .input { max-width: 100%; }
 select.input { max-width: min(100%, calc(100vw - 2rem)); min-width: 0; }
+
+/* Avaliação e sugestões · uma pergunta por vez (Figma "Index Discovery"). */
+.ev-link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; min-height: 44px; }
+.ev-progress { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-top: .4rem; }
+.ev-progress span { height: 4px; border-radius: 2px; background: var(--color-line); }
+.ev-progress .is-done { background: var(--color-ink); }
+.ev-progress .is-current { background: var(--color-primary); }
+.ev-q { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ev-q.has-error { border-left: 3px solid var(--color-danger); padding-left: 1rem; }
+.ev-choice { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .6rem 1rem; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.ev-choice:hover { border-color: var(--color-muted); }
+.ev-choice.is-on { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.ev-choice.is-off { opacity: .5; cursor: not-allowed; }
+.ev-choice:has(input:focus-visible), .ev-face:has(input:focus-visible), .ev-cell:has(input:focus-visible), .ev-nps label:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--color-primary); }
+.ev-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1.5px solid var(--color-muted); background: var(--color-surface); }
+.ev-mark.radio { border-radius: 50%; }
+.ev-mark.radio > span { width: 8px; height: 8px; border-radius: 50%; background: var(--color-primary); }
+.ev-mark.checkbox { border-radius: 3px; }
+.ev-choice.is-on .ev-mark, .ev-cell .ev-mark:has(span) { border-color: var(--color-primary); }
+.ev-choice.is-on .ev-mark.checkbox { background: var(--color-primary); color: var(--color-on-primary); }
+.ev-face { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: 1rem .25rem; text-align: center; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); cursor: pointer; }
+.ev-face span { color: var(--color-ink); }
+.ev-face.is-on { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.ev-face.is-on span { color: var(--color-primary); font-weight: 600; }
+.ev-matrix { border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); }
+.ev-matrix th, .ev-matrix td { padding: .6rem .4rem; border-bottom: 1px solid var(--color-line); text-align: center; font-weight: 400; }
+.ev-matrix tr:last-child > * { border-bottom: 0; }
+.ev-matrix thead th b { display: block; }
+.ev-matrix thead th span { display: block; font-size: .7rem; color: var(--color-muted); }
+.ev-matrix tbody th { text-align: left; padding-left: 1rem; min-width: 9rem; }
+.ev-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 50%; cursor: pointer; }
+.ev-text { width: 100%; padding: .8rem 1rem; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font: inherit; resize: vertical; }
+.ev-text:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-soft); }
+.ev-reveal { animation: ev-reveal .2s cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes ev-reveal { from { opacity: 0; transform: translateY(-4px); } }
+.ev-file { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); }
+.ev-file-ico { display: inline-flex; padding: .5rem; border-radius: 6px; background: var(--color-line); }
+.ev-nps { display: grid; grid-template-columns: repeat(11, 1fr); gap: 6px; }
+.ev-nps label { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); cursor: pointer; }
+.ev-nps label.is-on { background: var(--color-ink); color: var(--color-paper); border-color: var(--color-ink); font-weight: 700; }
+@media (max-width: 639px) { .ev-nps { grid-template-columns: repeat(6, 1fr); } .ev-face span { font-size: .7rem; } }
+.ev-dialog { max-width: 460px; padding: 1.75rem; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-surface); color: var(--color-ink); }
+.ev-dialog[open] { animation: ev-dlg .2s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ev-dialog::backdrop { background: rgb(20 18 15 / .45); }
+@keyframes ev-dlg { from { opacity: 0; transform: translateY(8px); } }
+.ev-reminder { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 55; width: min(360px, calc(100vw - 2.5rem)); padding: 1.1rem 1.2rem; border: 1px solid var(--color-line); border-top: 3px solid var(--color-primary); border-radius: 8px; background: var(--color-surface); box-shadow: 0 14px 40px rgb(20 18 15 / .22); animation: ev-dlg .3s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ev-reminder-x { position: absolute; top: .4rem; right: .4rem; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; background: none; color: var(--color-muted); cursor: pointer; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .ev-reveal, .ev-dialog[open], .ev-reminder { animation-duration: .01s; } }

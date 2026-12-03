@@ -8,6 +8,7 @@ import { api, fmtLongDate, useConfig, useMe, useTopics } from '../lib/api';
 import ScrollRow from './ScrollRow';
 import { startSiteMotion } from '../lib/motion';
 import { useReadingPrefs } from '../lib/prefs';
+import EvaluationReminder from './EvaluationReminder';
 
 export type LayoutCtx = ReturnType<typeof useReadingPrefs>;
 
@@ -276,6 +277,7 @@ export default function Layout() {
         <div key={loc.pathname} className="page-enter"><Outlet context={prefs} /></div>
       </main>
       <Footer />
+      <EvaluationReminder />
     </>
   );
 }
