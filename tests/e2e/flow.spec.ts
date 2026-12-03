@@ -197,7 +197,7 @@ for (const width of [320, 360, 390, 768, 820, 1024, 1440]) {
         await expect(page.getByRole('heading', { name: 'Limitações em destaque' })).toBeVisible();
         const table = page.locator('table.results-table');
         expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-        await details.getByText('Sobre a publicação', { exact: false }).click();
+        await details.getByText('Ver detalhes da publicação', { exact: false }).click();
         await expect(details).toHaveAttribute('open', '');
         await expect(details.getByText('DEMO-001', { exact: false })).toBeVisible();
       }

@@ -5,7 +5,7 @@ import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDo
 import { designLabels, type ArticleDetail, type DeepDiveDto } from '@jm/contracts';
 import { api, ApiError, fmtDate, fmtDateTime, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
-import { ErrorState, KeyResultPanel, Loading, StatusChips } from '../components/ui';
+import { ErrorState, KeyResultPanel, Loading } from '../components/ui';
 import { NoticeSequence, type SequenceNotice } from '../components/EditorialNotice';
 import { abntReference } from '../lib/abnt';
 import Comments from '../components/Comments';
@@ -201,25 +201,18 @@ export default function Artigo() {
       <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_16.5rem]">
         <div className="article-reading min-w-0">
           <header className="grid gap-3 pb-6">
-            <p className="kicker m-0 text-muted">{designLabels[a.studyDesign]} · {a.publicationType}</p>
+            <p className="kicker m-0 text-primary">{designLabels[a.studyDesign]} · {a.publicationType}</p>
             <h1 className="m-0 font-serif text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-[2.6rem]">{a.headline}</h1>
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              <StatusChips a={a} />
-              <span className="chip" title="Base onde o estudo foi encontrado">{a.sourceName.replace(/\s*\(.*\)$/, '')}</span>
-              {a.pubDate && <span className="chip"><span className="sr-only">Publicado em </span>{fmtDate(a.pubDate)}</span>}
-            </span>
+            <p className="m-0 text-xs text-muted">{a.sourceName.replace(/\s*\(.*\)$/, '')}{a.pubDate && <> · <span className="sr-only">Publicado em </span>{fmtDate(a.pubDate)}</>}</p>
             {a.journal && <p className="m-0 text-sm text-muted italic">{a.journal}</p>}
             <p className="m-0 text-xs text-muted">Material consultado · {an?.inputScope === 'full_text' ? 'Texto integral autorizado' : 'Resumo científico'}</p>
           </header>
 
 
-          <details id="sobre" className="publication-details mb-6 border-y border-line py-2">
-            <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
-              Sobre a publicação · autores e DOI
-              <span className="publication-toggle ml-auto inline-flex items-center gap-1 text-xs font-normal text-muted">
-                <span className="publication-toggle-label" />
-                <ChevronDown size={14} aria-hidden />
-              </span>
+          <h2 className="m-0 mb-2 border-t border-line pt-3 text-base font-semibold">Sobre a publicação · autores e DOI</h2>
+          <details id="sobre" className="publication-details mb-6 rounded-md border border-line bg-surface px-4">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-xs font-semibold text-primary">
+              Ver detalhes da publicação <ChevronDown size={14} aria-hidden />
             </summary>
             <div className="grid gap-3 pb-3 pt-2">
             <p className="m-0 text-sm text-muted">Título original: <span lang="en" className="italic">{a.originalTitle}</span></p>
@@ -261,21 +254,16 @@ export default function Artigo() {
           {/* Camada 1: leitura rápida */}
           <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
-            {a.inShort && <p className="m-0 mb-4 border-l-4 border-primary bg-primary-soft px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
-            {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} evidence={a.evidence} design={a.studyDesign} /></div>}
+            {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
+            {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
             <div className="mb-6"><BiblioProfile a={a} /></div>
-            {an && <div className="mb-5 border-y border-line py-4">
-              <h3 className="m-0 mb-3 font-serif text-2xl font-semibold">Limitações em destaque</h3>
+            {an && <div className="mb-5 border-t border-line pt-6">
+              <h3 className="m-0 mb-3 font-serif text-2xl font-semibold text-primary">Limitações em destaque</h3>
               {an.limitations.length
-                ? <ul className="m-0 grid list-none gap-4 p-0">{an.limitations.slice(0, 2).map((l) => <li key={l}>• {l}</li>)}</ul>
+                ? <p className="m-0 leading-relaxed">{an.limitations.slice(0, 3).join(' ')}</p>
                 : <Missing>Limitações não informadas no material disponível.</Missing>}
-              {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-sm">Ver limitações, vieses e conflitos</a>}
+              {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-xs font-semibold">Ver limitações, vieses e conflitos ↓</a>}
             </div>}
-            <div className="prose-jm font-serif text-[1.08rem]"><p>{a.summary}</p></div>
-            <p className="m-0 text-xs text-muted">
-              {an?.inputScope === 'abstract_only' || a.accessStatus === 'abstract_only' ? 'Análise baseada somente no abstract.' : an?.inputScope === 'full_text' ? 'Análise baseada no texto integral autorizado.' : ''}
-            </p>
-
           </section>
 
 
