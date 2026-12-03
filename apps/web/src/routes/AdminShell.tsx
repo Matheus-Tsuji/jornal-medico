@@ -496,43 +496,7 @@ function Security() {
 
 
 // ---------- Fase 2: biblioteca, assinaturas, transações ----------
-const AN: Record<string, [string, string]> = {
-  in_review: ['Em revisão', 'bg-[#F6EACD] text-[#7C4E06]'], blocked: ['Bloqueada', 'bg-primary-soft text-primary'], rejected: ['Rejeitada', 'bg-primary-soft text-primary'],
-  published: ['Publicada', 'bg-success-soft text-success'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'],
-};
-const Chip = ({ k }: { k: string | null }) => { const c = (k && AN[k]) || ['Sem análise', 'bg-[#EAE3D4] text-muted']; return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${c[1]}`}>{c[0]}</span>; };
 export const H2 = ({ children, meta }: { children: React.ReactNode; meta?: React.ReactNode }) => <div className="flex items-end justify-between gap-3 border-b border-ink pb-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{children}</h2>{meta && <span className="text-[13px] font-medium text-muted">{meta}</span>}</div>;
-
-export function Library({ initial = '' }: { initial?: string }) {
-  const [q, setQ] = useState('');
-  const [st, setSt] = useState(initial);
-  const params = new URLSearchParams({ ...(q && { q }), ...(st && { status: st }) }).toString();
-  const r = useQuery({ queryKey: ['admin', 'library', params], queryFn: () => api<{ items: Record<string, string | number | null>[]; counts: { status: string | null; n: number }[] }>(`/admin/library${params ? `?${params}` : ''}`) });
-  const count = (k: string | null) => r.data?.counts.find((c) => c.status === k)?.n ?? 0;
-  const tabs: [string, string, number][] = [['', 'Todos', r.data?.counts.reduce((a, c) => a + c.n, 0) ?? 0], ['in_review', 'Em revisão', count('in_review')], ['published', 'Publicados', count('published')], ['blocked', 'Bloqueados', count('blocked')], ['none', 'Sem análise', count(null)]];
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <input type="search" className="input !w-80" placeholder="Buscar por título, DOI ou PMID" aria-label="Buscar artigos" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div role="tablist" aria-label="Situação" className="flex rounded-lg bg-[#EAE3D4] p-[3px]">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={st === k} type="button" onClick={() => setSt(k)} className={`rounded-md px-3 py-1.5 text-[13px] ${st === k ? 'bg-white font-semibold text-ink' : 'font-medium text-muted'}`}>{l} <span className="text-xs text-muted">{n}</span></button>)}</div>
-        <span className="ml-auto"><CsvButton name="biblioteca" rows={r.data?.items ?? []} cols={[['original_title', 'Título'], ['journal', 'Revista'], ['doi', 'DOI'], ['pmid', 'PMID'], ['pub_date', 'Publicação'], ['analysis_status', 'Análise']]} /></span>
-      </div>
-      {r.isLoading ? <Loading /> : r.error ? <ErrorState error={r.error} /> : !r.data!.items.length ? <p className="text-muted">Nenhum artigo com esses filtros.</p> : (
-        <table className="tnum w-full border-collapse text-left text-sm">
-          <thead><tr className="text-xs text-muted">{['Artigo', 'Fonte', 'Publicação', 'Análise', ''].map((h) => <th key={h} scope="col" className="pb-2 font-medium">{h}</th>)}</tr></thead>
-          <tbody>{r.data!.items.map((a) => (
-            <tr key={String(a.id)} className="border-t border-line align-top">
-              <td className="max-w-[460px] py-3"><span className="block font-semibold">{a.original_title}</span><span className="text-xs text-muted">{[a.journal, a.doi && `DOI ${a.doi}`, a.pmid && `PMID ${a.pmid}`].filter(Boolean).join(' · ')}{a.is_demo ? ' · fictício' : ''}{a.retraction_status !== 'none' ? ' · retratação' : ''}</span></td>
-              <td className="py-3 text-muted">{a.source}</td>
-              <td className="py-3 text-muted">{a.pub_date ? String(a.pub_date).slice(0, 10).split('-').reverse().join('/') : '—'}</td>
-              <td className="py-3"><Chip k={a.analysis_status as string | null} />{a.analysis_version ? <span className="ml-1 text-xs text-muted">v{a.analysis_version}</span> : null}</td>
-              <td className="py-3 text-right"><Link to={`/artigos/${a.slug}`} className="font-semibold text-primary no-underline">Abrir</Link></td>
-            </tr>))}</tbody>
-        </table>
-      )}
-    </>
-  );
-}
 
 const SUB: Record<string, [string, string]> = { active: ['Ativa', 'bg-success-soft text-success'], incomplete: ['Pendente', 'bg-[#F6EACD] text-[#7C4E06]'], past_due: ['Atrasada', 'bg-primary-soft text-primary'], canceled: ['Cancelada', 'bg-[#EAE3D4] text-muted'], trialing: ['Em teste', 'bg-[#EAE3D4] text-muted'] };
 const brl = (c: number | null) => (c === null || c === undefined ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(c / 100));

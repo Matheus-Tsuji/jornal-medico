@@ -78,26 +78,125 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
   });
 
   // ---------- Biblioteca de artigos (fase 2) ----------
+  // Biblioteca de artigos (Figma "Desktop · Biblioteca · Lista"): abas, filtros, paginação de 10 e colunas da tela.
+  const LIB_TABS: Record<string, string> = {
+    andamento: "la.status IN ('in_review','blocked')", agendados: '0', publicados: "la.status = 'published'", rejeitados: "la.status = 'rejected'",
+    arquivados: '0', retratados: "a.retraction_status <> 'none'", coletados: 'la.id IS NULL',
+  };
   app.get('/admin/library', async (req) => {
     requireRole(req, 'editor', 'admin');
-    const q = z.object({ q: z.string().trim().max(120).optional(), status: z.enum(['in_review', 'blocked', 'rejected', 'published', 'demo', 'none']).optional() }).parse(req.query);
+    const q = z.object({
+      q: z.string().trim().max(120).optional(), tab: z.enum(['todos', ...Object.keys(LIB_TABS)] as [string, ...string[]]).default('todos'),
+      area: z.string().max(80).optional(), journal: z.string().max(80).optional(), type: z.string().max(80).optional(),
+      days: z.coerce.number().int().min(1).max(3650).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1),
+      status: z.string().max(20).optional(),
+    }).parse(req.query);
+    const LA = `LEFT JOIN analyses la ON la.id = (SELECT x.id FROM analyses x WHERE x.article_id = a.id AND x.status <> 'superseded' ORDER BY x.version DESC LIMIT 1)`;
     const where: string[] = [];
-    const args: string[] = [];
-    if (q.q) { where.push('(a.original_title LIKE ? OR a.doi LIKE ? OR a.pmid = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, q.q); }
-    if (q.status === 'none') where.push('la.status IS NULL');
-    else if (q.status) { where.push('la.status = ?'); args.push(q.status); }
+    const args: (string | number)[] = [];
+    if (q.q) { where.push('(a.original_title LIKE ? OR a.title_pt LIKE ? OR a.authors LIKE ? OR a.doi LIKE ? OR a.pmid = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, `%${q.q}%`, `%${q.q}%`, q.q); }
+    if (q.area) { where.push('EXISTS (SELECT 1 FROM article_topics t JOIN topics tp ON tp.id = t.topic_id WHERE t.article_id = a.id AND (tp.id = ? OR tp.parent_id = ?))'); args.push(q.area, q.area); }
+    if (q.journal) { where.push('a.journal_id = ?'); args.push(q.journal); }
+    if (q.type) { where.push('a.publication_types LIKE ?'); args.push(`%"${q.type}"%`); }
+    if (q.days) { where.push('a.created_at >= ?'); args.push(new Date(Date.now() - q.days * 86_400_000).toISOString()); }
+    if (q.status === 'blocked') where.push("la.status = 'blocked'");
+    const base = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const tabWhere = q.tab === 'todos' ? base : `${base ? `${base} AND` : 'WHERE'} ${LIB_TABS[q.tab]}`;
+    const total = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM articles a ${LA} ${tabWhere}`, ...args)!.n;
     const items = db.all(
-      `SELECT a.id, a.slug, a.original_title, a.doi, a.pmid, a.pub_date, a.triage_status, a.retraction_status, a.is_demo, s.name AS source, j.title AS journal,
-         la.status AS analysis_status, la.version AS analysis_version
-       FROM articles a JOIN sources s ON s.id = a.source_id LEFT JOIN journals j ON j.id = a.journal_id
-       LEFT JOIN analyses la ON la.id = (SELECT x.id FROM analyses x WHERE x.article_id = a.id AND x.status <> 'superseded' ORDER BY x.version DESC LIMIT 1)
-       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY COALESCE(a.pub_date, a.created_at) DESC LIMIT 200`,
-      ...args,
+      `SELECT a.id, a.slug, a.original_title, a.title_pt, a.authors, a.doi, a.pmid, a.canonical_url, a.publication_types, a.created_at, a.retraction_status, a.is_demo,
+         j.title AS journal,
+         (SELECT jc.stratum FROM journal_classifications jc WHERE jc.journal_id = a.journal_id ORDER BY jc.cycle DESC LIMIT 1) AS stratum,
+         la.id AS analysis_id, la.status AS analysis_status, la.version AS analysis_version,
+         (SELECT COALESCE(u.display_name, u.email) FROM editorial_reviews er JOIN users u ON u.id = er.reviewer_id WHERE er.analysis_id = la.id ORDER BY er.created_at DESC LIMIT 1) AS reviewer,
+         (SELECT er.decision FROM editorial_reviews er WHERE er.analysis_id = la.id ORDER BY er.created_at DESC LIMIT 1) AS decision,
+         (SELECT COUNT(*) FROM read_events r WHERE r.article_id = a.id) AS reads
+       FROM articles a LEFT JOIN journals j ON j.id = a.journal_id ${LA}
+       ${tabWhere} ORDER BY a.created_at DESC LIMIT 10 OFFSET ?`,
+      ...args, (q.page - 1) * 10,
     );
-    const counts = db.all<{ status: string | null; n: number }>(
-      `SELECT la.status, COUNT(*) AS n FROM articles a LEFT JOIN analyses la ON la.id = (SELECT x.id FROM analyses x WHERE x.article_id = a.id AND x.status <> 'superseded' ORDER BY x.version DESC LIMIT 1) GROUP BY la.status`,
+    const counts = Object.fromEntries([['todos', base], ...Object.entries(LIB_TABS).map(([k, w]) => [k, `${base ? `${base} AND` : 'WHERE'} ${w}`])].map(([k, w]) =>
+      [k, db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM articles a ${LA} ${w}`, ...args)!.n]));
+    const options = {
+      areas: db.all("SELECT id, label_pt AS label FROM topics WHERE level = 'area' ORDER BY label_pt"),
+      journals: db.all('SELECT j.id, j.title AS label FROM journals j WHERE EXISTS (SELECT 1 FROM articles a WHERE a.journal_id = j.id) ORDER BY j.title LIMIT 200'),
+      types: db.all<{ t: string }>("SELECT DISTINCT je.value AS t FROM articles a, json_each(a.publication_types) je ORDER BY t LIMIT 60").map((r) => r.t),
+    };
+    return { items, total, page: q.page, counts, options };
+  });
+
+  // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.
+  app.get('/admin/review-queue', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const q = z.object({ tab: z.enum(['pendentes', 'minhas', 'segunda', 'juridico', 'hoje']).default('pendentes'), q: z.string().trim().max(120).optional(), area: z.string().max(80).optional(), type: z.string().max(80).optional() }).parse(req.query);
+    const today = new Date().toISOString().slice(0, 10);
+    const TAB: Record<string, [string, string[]]> = {
+      pendentes: ["a.status IN ('in_review','blocked')", []],
+      minhas: ['EXISTS (SELECT 1 FROM editorial_reviews er WHERE er.analysis_id = a.id AND er.reviewer_id = ?)', [u.id]],
+      segunda: ['0', []], juridico: ['0', []],
+      hoje: ['EXISTS (SELECT 1 FROM editorial_reviews er WHERE er.analysis_id = a.id AND er.created_at >= ?)', [today]],
+    };
+    const where: string[] = []; const args: string[] = [];
+    if (q.q) { where.push('(ar.original_title LIKE ? OR ar.title_pt LIKE ? OR ar.doi LIKE ? OR ar.pmid = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, `%${q.q}%`, q.q); }
+    if (q.area) { where.push('EXISTS (SELECT 1 FROM article_topics t JOIN topics tp ON tp.id = t.topic_id WHERE t.article_id = ar.id AND (tp.id = ? OR tp.parent_id = ?))'); args.push(q.area, q.area); }
+    if (q.type) { where.push('ar.publication_types LIKE ?'); args.push(`%"${q.type}"%`); }
+    const FROM = 'FROM analyses a JOIN articles ar ON ar.id = a.article_id';
+    const w = (t: string) => `WHERE ${[TAB[t]![0], ...where].join(' AND ')}`;
+    const counts = Object.fromEntries(Object.keys(TAB).map((t) => [t, db.get<{ n: number }>(`SELECT COUNT(*) AS n ${FROM} ${w(t)}`, ...TAB[t]![1], ...args)!.n]));
+    const items = db.all(
+      `SELECT a.id, a.status, a.created_at, a.validation, a.is_demo, a.editorial_priority, json_extract(a.payload, '$.reviewFlags') AS flags,
+         CASE WHEN a.is_demo = 1 THEN json_extract(a.payload, '$.editorialHeadline') ELSE COALESCE(ar.title_pt, ar.original_title) END AS headline,
+         ar.publication_types, ar.retraction_status,
+         (SELECT tp.label_pt FROM article_topics t JOIN topics tp ON tp.id = t.topic_id WHERE t.article_id = ar.id AND tp.level = 'area' LIMIT 1) AS area,
+         (SELECT COALESCE(us.display_name, us.email) FROM editorial_reviews er JOIN users us ON us.id = er.reviewer_id WHERE er.analysis_id = a.id ORDER BY er.created_at DESC LIMIT 1) AS reviewer
+       ${FROM} ${w(q.tab)} ORDER BY CASE a.status WHEN 'blocked' THEN 0 ELSE 1 END, a.created_at ASC LIMIT 100`,
+      ...TAB[q.tab]![1], ...args,
     );
-    return { items, counts };
+    const areas = db.all("SELECT id, label_pt AS label FROM topics WHERE level = 'area' ORDER BY label_pt");
+    return { items, counts, areas };
+  });
+
+  // Integridade científica (Figma "Integridade científica · Alertas"): junta retratações, erratas, relatos de leitores,
+  // bloqueios da validação automática e possíveis duplicatas. Situação: aberto, em investigação ou resolvido.
+  app.get('/admin/integrity', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    type Alert = { id: string; kind: string; article: string; slug: string | null; problem: string; source: string; at: string; severity: 'Grave' | 'Moderada' | 'Leve'; state: 'Aberto' | 'Em investigação' | 'Resolvido'; action: string; to: string };
+    const alerts: Alert[] = [];
+    const corrected = (articleId: string, kind: string) => !!db.get('SELECT 1 FROM article_corrections WHERE article_id = ? AND kind = ?', articleId, kind);
+    for (const a of db.all<{ id: string; slug: string; t: string; rs: string; at: string }>(
+      "SELECT id, slug, COALESCE(title_pt, original_title) AS t, retraction_status AS rs, COALESCE(retraction_checked_at, updated_at) AS at FROM articles WHERE retraction_status <> 'none'")) {
+      const retr = a.rs === 'retracted';
+      alerts.push({ id: `r-${a.id}`, kind: retr ? 'retracao' : 'errata', article: a.t, slug: a.slug, problem: retr ? 'Retratação' : 'Errata da fonte', source: 'Crossref', at: a.at,
+        severity: retr ? 'Grave' : 'Moderada', state: corrected(a.id, retr ? 'retraction' : 'correction') ? 'Resolvido' : 'Aberto', action: retr ? 'Despublicar e emitir nota' : 'Comparar com a versão publicada', to: `/artigos/${a.slug}` });
+    }
+    for (const e of db.all<{ id: string; slug: string; t: string; message: string; status: string; created_at: string }>(
+      'SELECT e.id, ar.slug, COALESCE(ar.title_pt, ar.original_title) AS t, e.message, e.status, e.created_at FROM error_reports e JOIN articles ar ON ar.id = e.article_id')) {
+      alerts.push({ id: `e-${e.id}`, kind: 'relato', article: e.t, slug: e.slug, problem: `Relato de leitor · ${e.message.slice(0, 80)}`, source: 'Leitor', at: e.created_at, severity: 'Moderada',
+        state: e.status === 'investigating' ? 'Em investigação' : e.status === 'open' ? 'Aberto' : 'Resolvido', action: 'Conferir o trecho citado', to: '/admin/relatos' });
+    }
+    for (const b of db.all<{ id: string; t: string; slug: string; validation: string; created_at: string }>(
+      "SELECT a.id, COALESCE(ar.title_pt, ar.original_title) AS t, ar.slug, a.validation, a.created_at FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE a.status = 'blocked'")) {
+      const v = (JSON.parse(b.validation || '[]') as string[])[0] ?? 'Bloqueada pela validação';
+      alerts.push({ id: `b-${b.id}`, kind: 'validacao', article: b.t, slug: b.slug, problem: v, source: 'Verificação automática', at: b.created_at, severity: 'Moderada', state: 'Aberto', action: 'Revisar a análise', to: `/admin/revisao/${b.id}` });
+    }
+    for (const d of db.all<{ id: string; t: string; o: string; reason: string; status: string; created_at: string }>(
+      'SELECT d.id, COALESCE(a1.title_pt, a1.original_title) AS t, COALESCE(a2.title_pt, a2.original_title) AS o, d.reason, d.status, d.created_at FROM duplicate_candidates d JOIN articles a1 ON a1.id = d.article_id JOIN articles a2 ON a2.id = d.other_article_id')) {
+      alerts.push({ id: `d-${d.id}`, kind: 'duplicidade', article: `${d.t} e ${d.o}`, slug: null, problem: 'Possível duplicidade', source: 'Verificação automática', at: d.created_at, severity: 'Leve', state: d.status === 'open' ? 'Aberto' : 'Resolvido', action: 'Mesclar ou descartar', to: '/admin/biblioteca' });
+    }
+    alerts.sort((x, y) => y.at.localeCompare(x.at));
+    const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const month = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const open = alerts.filter((a) => a.state !== 'Resolvido');
+    return {
+      alerts,
+      kpis: {
+        open: open.length, severe: open.filter((a) => a.severity === 'Grave').length,
+        retractions: alerts.filter((a) => a.kind === 'retracao').length, retractionsWeek: alerts.filter((a) => a.kind === 'retracao' && a.at >= week).length,
+        errata30: alerts.filter((a) => a.kind === 'errata' && a.at >= month).length,
+        notes: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM article_corrections')!.n,
+        notesYear: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM article_corrections WHERE created_at >= ?', `${new Date().getFullYear()}-01-01`)!.n,
+      },
+    };
   });
 
   // ---------- Financeiro: assinaturas e transações (fase 2; gateway em modo de teste) ----------

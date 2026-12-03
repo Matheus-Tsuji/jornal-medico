@@ -106,6 +106,12 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await page.goto('/admin/biblioteca');
   await expect(page.getByRole('heading', { name: 'Biblioteca de artigos', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab', { name: /Todos/ })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/admin-biblioteca.png`, fullPage: true });
+  for (const [path, tab] of [['/admin/revisao', /Pendentes/], ['/admin/integridade', /Abertos/], ['/admin/congressos', /Próximos/], ['/admin/edicoes', /Mês/]] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/admin-${path.split('/')[2]}.png`, fullPage: true });
+  }
   await page.goto('/admin/assinaturas');
   await expect(page.getByText('MRR (ativas)')).toBeVisible();
   await page.goto('/admin/avaliacoes');

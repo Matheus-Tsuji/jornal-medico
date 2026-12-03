@@ -1,0 +1,486 @@
+// Seção 02 — Editorial, copiada do Figma "Telas Jornal Médico (Copy Tsuji)", página Dashboard.
+// Layout fixo; só os dados mudam. Ação sem backend aparece desabilitada com o motivo, nunca finge que funcionou.
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type CongressDto } from '@jm/contracts';
+import { Drawer } from './AdminShell';
+import { ChevronLeft, ChevronRight, Info, SlidersHorizontal, Archive, ArrowRight, Ban, CalendarDays, ChevronDown, Columns2, Copy, Download, ExternalLink, Eye, History, ListFilter, MoreVertical, Plus, Search, Send, Trash2, Upload } from 'lucide-react';
+import { api, fmtDateTime } from '../lib/api';
+import { ErrorState, Loading } from '../components/ui';
+
+type Row = Record<string, string | number | null>;
+const int = (v: number) => new Intl.NumberFormat('pt-BR').format(v);
+const ddmm = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '—');
+const NOT_YET = 'Ainda não implementado no servidor';
+
+const TYPES: Record<string, string> = {
+  'Randomized Controlled Trial': 'Ensaio clínico', 'Clinical Trial': 'Ensaio clínico', 'Meta-Analysis': 'Metanálise', 'Systematic Review': 'Revisão sistemática',
+  'Observational Study': 'Estudo observacional', 'Cohort Studies': 'Coorte', 'Review': 'Revisão', 'Case Reports': 'Relato de caso', 'Journal Article': 'Artigo',
+  'Comparative Study': 'Estudo comparativo', 'Multicenter Study': 'Estudo multicêntrico', 'Practice Guideline': 'Diretriz', 'Guideline': 'Diretriz', 'Editorial': 'Editorial', 'Letter': 'Carta',
+};
+const studyType = (json: string | null) => { const list = JSON.parse(json || '[]') as string[]; const k = list.find((t) => TYPES[t] && t !== 'Journal Article') ?? list[0]; return k ? (TYPES[k] ?? k) : 'Tipo não informado'; };
+
+// Estado editorial e validação na linguagem do Figma.
+function editorial(r: Row): [string, string] {
+  if (r.retraction_status !== 'none') return ['Retratado', 'text-primary'];
+  switch (r.analysis_status) {
+    case 'published': return ['Publicado', 'bg-success-soft text-success'];
+    case 'in_review': return ['Aguardando revisão', 'bg-[#F6EACD] text-[#7C4E06]'];
+    case 'blocked': return ['Bloqueado', 'bg-primary-soft text-primary'];
+    case 'rejected': return ['Rejeitado', 'bg-[#EAE3D4] text-muted'];
+    case 'demo': return ['Demonstração', 'bg-[#EAE3D4] text-muted'];
+    default: return ['Coletado', 'bg-[#EAE3D4] text-muted'];
+  }
+}
+function validation(r: Row): [string, string] {
+  if (r.retraction_status !== 'none') return ['Em investigação', 'text-primary'];
+  if (r.decision === 'approve') return ['Aprovada', 'bg-success-soft text-success'];
+  if (r.decision === 'reject') return ['Reprovada', 'bg-primary-soft text-primary'];
+  if (r.decision === 'request_changes') return ['Correção pedida', 'bg-[#F6EACD] text-[#7C4E06]'];
+  if (r.analysis_status === 'in_review' || r.analysis_status === 'blocked') return ['Pendente', 'bg-[#EAE3D4] text-muted'];
+  return ['—', 'bg-[#EAE3D4] text-muted'];
+}
+const Pill = ({ c }: { c: [string, string] }) => <span className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-medium whitespace-nowrap ${c[1]}`}>{c[0]}</span>;
+
+export function LibraryActions() {
+  return (
+    <>
+      <button type="button" className="btn btn-ghost" disabled title={NOT_YET}><Upload size={16} aria-hidden /> Importar</button>
+      <button type="button" className="btn btn-primary" disabled title={NOT_YET}><Plus size={16} aria-hidden /> Novo artigo</button>
+    </>
+  );
+}
+
+const TABS: [string, string][] = [['todos', 'Todos'], ['andamento', 'Em andamento'], ['agendados', 'Agendados'], ['publicados', 'Publicados'], ['rejeitados', 'Rejeitados'], ['arquivados', 'Arquivados'], ['retratados', 'Retratados'], ['coletados', 'Só coletados']];
+const PERIODS: [string, string][] = [['', 'Coleta: tudo'], ['7', 'Coleta: 7 dias'], ['30', 'Coleta: 30 dias'], ['90', 'Coleta: 90 dias'], ['365', 'Coleta: 12 meses']];
+
+export function Library({ status }: { status?: string }) {
+  const [tab, setTab] = useState('todos');
+  const [q, setQ] = useState('');
+  const [f, setF] = useState({ area: '', journal: '', type: '', days: '' });
+  const [page, setPage] = useState(1);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const params = new URLSearchParams(Object.entries({ tab, q, ...f, page: String(page), status: status ?? '' }).filter(([, v]) => v)).toString();
+  const r = useQuery({ queryKey: ['admin', 'library', params], queryFn: () => api<{ items: Row[]; total: number; counts: Record<string, number>; options: { areas: { id: string; label: string }[]; journals: { id: string; label: string }[]; types: string[] } }>(`/admin/library?${params}`), placeholderData: (p) => p });
+  useEffect(() => { setPage(1); setSel(new Set()); }, [tab, q, f.area, f.journal, f.type, f.days]);
+  const d = r.data;
+  const rows = d?.items ?? [];
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const exportSel = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const pick = rows.filter((x) => sel.has(String(x.id)));
+    const csv = ['Título;DOI;PMID;Revista;Estado;Leituras', ...pick.map((x) => [x.title_pt || x.original_title, x.doi, x.pmid, x.journal, editorial(x)[0], x.reads].map(esc).join(';'))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); a.download = 'artigos-selecionados.csv'; a.click(); URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="grid gap-6">
+      <div role="tablist" aria-label="Situação" className="flex gap-6 overflow-x-auto border-b border-line">
+        {TABS.map(([k, l]) => (
+          <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px flex shrink-0 items-baseline gap-1.5 border-b-2 pb-3 text-[15px] ${tab === k ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+            {l}<span className={`tnum text-xs ${tab === k ? 'text-primary' : ''}`}>{d ? int(d.counts[k] ?? 0) : '…'}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex h-10 w-[280px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Título, autor, DOI ou PMID" aria-label="Buscar artigos" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <Select label="Especialidade" value={f.area} onChange={(v) => setF({ ...f, area: v })} options={d?.options.areas.map((o) => [o.id, o.label]) ?? []} />
+        <Select label="Revista" value={f.journal} onChange={(v) => setF({ ...f, journal: v })} options={d?.options.journals.map((o) => [o.id, o.label]) ?? []} />
+        <Select label="Tipo de estudo" value={f.type} onChange={(v) => setF({ ...f, type: v })} options={d?.options.types.map((t) => [t, TYPES[t] ?? t]) ?? []} />
+        <label className="relative flex h-10 items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface pr-8 pl-3 text-sm"><CalendarDays size={16} aria-hidden /><select aria-label="Período de coleta" className="appearance-none bg-transparent outline-none" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })}>{PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><ChevronDown size={16} aria-hidden className="pointer-events-none absolute right-2.5" /></label>
+        {(f.area || f.journal || f.type || f.days) && <button type="button" className="flex h-10 items-center gap-1.5 px-2 text-sm font-medium text-primary" onClick={() => setF({ area: '', journal: '', type: '', days: '' })}><ListFilter size={16} aria-hidden />Limpar filtros</button>}
+      </div>
+
+      {sel.size > 0 && (
+        <div className="flex flex-wrap items-center gap-5 rounded-lg bg-[#1C1A17] px-4 py-2.5 text-sm text-[#F4EFE3]">
+          <strong>{sel.size} {sel.size === 1 ? 'selecionado' : 'selecionados'}</strong>
+          <button type="button" className="flex items-center gap-1.5 font-medium" onClick={exportSel}><Download size={16} aria-hidden />Exportar</button>
+          <button type="button" className="flex items-center gap-1.5 font-medium opacity-50" disabled title={NOT_YET}><Send size={16} aria-hidden />Encaminhar para revisão</button>
+          <button type="button" className="flex items-center gap-1.5 font-medium opacity-50" disabled title={NOT_YET}><Archive size={16} aria-hidden />Arquivar</button>
+          <span className="ml-auto text-xs text-[#AAA192]">Publicar e excluir não aparecem em massa</span>
+          <button type="button" className="font-semibold" onClick={() => setSel(new Set())}>Limpar seleção</button>
+        </div>
+      )}
+
+      {r.isLoading ? <Loading /> : r.error ? <ErrorState error={r.error} /> : (
+        <div className="overflow-x-auto">
+          <table className="tnum w-full min-w-[980px] border-collapse text-left text-sm">
+            <thead><tr className="border-b border-line text-[13px] text-muted">
+              <th scope="col" className="w-8 pb-3"><span className="sr-only">Selecionar</span></th>
+              {['Artigo', 'Tipo · classificação', 'Estado editorial', 'Validação', 'Responsável', 'Leituras', ''].map((h) => <th key={h} scope="col" className={`pb-3 font-medium ${h === 'Leituras' ? 'text-right' : ''}`}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {!rows.length && <tr><td colSpan={8} className="py-16 text-center text-muted">Nenhum artigo nesta aba com esses filtros.</td></tr>}
+              {rows.map((a) => {
+                const id = String(a.id); const on = sel.has(id); const authors = JSON.parse(String(a.authors || '[]')) as string[];
+                return (
+                  <tr key={id} className={`border-b border-line align-middle ${on ? 'bg-[#F1E2DF]' : ''}`}>
+                    <td className="py-4"><input type="checkbox" className="size-4 accent-[#7A1E2C]" checked={on} onChange={() => toggle(id)} aria-label={`Selecionar ${a.original_title}`} /></td>
+                    <td className="max-w-[420px] py-4 pr-4">
+                      <span className="block font-semibold">{a.title_pt || a.original_title}</span>
+                      <span className="block text-[13px] text-muted">{[a.journal ?? 'Revista não informada', authors[0] && `${authors[0]}${authors.length > 1 ? ' et al.' : ''}`].filter(Boolean).join(' · ')}</span>
+                      <span className="block text-[13px] text-muted">{[a.doi && `DOI ${a.doi}`, a.pmid && `PMID ${a.pmid}`, `coletado em ${ddmm(String(a.created_at))}`].filter(Boolean).join(' · ')}{a.is_demo ? ' · fictício' : ''}</span>
+                    </td>
+                    <td className="py-4 pr-4"><span className="block">{studyType(a.publication_types as string)}</span><span className="block text-[13px] text-muted">{a.stratum ? `Qualis ${a.stratum}` : 'sem classificação'}</span></td>
+                    <td className="py-4 pr-4"><Pill c={editorial(a)} /></td>
+                    <td className="py-4 pr-4"><Pill c={validation(a)} /></td>
+                    <td className="py-4 pr-4 text-[13px] text-muted">{a.reviewer ?? (a.analysis_id ? 'Agente de IA' : '—')}</td>
+                    <td className="py-4 pr-2 text-right font-medium">{Number(a.reads) ? int(Number(a.reads)) : '—'}</td>
+                    <td className="py-4 text-right"><RowMenu a={a} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {d && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="m-0 text-sm text-muted">{d.total ? `${(page - 1) * 10 + 1}–${Math.min(page * 10, d.total)} de ${int(d.total)}` : '0 artigos'} · ordenado por data de coleta, mais recente primeiro</p>
+          <div className="flex gap-2"><button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button><button type="button" className="btn btn-ghost" disabled={page * 10 >= d.total} onClick={() => setPage(page + 1)}>Próxima</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <label className="relative flex h-10 w-[170px] items-center rounded-lg border border-[#C8BEAA] bg-surface pr-8 pl-3 text-sm">
+      <select aria-label={label} className="w-full appearance-none truncate bg-transparent outline-none" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{label}</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <ChevronDown size={16} aria-hidden className="pointer-events-none absolute right-2.5" />
+    </label>
+  );
+}
+
+function RowMenu({ a }: { a: Row }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [open]);
+  const original = a.canonical_url ? String(a.canonical_url) : a.doi ? `https://doi.org/${a.doi}` : a.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/` : null;
+  const item = 'flex min-h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm no-underline text-ink hover:bg-[#EAE3D4]';
+  const off = `${item} cursor-not-allowed text-[#B8AF9F] hover:bg-transparent`;
+  return (
+    <div ref={ref} className="relative inline-block">
+      <button type="button" aria-label="Mais ações" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="grid size-8 place-items-center rounded-md text-muted hover:bg-[#EAE3D4]"><MoreVertical size={18} aria-hidden /></button>
+      {open && (
+        <div role="menu" className="menu-pop absolute top-full right-0 z-30 mt-1 w-[272px] rounded-xl border border-line bg-surface p-1.5 shadow-[0_8px_24px_rgba(28,26,23,0.16)]">
+          {a.analysis_id ? <Link role="menuitem" to={`/admin/revisao/${a.analysis_id}`} className={item}><ArrowRight size={16} aria-hidden />Abrir</Link> : <span className={off} title="Artigo ainda sem análise"><ArrowRight size={16} aria-hidden />Abrir</span>}
+          <Link role="menuitem" to={`/artigos/${a.slug}`} className={item}><Eye size={16} aria-hidden />Ver como leitor</Link>
+          {original ? <a role="menuitem" href={original} target="_blank" rel="noreferrer" className={item}><ExternalLink size={16} aria-hidden />Artigo original</a> : <span className={off}><ExternalLink size={16} aria-hidden />Artigo original</span>}
+          <span className={off} title={NOT_YET}><Copy size={16} aria-hidden />Duplicar rascunho</span>
+          <span className={off} title={NOT_YET}><History size={16} aria-hidden />Histórico de versões</span>
+          <span className={off} title={NOT_YET}><Columns2 size={16} aria-hidden />Comparar versões</span>
+          <hr className="my-1.5 border-line" />
+          <span className={off} title={NOT_YET}><Ban size={16} aria-hidden />Despublicar</span>
+          <span className={off} title={NOT_YET}><Archive size={16} aria-hidden />Arquivar</span>
+          <span className={off} title="Só rascunho nunca publicado"><Trash2 size={16} aria-hidden />Excluir · só rascunho nunca publicado</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ---------- Revisão médica · Fila ----------
+type QRow = { id: string; status: string; created_at: string; validation: string; flags: string | null; headline: string; publication_types: string; retraction_status: string; area: string | null; reviewer: string | null; is_demo: number };
+const RTABS: [string, string][] = [['pendentes', 'Pendentes'], ['minhas', 'Minhas'], ['segunda', 'Segunda revisão'], ['juridico', 'Jurídico'], ['hoje', 'Concluídas hoje']];
+const prio = (r: QRow, risks: string[]): ['Alta' | 'Média' | 'Baixa', string] =>
+  r.status === 'blocked' || r.retraction_status !== 'none' ? ['Alta', 'bg-primary-soft text-primary'] : risks.length ? ['Média', 'bg-[#F6EACD] text-[#7C4E06]'] : ['Baixa', 'bg-[#EAE3D4] text-muted'];
+const age = (iso: string, now: number) => { const h = Math.floor((now - Date.parse(iso)) / 3_600_000); return h < 1 ? 'agora' : h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`; };
+const STATE: Record<string, [string, string]> = { blocked: ['Bloqueada', 'bg-primary-soft text-primary'], in_review: ['Em revisão', 'bg-[#F6EACD] text-[#7C4E06]'], published: ['Publicada', 'bg-success-soft text-success'], rejected: ['Rejeitada', 'bg-[#EAE3D4] text-muted'], superseded: ['Substituída', 'bg-[#EAE3D4] text-muted'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'] };
+
+export function ReviewActions() {
+  return <button type="button" className="btn btn-ghost" disabled title={NOT_YET}><SlidersHorizontal size={16} aria-hidden /> Regras do checklist</button>;
+}
+
+export function ReviewQueue() {
+  const [tab, setTab] = useState('pendentes');
+  const [q, setQ] = useState('');
+  const [area, setArea] = useState('');
+  const [risk, setRisk] = useState('');
+  const [who, setWho] = useState('');
+  const [order, setOrder] = useState('prazo');
+  const [page, setPage] = useState(1);
+  const [now] = useState(() => Date.now());
+  const params = new URLSearchParams(Object.entries({ tab, q, area }).filter(([, v]) => v)).toString();
+  const r = useQuery({ queryKey: ['admin', 'review-queue', params], queryFn: () => api<{ items: QRow[]; counts: Record<string, number>; areas: { id: string; label: string }[] }>(`/admin/review-queue?${params}`), placeholderData: (p) => p });
+  useEffect(() => setPage(1), [tab, q, area, risk, who, order]);
+  const rows = (r.data?.items ?? []).map((x) => { const risks = [...(JSON.parse(x.validation || '[]') as string[]), ...(JSON.parse(x.flags || '[]') as string[])]; return { ...x, risks, p: prio(x, risks) }; })
+    .filter((x) => (risk === 'com' ? x.risks.length : risk === 'sem' ? !x.risks.length : true) && (who === 'sem' ? !x.reviewer : who ? x.reviewer === who : true))
+    .sort((a, b) => order === 'prioridade' ? ['Alta', 'Média', 'Baixa'].indexOf(a.p[0]) - ['Alta', 'Média', 'Baixa'].indexOf(b.p[0]) : order === 'recentes' ? b.created_at.localeCompare(a.created_at) : a.created_at.localeCompare(b.created_at));
+  const people = [...new Set((r.data?.items ?? []).map((x) => x.reviewer).filter(Boolean))] as string[];
+  const shown = rows.slice((page - 1) * 8, page * 8);
+  return (
+    <div className="grid gap-6">
+      <div role="tablist" aria-label="Fila" className="flex gap-6 overflow-x-auto border-b border-line">
+        {RTABS.map(([k, l]) => (
+          <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px flex shrink-0 items-baseline gap-1.5 border-b-2 pb-3 text-[15px] ${tab === k ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+            {l}<span className={`tnum text-xs ${tab === k ? 'text-primary' : ''}`}>{r.data ? int(r.data.counts[k] ?? 0) : '…'}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex h-10 w-[280px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Título, DOI ou PMID" aria-label="Buscar na fila" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <Select label="Especialidade" value={area} onChange={setArea} options={r.data?.areas.map((o) => [o.id, o.label]) ?? []} />
+        <Select label="Risco" value={risk} onChange={setRisk} options={[['com', 'Com risco apontado'], ['sem', 'Nenhum risco apontado']]} />
+        <Select label="Responsável" value={who} onChange={setWho} options={[['sem', 'Sem responsável'], ...people.map((p) => [p, p] as [string, string])]} />
+        <span className="ml-auto"><Select label="Ordenar" value={order} onChange={(v) => setOrder(v || 'prazo')} options={[['prazo', 'Ordenar: mais antigas'], ['prioridade', 'Ordenar: prioridade'], ['recentes', 'Ordenar: mais recentes']]} /></span>
+      </div>
+      {r.isLoading ? <Loading /> : r.error ? <ErrorState error={r.error} /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+            <thead><tr className="border-b border-line text-[13px] text-muted">{['Prioridade', 'Artigo', 'Risco identificado', 'Esperando', 'Responsável', 'Estado'].map((h) => <th key={h} scope="col" className="pb-3 font-medium">{h}</th>)}</tr></thead>
+            <tbody>
+              {!shown.length && <tr><td colSpan={6} className="py-16 text-center text-muted">{tab === 'segunda' || tab === 'juridico' ? 'Essa etapa do fluxo ainda não existe no servidor; nada chega aqui por enquanto.' : 'Nada nesta fila agora.'}</td></tr>}
+              {shown.map((x) => {
+                const st = x.status === 'in_review' && !x.reviewer ? ['Não iniciada', 'bg-[#EAE3D4] text-muted'] as [string, string] : STATE[x.status] ?? [x.status, ''];
+                return (
+                  <tr key={x.id} className="border-b border-line hover:bg-[#EFE8DA]">
+                    <td className="py-3.5 pr-3"><Pill c={x.p} /></td>
+                    <td className="max-w-[360px] py-3.5 pr-4"><Link to={`/admin/revisao/${x.id}`} className="block font-semibold text-ink no-underline hover:underline">{x.headline}</Link><span className="block text-[13px] text-muted">{x.area ?? 'Sem especialidade'} · {studyType(x.publication_types)}{x.is_demo ? ' · fictício' : ''}</span></td>
+                    <td className="max-w-[260px] py-3.5 pr-4"><span className="flex items-center gap-2"><span className={`size-2 shrink-0 rounded-full ${x.status === 'blocked' ? 'bg-primary' : x.risks.length ? 'bg-[#B7791F]' : 'bg-success'}`} /><span className="truncate" title={x.risks.join(' · ')}>{x.risks[0] ?? 'Nenhum risco apontado'}</span></span></td>
+                    <td className={`py-3.5 pr-4 ${now - Date.parse(x.created_at) > 86_400_000 ? 'text-primary' : 'text-muted'}`}>{age(x.created_at, now)}</td>
+                    <td className="py-3.5 pr-4"><span className="flex items-center gap-2"><span className="grid size-6 place-items-center rounded-full bg-[#EAE3D4] text-[10px] font-semibold text-muted">{x.reviewer ? x.reviewer.slice(0, 2).toUpperCase() : '—'}</span>{x.reviewer ?? 'Sem responsável'}</span></td>
+                    <td className="py-3.5"><Pill c={st} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {r.data && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="m-0 text-sm text-muted">{shown.length} de {int(rows.length)}</p>
+          <div className="flex gap-2"><button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button><button type="button" className="btn btn-ghost" disabled={page * 8 >= rows.length} onClick={() => setPage(page + 1)}>Próxima</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Integridade científica · Alertas ----------
+type Alert = { id: string; kind: string; article: string; slug: string | null; problem: string; source: string; at: string; severity: string; state: string; action: string; to: string };
+const SEV: Record<string, string> = { Grave: 'bg-primary-soft text-primary', Moderada: 'bg-[#F6EACD] text-[#7C4E06]', Leve: 'bg-[#EAE3D4] text-muted' };
+const STA: Record<string, string> = { 'Em investigação': 'bg-[#F6EACD] text-[#7C4E06]', Aberto: 'bg-[#EAE3D4] text-muted', Resolvido: 'bg-success-soft text-success' };
+const KIND: [string, string][] = [['retracao', 'Retratação'], ['errata', 'Errata da fonte'], ['relato', 'Relato de leitor'], ['validacao', 'Validação automática'], ['duplicidade', 'Possível duplicidade']];
+
+export function IntegrityActions() {
+  return <Link to="/admin/relatos" className="btn btn-ghost"><History size={16} aria-hidden /> Histórico de correções</Link>;
+}
+
+export function Integrity() {
+  const r = useQuery({ queryKey: ['admin', 'integrity'], queryFn: () => api<{ alerts: Alert[]; kpis: Record<string, number> }>('/admin/integrity') });
+  const [tab, setTab] = useState('abertos');
+  const [kind, setKind] = useState(''); const [sev, setSev] = useState(''); const [src, setSrc] = useState('');
+  if (r.isLoading) return <Loading />;
+  if (r.error) return <ErrorState error={r.error} />;
+  const { alerts, kpis } = r.data!;
+  const inTab = (a: Alert, t: string) => (t === 'abertos' ? a.state === 'Aberto' : t === 'investigacao' ? a.state === 'Em investigação' : t === 'resolvidos' ? a.state === 'Resolvido' : true);
+  const rows = alerts.filter((a) => inTab(a, tab) && (!kind || a.kind === kind) && (!sev || a.severity === sev) && (!src || a.source === src));
+  const tabs: [string, string][] = [['abertos', 'Abertos'], ['investigacao', 'Em investigação'], ['resolvidos', 'Resolvidos'], ['todos', 'Todos']];
+  const exportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = ['Artigo;Problema;Fonte;Identificado;Gravidade;Situação;Ação', ...rows.map((a) => [a.article, a.problem, a.source, a.at, a.severity, a.state, a.action].map(esc).join(';'))].join('\r\n');
+    const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); el.download = 'integridade.csv'; el.click(); URL.revokeObjectURL(el.href);
+  };
+  return (
+    <div className="grid gap-6">
+      <div className="grid grid-cols-2 border-y border-line md:grid-cols-5">
+        {[['Alertas abertos', kpis.open, `${int(kpis.severe ?? 0)} graves`], ['Retratações monitoradas', kpis.retractions, `${int(kpis.retractionsWeek ?? 0)} nova(s) esta semana`], ['Erratas e correções', kpis.errata30, 'das fontes, em 30 dias'], ['Notas públicas emitidas', kpis.notes, `${int(kpis.notesYear ?? 0)} em ${new Date().getFullYear()}`], ['Tempo até resolver', null, 'sem medição: o sistema não grava quando o alerta é resolvido']].map(([l, v, sub], i) => (
+          <div key={l as string} className={`grid gap-1 px-4 py-4 ${i ? 'md:border-l md:border-line' : 'pl-0'}`}>
+            <p className="m-0 text-[13px] text-muted">{l}</p>
+            <p className={`tnum m-0 font-serif text-[28px] leading-tight font-semibold ${v === null ? 'text-[#B8AF9F]' : ''}`}>{v === null ? '—' : int(v as number)}</p>
+            <p className="m-0 text-xs text-muted">{sub}</p>
+          </div>
+        ))}
+      </div>
+      <div role="tablist" aria-label="Situação" className="flex gap-6 border-b border-line">
+        {tabs.map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px flex items-baseline gap-1.5 border-b-2 pb-3 text-[15px] ${tab === k ? 'border-ink font-semibold' : 'border-transparent text-muted hover:text-ink'}`}>{l}<span className={`tnum text-xs ${tab === k ? 'text-primary' : ''}`}>{alerts.filter((a) => inTab(a, k)).length}</span></button>)}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Select label="Tipo de alerta" value={kind} onChange={setKind} options={KIND} />
+        <Select label="Gravidade" value={sev} onChange={setSev} options={[['Grave', 'Grave'], ['Moderada', 'Moderada'], ['Leve', 'Leve']]} />
+        <Select label="Fonte do alerta" value={src} onChange={setSrc} options={[...new Set(alerts.map((a) => a.source))].map((x) => [x, x])} />
+        <button type="button" className="btn btn-ghost ml-auto" onClick={exportCsv} disabled={!rows.length}><Download size={16} aria-hidden /> Exportar</button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+          <thead><tr className="border-b border-line text-[13px] text-muted">{['Artigo afetado', 'Problema', 'Fonte do alerta', 'Identificado', 'Gravidade', 'Situação', 'Ação recomendada'].map((h) => <th key={h} scope="col" className="pb-3 pr-3 font-medium">{h}</th>)}</tr></thead>
+          <tbody>
+            {!rows.length && <tr><td colSpan={7} className="py-16 text-center text-muted">Nenhum alerta nesta aba.</td></tr>}
+            {rows.map((a) => (
+              <tr key={a.id} className={`border-b border-line ${a.severity === 'Grave' && a.state !== 'Resolvido' ? 'bg-[#EFE8DA]' : ''}`}>
+                <td className="max-w-[240px] py-3.5 pr-3 font-semibold">{a.slug ? <Link to={`/artigos/${a.slug}`} className="text-ink no-underline hover:underline">{a.article}</Link> : a.article}</td>
+                <td className="max-w-[220px] py-3.5 pr-3">{a.problem}</td>
+                <td className="py-3.5 pr-3 text-muted">{a.source}</td>
+                <td className="tnum py-3.5 pr-3 text-muted whitespace-nowrap">{fmtDateTime(a.at)}</td>
+                <td className="py-3.5 pr-3"><Pill c={[a.severity, SEV[a.severity] ?? '']} /></td>
+                <td className="py-3.5 pr-3"><Pill c={[a.state, STA[a.state] ?? '']} /></td>
+                <td className="py-3.5"><Link to={a.to} className="font-medium text-primary no-underline hover:underline">{a.action}</Link></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] p-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><p className="m-0 font-semibold">Monitoramos atualizações das fontes, não da literatura toda</p><p className="m-0 text-muted">Retratações e erratas chegam pelo Crossref e pelas revistas. O que não for sinalizado lá depende de relatos dos leitores e da revisão médica.</p></div></div>
+    </div>
+  );
+}
+
+// ---------- Edições · Calendário ----------
+type Ed = { edition_date: string; status: string; items: number; is_demo: number; version: number; number: number };
+const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const ED: Record<string, [string, string]> = { published: ['Publicada', 'bg-success-soft text-success'], draft: ['Rascunho', 'bg-[#F6EACD] text-[#7C4E06]'], superseded: ['Substituída', 'bg-[#EAE3D4] text-muted'] };
+
+export function EditionCalendar({ items, date, onPick }: { items: Ed[]; date: string; onPick: (d: string) => void }) {
+  const [view, setView] = useState<'mes' | 'semana' | 'lista'>('mes');
+  const [ym, setYm] = useState(() => [Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1] as [number, number]);
+  const [y, m] = ym;
+  const byDate = new Map<string, Ed>();
+  for (const e of items.filter((x) => !x.is_demo)) if (!byDate.has(e.edition_date)) byDate.set(e.edition_date, e);
+  const first = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  const len = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const cells = Array.from({ length: Math.ceil((first + len) / 7) * 7 }, (_, i) => { const d = new Date(Date.UTC(y, m, i - first + 1)); return { iso: d.toISOString().slice(0, 10), day: d.getUTCDate(), out: d.getUTCMonth() !== m }; });
+  const weekStart = cells.findIndex((c) => c.iso === date);
+  const shown = view === 'semana' ? cells.slice(Math.max(0, weekStart - (weekStart % 7)), Math.max(0, weekStart - (weekStart % 7)) + 7) : cells;
+  const move = (k: number) => setYm(([yy, mm]) => (mm + k < 0 ? [yy - 1, 11] : mm + k > 11 ? [yy + 1, 0] : [yy, mm + k]));
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn btn-ghost" onClick={() => move(-1)}><ChevronLeft size={16} aria-hidden />Anterior</button>
+        <h2 className="m-0 min-w-[200px] text-center font-serif text-[22px] font-semibold">{MONTHS[m]} de {y}</h2>
+        <button type="button" className="btn btn-ghost" onClick={() => move(1)}>Próximo<ChevronRight size={16} aria-hidden /></button>
+        <div role="tablist" aria-label="Visualização" className="ml-auto flex rounded-lg bg-[#EAE3D4] p-[3px]">
+          {([['mes', 'Mês'], ['semana', 'Semana'], ['lista', 'Lista']] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`rounded-md px-3 py-1.5 text-[13px] ${view === k ? 'bg-white font-semibold shadow-sm' : 'font-medium text-muted'}`}>{l}</button>)}
+        </div>
+      </div>
+      {view === 'lista' ? (
+        <table className="tnum w-full border-collapse text-left text-sm">
+          <thead><tr className="border-b border-line text-[13px] text-muted">{['Data', 'Nº', 'Versão', 'Situação', 'Estudos'].map((h) => <th key={h} scope="col" className="pb-3 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{!items.length ? <tr><td colSpan={5} className="py-12 text-center text-muted">Nenhuma edição montada ainda.</td></tr> : items.map((e) => (
+            <tr key={`${e.edition_date}-${e.version}-${e.is_demo}`} className="cursor-pointer border-b border-line hover:bg-[#EFE8DA]" onClick={() => onPick(e.edition_date)}>
+              <td className="py-3">{e.edition_date.split('-').reverse().join('/')}</td><td className="py-3">{e.number}</td><td className="py-3">v{e.version}</td><td className="py-3"><Pill c={ED[e.status] ?? [e.status, '']} />{e.is_demo ? <span className="ml-2 text-xs text-muted">demonstração</span> : null}</td><td className="py-3">{e.items}</td>
+            </tr>))}</tbody>
+        </table>
+      ) : (
+        <div className="grid grid-cols-7 gap-2">
+          {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => <p key={d} className="m-0 pb-1 text-[13px] text-muted">{d}</p>)}
+          {shown.map((c) => {
+            const e = byDate.get(c.iso);
+            const st: [string, string] = e ? ED[e.status] ?? [e.status, ''] : c.iso > today ? ['Vazia', 'bg-[#EAE3D4] text-muted'] : ['Sem edição', 'bg-[#EAE3D4] text-muted'];
+            return (
+              <button key={c.iso} type="button" onClick={() => onPick(c.iso)} className={`grid min-h-[86px] content-start gap-1.5 rounded-lg border p-2.5 text-left transition-colors ${c.iso === date ? 'border-2 border-ink' : 'border-line'} ${c.out ? 'bg-[#EFE8DA] text-[#B8AF9F]' : 'bg-surface hover:bg-white'}`}>
+                <span className="tnum text-sm font-semibold">{c.day}</span>
+                {!c.out && <><span className="justify-self-start"><Pill c={st} /></span>{e && <span className="text-xs text-muted">{e.items} estudo(s)</span>}</>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] p-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><p className="m-0 font-semibold">Uma edição por dia às 06:00</p><p className="m-0 text-muted">Clique num dia para ver a prévia, montar o rascunho e publicar. Pausa editorial ainda não é configurável no servidor.</p></div></div>
+    </div>
+  );
+}
+
+// ---------- Congressos e eventos ----------
+const CSTATUS: Record<string, [string, string]> = { confirmado: ['Verificado', 'bg-success-soft text-success'], adiado: ['Adiado', 'bg-[#F6EACD] text-[#7C4E06]'], cancelado: ['Cancelado', 'bg-primary-soft text-primary'] };
+const MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const range = (a: string, b: string) => { const [ay, am, ad] = a.split('-').map(Number); const [by, bm, bd] = b.split('-').map(Number); return a === b ? `${ad} ${MON[am! - 1]} ${ay}` : am === bm && ay === by ? `${ad}–${bd} ${MON[am! - 1]} ${ay}` : `${ad} ${MON[am! - 1]} – ${bd} ${MON[bm! - 1]} ${by}`; };
+const blank = { name: '', area: '', startsOn: '', endsOn: '', location: '', siteUrl: '', source: '', status: 'confirmado', statusDocument: '' };
+
+export function CongressActions({ onNew }: { onNew: () => void }) {
+  return <button type="button" className="btn btn-primary" onClick={onNew}><Plus size={16} aria-hidden /> Novo congresso</button>;
+}
+
+export function Congresses({ creating, onDone }: { creating: boolean; onDone: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['admin', 'congresses'], queryFn: () => api<{ items: CongressDto[] }>('/congresses?past=1') });
+  const [tab, setTab] = useState('proximos');
+  const [area, setArea] = useState('');
+  const [view, setView] = useState<'lista' | 'calendario'>('lista');
+  const [edit, setEdit] = useState<CongressDto | null>(null);
+  const [f, setF] = useState(blank);
+  const [now] = useState(() => new Date().toISOString().slice(0, 10));
+  const open = creating || !!edit;
+  useEffect(() => { if (creating) setF(blank); }, [creating]);
+  const close = () => { setEdit(null); onDone(); };
+  const save = useMutation({
+    mutationFn: () => { const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null }; return edit ? api(`/admin/congresses/${edit.id}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body }); },
+    onSuccess: () => { close(); void qc.invalidateQueries(); },
+  });
+  const del = useMutation({ mutationFn: (id: string) => api(`/admin/congresses/${id}`, { method: 'DELETE' }), onSuccess: () => { close(); void qc.invalidateQueries(); } });
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorState error={q.error} />;
+  const all = q.data!.items;
+  const inTab = (c: CongressDto, t: string) => (t === 'proximos' ? c.endsOn >= now && c.status !== 'cancelado' : t === 'passados' ? c.endsOn < now : c.status !== 'confirmado');
+  const rows = all.filter((c) => inTab(c, tab) && (!area || c.area === area)).sort((a, b) => (tab === 'passados' ? b.startsOn.localeCompare(a.startsOn) : a.startsOn.localeCompare(b.startsOn)));
+  const field = (k: keyof typeof blank, label: string, type = 'text') => <label className="grid gap-1 text-sm font-medium">{label}<input type={type} className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
+  const startEdit = (c: CongressDto) => { setEdit(c); setF({ name: c.name, area: c.area, startsOn: c.startsOn, endsOn: c.endsOn, location: c.location ?? '', siteUrl: c.siteUrl, source: c.source ?? '', status: c.status, statusDocument: c.statusDocument ?? '' }); };
+  const byMonth = rows.reduce<Record<string, CongressDto[]>>((acc, c) => { (acc[c.startsOn.slice(0, 7)] ??= []).push(c); return acc; }, {});
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="tablist" aria-label="Período" className="flex rounded-lg bg-[#EAE3D4] p-[3px]">
+          {[['proximos', 'Próximos'], ['passados', 'Passados'], ['alterados', 'Adiados e cancelados']].map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k!)} className={`rounded-md px-3 py-1.5 text-[13px] ${tab === k ? 'bg-white font-semibold shadow-sm' : 'font-medium text-muted'}`}>{l} <span className="tnum text-xs text-muted">{all.filter((c) => inTab(c, k!)).length}</span></button>)}
+        </div>
+        <span className="ml-auto"><Select label="Especialidade" value={area} onChange={setArea} options={[...new Set(all.map((c) => c.area))].sort().map((a) => [a, a])} /></span>
+        <div role="tablist" aria-label="Visualização" className="flex rounded-lg bg-[#EAE3D4] p-[3px]">{([['lista', 'Lista'], ['calendario', 'Calendário']] as const).map(([k, l]) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`rounded-md px-3 py-1.5 text-[13px] ${view === k ? 'bg-white font-semibold shadow-sm' : 'font-medium text-muted'}`}>{l}</button>)}</div>
+      </div>
+      {view === 'calendario' ? (
+        <div className="grid gap-6">{!rows.length ? <p className="py-12 text-center text-muted">Nenhum evento aqui.</p> : Object.entries(byMonth).map(([ym, list]) => (
+          <section key={ym} className="grid gap-2"><h3 className="m-0 border-b border-ink pb-2 font-serif text-lg font-semibold">{MONTHS[Number(ym.slice(5)) - 1]} de {ym.slice(0, 4)}</h3>
+            {list.map((c) => <button key={c.id} type="button" onClick={() => startEdit(c)} className="grid grid-cols-[120px_1fr_auto] items-center gap-3 border-b border-line py-2.5 text-left text-sm hover:bg-[#EFE8DA]"><span className="tnum text-muted">{range(c.startsOn, c.endsOn)}</span><span className="font-semibold">{c.name}</span><Pill c={CSTATUS[c.status] ?? [c.status, '']} /></button>)}
+          </section>))}</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+            <thead><tr className="border-b border-line text-[13px] text-muted">{['Evento', 'Especialidade', 'Datas', 'Local · modalidade', 'Inscrição até', 'Preço', 'Verificação', 'Destaque'].map((h) => <th key={h} scope="col" className="pb-3 pr-3 font-medium">{h}</th>)}</tr></thead>
+            <tbody>
+              {!rows.length && <tr><td colSpan={8} className="py-16 text-center text-muted">Nenhum evento nesta aba.</td></tr>}
+              {rows.map((c) => (
+                <tr key={c.id} className="cursor-pointer border-b border-line hover:bg-[#EFE8DA]" onClick={() => startEdit(c)}>
+                  <td className="max-w-[260px] py-3.5 pr-3"><span className="block font-semibold">{c.name}</span><span className="block text-[13px] text-muted">{c.source ?? 'fonte não informada'}</span></td>
+                  <td className="py-3.5 pr-3">{c.area}</td>
+                  <td className="tnum py-3.5 pr-3 whitespace-nowrap">{range(c.startsOn, c.endsOn)}</td>
+                  <td className="py-3.5 pr-3 text-muted">{c.location ?? 'A confirmar'}</td>
+                  <td className="py-3.5 pr-3 text-muted" title="Campo ainda não existe no cadastro">—</td>
+                  <td className="py-3.5 pr-3 text-muted" title="Campo ainda não existe no cadastro">—</td>
+                  <td className="py-3.5 pr-3"><Pill c={CSTATUS[c.status] ?? [c.status, '']} /></td>
+                  <td className="py-3.5"><span role="switch" aria-checked="false" aria-disabled="true" title="Destaque ainda não existe no servidor" className="inline-flex h-5 w-9 items-center rounded-full bg-[#D9D1C2] p-0.5 opacity-60"><span className="size-4 rounded-full bg-white" /></span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] p-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><p className="m-0 font-semibold">Datas conferidas no site oficial</p><p className="m-0 text-muted">Cada evento guarda onde a data foi conferida. Adiados e cancelados mostram o comunicado da organização na agenda pública.</p></div></div>
+      {open && (
+        <Drawer title={edit ? 'Editar congresso' : 'Novo congresso'} onClose={close}>
+          <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+            {field('name', 'Nome')}{field('area', 'Especialidade')}
+            <div className="grid grid-cols-2 gap-3">{field('startsOn', 'Início', 'date')}{field('endsOn', 'Fim', 'date')}</div>
+            {field('location', 'Local (vazio = a confirmar)')}{field('siteUrl', 'Site oficial (https://)')}{field('source', 'Onde a data foi conferida')}
+            <label className="grid gap-1 text-sm font-medium">Verificação<select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{Object.entries(CSTATUS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></label>
+            {f.status !== 'confirmado' && field('statusDocument', 'Comunicado da organização')}
+            {(save.error || del.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error ?? del.error)!.message}</p>}
+            <div className="flex flex-wrap gap-2 pt-2"><button className="btn btn-primary" disabled={save.isPending}>Salvar</button><button type="button" className="btn btn-ghost" onClick={close}>Cancelar</button>
+              {edit && <button type="button" className="btn btn-ghost ml-auto text-primary" disabled={del.isPending} onClick={() => { if (confirm(`Apagar "${edit.name}"? Não dá para desfazer.`)) del.mutate(edit.id); }}><Trash2 size={16} aria-hidden />Apagar</button>}
+            </div>
+          </form>
+        </Drawer>
+      )}
+    </div>
+  );
+}

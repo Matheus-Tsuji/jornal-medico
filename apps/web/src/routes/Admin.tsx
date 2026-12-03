@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { congressStatuses, supportCategoryLabels, supportStatusLabels, type AiAnalysis, type CongressDto, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
+import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
-import { Account, AdminShell, Evaluations, findItem, Library, Soon, Subscriptions, Team, Transactions } from './AdminShell';
+import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
@@ -45,30 +46,6 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
   );
 }
 
-
-function Reviews() {
-  const [status, setStatus] = useState('');
-  const q = useAdmin<{ items: Row[] }>(`/admin/reviews${status ? `?status=${status}` : ''}`, [status]);
-  return (
-    <div>
-      <label className="mb-3 flex items-center gap-2 text-sm">Situação
-        <select className="input !w-auto !min-h-10" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Pendentes (em revisão + bloqueadas)</option>
-          {['in_review', 'blocked', 'published', 'rejected', 'superseded', 'demo'].map((x) => <option key={x} value={x}>{pt(x)}</option>)}
-        </select>
-      </label>
-      {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
-        <Table rows={q.data!.items} cols={[
-          ['headline', 'Análise', (r) => <Link className="link" to={`/admin/revisao/${s(r.id)}`}>{s(r.headline ?? r.original_title)}</Link>],
-          ['status', 'Situação', (r) => <span className={`chip ${r.status === 'blocked' ? 'chip-danger' : ''}`}>{pt(r.status)}{r.is_demo ? ' · demonstração' : ''}</span>],
-          ['flags', 'Sinalizações', (r) => (r.flags as string[]).join(', ') || '—'],
-          ['validation', 'Validação', (r) => `${(r.validation as string[]).length} aviso(s)`],
-          ['created_at', 'Criada', (r) => fmtDateTime(r.created_at as string)],
-        ]} />
-      )}
-    </div>
-  );
-}
 
 function ReviewDetail({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -155,9 +132,10 @@ function Editions() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
   });
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-6">
+      <EditionCalendar items={(list.data?.items ?? []) as never} date={date} onPick={setDate} />
       <div className="flex flex-wrap items-end gap-2">
-        <label className="grid gap-1 text-sm">Data da edição<input type="date" className="input !w-auto" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <h2 className="m-0 mr-auto font-serif text-[22px] font-semibold">Edição de {date.split('-').reverse().join('/')}</h2>
         <button type="button" className="btn btn-ghost" onClick={() => act.mutate('compose')} disabled={act.isPending}>Compor rascunho</button>
         <button type="button" className="btn btn-primary" onClick={() => act.mutate('publish')} disabled={act.isPending}>Publicar rascunho</button>
       </div>
@@ -166,7 +144,6 @@ function Editions() {
         <p className="kicker m-0 text-muted">Prévia ({preview.data?.status ?? 'sem edição'})</p>
         {preview.data?.edition ? <p className="m-0">Manchete: <strong>{preview.data.edition.headline?.headline ?? '—'}</strong> · {preview.data.edition.secondary.length} secundárias · {preview.data.edition.sections.length} seções</p> : <p className="m-0 text-muted">Sem rascunho para esta data.</p>}
       </div>
-      {list.data && <Table rows={list.data.items} cols={[['edition_date', 'Data'], ['version', 'Versão'], ['status', 'Situação'], ['is_demo', 'Demo', (r) => (r.is_demo ? 'sim' : 'não')], ['items', 'Itens'], ['published_at', 'Publicada', (r) => (r.published_at ? fmtDateTime(r.published_at as string) : '—')]]} />}
     </div>
   );
 }
@@ -397,64 +374,19 @@ function ComentariosAdmin() {
   );
 }
 
-const congressoVazio = { name: '', area: '', startsOn: '', endsOn: '', location: '', siteUrl: '', source: '', status: 'confirmado', statusDocument: '' };
-/** Agenda de congressos: só datas confirmadas em fonte pública; cancelamento/adiamento com o comunicado. */
-function CongressosAdmin() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['admin', 'congresses'], queryFn: () => api<{ items: CongressDto[] }>('/congresses?past=1') });
-  const [edit, setEdit] = useState<string | null>(null);
-  const [f, setF] = useState(congressoVazio);
-  const save = useMutation({
-    mutationFn: () => {
-      const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null };
-      return edit ? api(`/admin/congresses/${edit}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body });
-    },
-    onSuccess: () => { setEdit(null); setF(congressoVazio); void qc.invalidateQueries(); },
-  });
-  const del = useMutation({ mutationFn: (id: string) => api(`/admin/congresses/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries() });
-  const field = (k: keyof typeof congressoVazio, label: string, type = 'text') => (
-    <label className="grid gap-1 text-sm">{label}<input type={type} className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
-  );
-  const startEdit = (c: CongressDto) => { setEdit(c.id); setF({ name: c.name, area: c.area, startsOn: c.startsOn, endsOn: c.endsOn, location: c.location ?? '', siteUrl: c.siteUrl, source: c.source ?? '', status: c.status, statusDocument: c.statusDocument ?? '' }); };
-  return (
-    <div className="grid gap-6">
-      <form className="grid gap-3 rounded-lg border border-line bg-surface p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <h2 className="m-0 text-lg font-semibold">{edit ? 'Editar congresso' : 'Novo congresso'}</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {field('name', 'Nome')}{field('area', 'Área')}{field('startsOn', 'Início', 'date')}{field('endsOn', 'Fim', 'date')}
-          {field('location', 'Local (vazio = a confirmar)')}{field('siteUrl', 'Site oficial (https://)')}{field('source', 'Onde a data foi conferida')}
-          <label className="grid gap-1 text-sm">Situação
-            <select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{congressStatuses.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-          </label>
-          {f.status !== 'confirmado' && field('statusDocument', 'Comunicado da organização')}
-        </div>
-        {save.error && <p role="alert" className="m-0 text-sm text-danger">{save.error.message}</p>}
-        <div className="flex gap-2"><button className="btn btn-primary" disabled={save.isPending}>Salvar</button>{edit && <button type="button" className="btn btn-ghost" onClick={() => { setEdit(null); setF(congressoVazio); }}>Cancelar edição</button>}</div>
-      </form>
-      {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
-        <Table rows={q.data!.items as unknown as Row[]} cols={[
-          ['name', 'Congresso'], ['startsOn', 'Início'], ['endsOn', 'Fim'], ['location', 'Local'], ['status', 'Situação'], ['phase', 'Fase'],
-          ['id', 'Ações', (r) => {
-            const c = r as unknown as CongressDto;
-            return <span className="flex gap-1"><button type="button" className="btn btn-ghost !min-h-9" onClick={() => startEdit(c)}>Editar</button><button type="button" className="btn btn-ghost !min-h-9" onClick={() => { if (confirm(`Apagar "${c.name}"?`)) del.mutate(c.id); }}>Apagar</button></span>;
-          }],
-        ]} />
-      )}
-    </div>
-  );
-}
 
 const SUB: Record<string, string> = {
-  revisao: 'Fila de análises geradas aguardando decisão humana', edicoes: 'Uma edição por dia às 06:00', congressos: 'Agenda de congressos médicos',
+  revisao: 'Fila de análises geradas aguardando decisão humana', edicoes: 'Uma edição por dia às 06:00', congressos: 'Agenda exibida aos leitores',
   biblioteca: 'Todos os artigos ingeridos e a situação da análise', assinaturas: 'Quem assina o Pro · gateway em modo de teste', transacoes: 'Eventos de pagamento recebidos',
   relatos: 'Relatos de erro enviados pelos leitores', fontes: 'De onde vêm os estudos', jobs: 'Ingestão e processamento automático', custos: 'Uso de IA registrado no servidor',
   comentarios: 'Moderação dos comentários', solicitacoes: 'Pedidos da central de ajuda', avaliacoes: 'Respostas do formulário "Ajude-nos a melhorar"',
-  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Papéis de quem acessa o painel', gestao: 'Entregas registradas no painel · só administradores', integridade: 'Análises bloqueadas por checagem de integridade', auditoria: 'Registro imutável das ações da equipe',
+  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Papéis de quem acessa o painel', gestao: 'Entregas registradas no painel · só administradores', integridade: 'Retratações, erratas e inconsistências nos estudos que publicamos', auditoria: 'Registro imutável das ações da equipe',
 };
 
 export default function Admin() {
   const me = useMe();
   const rest = useParams()['*'] ?? '';
+  const [creating, setCreating] = useState(false);
   const [tab = '', id] = rest.split('/');
   if (me.isLoading) return <div className="mx-auto max-w-6xl px-4"><Loading /></div>;
   if (!me.data) return <Navigate to="/entrar" replace />;
@@ -469,20 +401,20 @@ export default function Admin() {
   }
   const found = findItem(tab);
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
-  const title = found ? found.item.label : 'Visão geral';
+  const title = found ? ({ congressos: 'Congressos e eventos' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
-    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={tab ? undefined : <OverviewHeaderActions />}>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
       {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
           {!tab && <AdminOverview />}
-          {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <Reviews />)}
+          {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <ReviewQueue />)}
           {tab === 'edicoes' && <Editions />}
           {tab === 'jobs' && <Jobs />}
           {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
           {tab === 'custos' && <Costs />}
           {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
           {tab === 'comentarios' && <ComentariosAdmin />}
-          {tab === 'congressos' && <CongressosAdmin />}
+          {tab === 'congressos' && <Congresses creating={creating} onDone={() => setCreating(false)} />}
           {tab === 'solicitacoes' && <SupportAdmin id={id} />}
           {tab === 'monitoramento' && <Monitor />}
           {tab === 'avaliacoes' && <Evaluations />}
@@ -494,7 +426,7 @@ export default function Admin() {
           {tab === 'usuarios' && <Users />}
           {tab === 'equipe' && <Users />}
           {tab === 'gestao' && <Team />}
-          {tab === 'integridade' && <Library initial="blocked" />}
+          {tab === 'integridade' && <Integrity />}
           {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
           {tab && !found && <Empty title="Página não encontrada no painel" />}
         </div>
