@@ -6,7 +6,7 @@ import { Link, NavLink, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3, BookOpen, Building2, ChevronDown, ChevronRight, CircleUser, ExternalLink, LayoutDashboard, LogOut,
-  MessageSquare, Settings, ShieldCheck, Wallet, Bell, Cpu,
+  MessageSquare, Settings, ShieldCheck, Wallet, Bell, Cpu, Search, Menu, Download,
 } from 'lucide-react';
 import type { Me } from '@jm/contracts';
 import { api, ApiError, fmtDateTime } from '../lib/api';
@@ -34,7 +34,7 @@ export const DEPTS: Dept[] = [
     { path: 'analytics', label: 'Analytics de produto', soon: true }, { path: 'marketing', label: 'Marketing', soon: true }, { path: 'newsletter', label: 'Newsletter e notificações', soon: true },
   ] },
   { id: 'sistema', label: 'Sistema', icon: Settings, role: 'admin', items: [
-    { path: 'flags', label: 'Feature flags' }, { path: 'monitoramento', label: 'Monitoramento', soon: true }, { path: 'integracoes', label: 'Integrações', soon: true },
+    { path: 'flags', label: 'Feature flags' }, { path: 'monitoramento', label: 'Monitoramento' }, { path: 'integracoes', label: 'Integrações', soon: true },
   ] },
   { id: 'administracao', label: 'Administração', icon: Building2, role: 'admin', items: [
     { path: 'usuarios', label: 'Usuários' }, { path: 'equipe', label: 'Gestão da equipe' }, { path: 'auditoria', label: 'Auditoria' },
@@ -49,18 +49,19 @@ export const findItem = (tab: string) => {
 const initials = (me: Me) => (me.displayName || me.email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
 const roleLabel = (r: string) => (r === 'admin' ? 'Administrador' : r === 'editor' ? 'Editor' : 'Leitor');
 
-function Sidebar({ me, tab }: { me: Me; tab: string }) {
+function Sidebar({ me, tab, mobileOpen, onSearch }: { me: Me; tab: string; mobileOpen: boolean; onSearch: () => void }) {
   const current = findItem(tab)?.dept.id ?? (tab ? '' : 'home');
   const [open, setOpen] = useState<string>(current);
   useEffect(() => setOpen(current), [current]);
   const itemCls = ({ isActive }: { isActive: boolean }) =>
     `flex min-h-9 items-center gap-2.5 rounded-lg px-3 text-sm no-underline ${isActive ? 'bg-[#2E2A25] font-semibold text-white' : 'text-[#D9D1C2] hover:bg-[#26231F]'}`;
   return (
-    <aside className="sticky top-0 flex h-dvh w-[264px] shrink-0 flex-col bg-[#1C1A17] px-3 py-5 text-[#D9D1C2]">
+    <aside className={`${mobileOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'} h-dvh w-[264px] shrink-0 flex-col bg-[#1C1A17] px-3 py-5 text-[#D9D1C2] lg:sticky lg:top-0 lg:flex`}>
       <Link to="/admin" className="mb-5 flex items-center gap-2.5 px-2 no-underline">
         <span className="grid size-8 place-items-center rounded bg-[#7A1E2C] font-serif text-[0.6rem] leading-[0.7rem] font-semibold text-white">IN<br />DI</span>
         <span><span className="block text-sm font-semibold text-white">Index Discovery</span><span className="block text-xs text-[#A39C8F]">Painel da equipe</span></span>
       </Link>
+      <button type="button" onClick={onSearch} className="mb-4 flex min-h-9 items-center gap-2 rounded-lg border border-[#3A352E] bg-[#26231F] px-3 text-sm text-[#A39C8F]"><Search size={15} aria-hidden /> Buscar<kbd className="ml-auto rounded border border-[#3A352E] px-1.5 text-[0.7rem]">Ctrl K</kbd></button>
       <nav aria-label="Painel" className="-mx-1 flex-1 overflow-y-auto px-1">
         <NavLink to="/admin" end className={itemCls}><LayoutDashboard size={16} aria-hidden /> Visão geral</NavLink>
         {DEPTS.filter((d) => !d.role || me.role === 'admin').map((d) => {
@@ -144,25 +145,124 @@ function Avatar({ me, size }: { me: Me; size: number }) {
 }
 
 export function AdminShell({ me, tab, crumbs, title, subtitle, actions, children }: { me: Me; tab: string; crumbs: string[]; title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }) {
-  useEffect(() => { document.title = `${title} · Painel · Index Discovery`; }, [title]);
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState(false);
+  useEffect(() => { document.title = `${title} · Painel · Index Discovery`; setMenu(false); }, [title]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearch(true); } };
+    document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k);
+  }, []);
+  const dense = typeof localStorage !== 'undefined' && localStorage.getItem('admin:densidade') === 'compacta';
   return (
-    <div className="flex min-h-dvh bg-[#F3EEE3] text-ink">
+    <div className={`flex min-h-dvh bg-[#F3EEE3] text-ink ${dense ? 'admin-dense' : ''}`}>
       <a href="#painel" className="skip-link">Pular para o conteúdo</a>
-      <Sidebar me={me} tab={tab} />
-      <main id="painel" tabIndex={-1} className="min-w-0 flex-1 px-12 py-8 outline-none">
+      <Sidebar me={me} tab={tab} mobileOpen={menu} onSearch={() => setSearch(true)} />
+      {menu && <button type="button" aria-label="Fechar menu" className="fixed inset-0 z-30 bg-[#1C1A17]/45 lg:hidden" onClick={() => setMenu(false)} />}
+      <main id="painel" tabIndex={-1} className="min-w-0 flex-1 px-5 py-6 outline-none md:px-12 md:py-8">
         <div className="mx-auto grid max-w-[1080px] gap-9">
+          <div className="flex items-center justify-between gap-3 lg:hidden">
+            <button type="button" className="btn btn-ghost" onClick={() => setMenu(true)}><Menu size={16} aria-hidden /> Menu</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setSearch(true)} aria-label="Buscar"><Search size={16} aria-hidden /></button>
+          </div>
           <header className="flex flex-wrap items-end justify-between gap-4">
             <div className="grid gap-2">
               <p className="m-0 text-[13px] text-muted">{['Painel', ...crumbs].join('  /  ')}</p>
               <h1 className="m-0 font-serif text-[32px] leading-tight font-semibold tracking-[-0.01em]">{title}</h1>
               {subtitle && <p className="m-0 text-sm text-muted">{subtitle}</p>}
             </div>
-            {actions && <div className="flex gap-3">{actions}</div>}
+            <div className="flex gap-3">{actions}<Notifications /></div>
           </header>
           {children}
         </div>
       </main>
+      {search && <CommandSearch me={me} onClose={() => setSearch(false)} />}
     </div>
+  );
+}
+
+/** Central de notificações: pendências reais tiradas de /admin/overview (nada inventado). */
+function Notifications() {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ['admin', '/admin/overview'], queryFn: () => api<{ reviews: Record<string, number>; jobs: Record<string, number>; openReports: number; duplicateCandidates: number }>('/admin/overview'), staleTime: 60_000 });
+  const d = q.data;
+  const all: [number, string, string][] = d ? [
+    [d.reviews.in_review ?? 0, 'análises aguardando revisão', '/admin/revisao'], [d.reviews.blocked ?? 0, 'análises bloqueadas', '/admin/revisao'],
+    [(d.jobs.failed ?? 0) + (d.jobs.blocked ?? 0), 'jobs com falha', '/admin/jobs'], [d.openReports ?? 0, 'relatos de erro abertos', '/admin/relatos'],
+    [d.duplicateCandidates ?? 0, 'possíveis artigos duplicados', '/admin/biblioteca'],
+  ] : [];
+  const list = all.filter((x) => x[0] > 0);
+  const nav = useNavigate();
+  return (
+    <div className="relative">
+      <button type="button" aria-label={`Notificações${list.length ? ` (${list.length})` : ''}`} aria-expanded={open} onClick={() => setOpen(!open)} className="relative grid size-10 place-items-center rounded-lg border border-[#C8BEAA] bg-surface">
+        <Bell size={16} aria-hidden />{list.length > 0 && <span className="absolute -top-1 -right-1 grid size-4 place-items-center rounded-full bg-primary text-[0.6rem] font-semibold text-white">{list.length}</span>}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-80 rounded-xl border border-line bg-surface p-2 shadow-[0_8px_24px_rgba(28,26,23,0.16)]">
+          <p className="m-0 px-3 py-2 text-sm font-semibold">Pendências</p>
+          {!list.length ? <p className="m-0 px-3 pb-3 text-sm text-muted">Nada pendente agora.</p> : list.map(([n, l, to]) => (
+            <button key={l} type="button" onClick={() => { setOpen(false); nav(to); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-paper"><span className="tnum min-w-6 font-semibold text-primary">{n}</span>{l}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Busca global (Ctrl K): telas do painel e artigos da biblioteca. */
+function CommandSearch({ me, onClose }: { me: Me; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const nav = useNavigate();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const screens = DEPTS.filter((d) => !d.role || me.role === 'admin').flatMap((d) => d.items.filter((i) => !i.soon && (!i.role || me.role === 'admin')).map((i) => ({ label: i.label, dept: d.label, to: `/admin/${i.path}` })))
+    .concat([{ label: 'Meu perfil', dept: 'Minha conta', to: '/admin/conta/dados' }, { label: 'Visão geral', dept: 'Painel', to: '/admin' }]);
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const hits = q ? screens.filter((x) => norm(x.label).includes(norm(q))) : screens.slice(0, 6);
+  const arts = useQuery({ queryKey: ['admin', 'library', 'cmd', q], enabled: q.trim().length >= 3, queryFn: () => api<{ items: { slug: string; original_title: string }[] }>(`/admin/library?q=${encodeURIComponent(q.trim())}`) });
+  const go = (to: string) => { onClose(); nav(to); };
+  return (
+    <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} className="mx-auto mt-[12vh] w-[640px] max-w-[92vw] rounded-2xl border-0 bg-surface p-0 text-ink backdrop:bg-[#1C1A17]/45">
+      <div className="flex items-center gap-3 border-b border-line px-5 py-4"><Search size={18} aria-hidden className="text-muted" /><input autoFocus aria-label="Buscar no painel" placeholder="Buscar telas ou artigos (título, DOI, PMID)" className="w-full bg-transparent text-base outline-none" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0].to); }} /><kbd className="rounded border border-line px-1.5 text-xs text-muted">Esc</kbd></div>
+      <div className="max-h-[50vh] overflow-y-auto p-2">
+        <p className="m-0 px-3 pt-2 pb-1 text-xs font-medium text-muted">Telas</p>
+        {hits.map((h) => <button key={h.to} type="button" onClick={() => go(h.to)} className="flex w-full justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-paper"><span className="font-medium">{h.label}</span><span className="text-xs text-muted">{h.dept}</span></button>)}
+        {q.trim().length >= 3 && <>
+          <p className="m-0 px-3 pt-3 pb-1 text-xs font-medium text-muted">Artigos</p>
+          {arts.isLoading ? <p className="m-0 px-3 py-2 text-sm text-muted">Buscando…</p> : !arts.data?.items.length ? <p className="m-0 px-3 py-2 text-sm text-muted">Nenhum artigo.</p> : arts.data.items.slice(0, 6).map((a) => <button key={a.slug} type="button" onClick={() => go(`/artigos/${a.slug}`)} className="block w-full truncate rounded-lg px-3 py-2 text-left text-sm hover:bg-paper">{a.original_title}</button>)}
+        </>}
+      </div>
+    </dialog>
+  );
+}
+
+/** Exporta as linhas visíveis como CSV (separador ;, para abrir direto no Excel em pt-BR). */
+export function CsvButton({ name, rows, cols }: { name: string; rows: Record<string, unknown>[]; cols: [string, string][] }) {
+  const run = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [cols.map((c) => esc(c[1])).join(';'), ...rows.map((r) => cols.map((c) => esc(r[c[0]])).join(';'))].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  return <button type="button" className="btn btn-ghost" onClick={run} disabled={!rows.length}><Download size={16} aria-hidden /> Exportar CSV</button>;
+}
+
+/** Preferências locais deste navegador (não vão para o servidor). */
+function Prefs() {
+  const [dense, setDense] = useState(() => localStorage.getItem('admin:densidade') ?? 'confortavel');
+  const [start, setStart] = useState(() => localStorage.getItem('admin:inicio') ?? '');
+  const save = (k: string, v: string, set: (v: string) => void) => { localStorage.setItem(k, v); set(v); };
+  return (
+    <section className="grid max-w-xl gap-5">
+      <label className="grid gap-1 text-sm font-medium">Densidade das tabelas
+        <select className="input" value={dense} onChange={(e) => save('admin:densidade', e.target.value, setDense)}><option value="confortavel">Confortável</option><option value="compacta">Compacta</option></select>
+      </label>
+      <label className="grid gap-1 text-sm font-medium">Tela inicial ao abrir /admin
+        <select className="input" value={start} onChange={(e) => save('admin:inicio', e.target.value, setStart)}><option value="">Visão geral</option>{DEPTS.flatMap((d) => d.items.filter((i) => !i.soon)).map((i) => <option key={i.path} value={i.path}>{i.label}</option>)}</select>
+      </label>
+      <p className="m-0 text-xs text-muted">Salvo só neste navegador.</p>
+    </section>
   );
 }
 
@@ -269,7 +369,7 @@ export function Account({ me, sub }: { me: Me; sub: string }) {
       <nav aria-label="Minha conta" className="flex gap-6 border-b border-line">
         {ACCOUNT_TABS.map(([p, l]) => <NavLink key={p} to={`/admin/conta/${p}`} className={({ isActive }) => `-mb-px border-b-2 pb-2.5 text-sm no-underline ${isActive ? 'border-primary font-semibold text-ink' : 'border-transparent font-medium text-muted'}`}>{l}</NavLink>)}
       </nav>
-      {sub === 'seguranca' ? <Security /> : sub === 'notificacoes' || sub === 'preferencias' ? <Soon label={sub === 'notificacoes' ? 'Configurar notificações' : 'Preferências do painel'} /> : <Data me={me} />}
+      {sub === 'seguranca' ? <Security /> : sub === 'preferencias' ? <Prefs /> : sub === 'notificacoes' ? <Soon label="Configurar notificações" /> : <Data me={me} />}
     </>
   );
 }
@@ -350,6 +450,7 @@ export function Library() {
       <div className="flex flex-wrap items-center gap-3">
         <input type="search" className="input !w-80" placeholder="Buscar por título, DOI ou PMID" aria-label="Buscar artigos" value={q} onChange={(e) => setQ(e.target.value)} />
         <div role="tablist" aria-label="Situação" className="flex rounded-lg bg-[#EAE3D4] p-[3px]">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={st === k} type="button" onClick={() => setSt(k)} className={`rounded-md px-3 py-1.5 text-[13px] ${st === k ? 'bg-white font-semibold text-ink' : 'font-medium text-muted'}`}>{l} <span className="text-xs text-muted">{n}</span></button>)}</div>
+        <span className="ml-auto"><CsvButton name="biblioteca" rows={r.data?.items ?? []} cols={[['original_title', 'Título'], ['journal', 'Revista'], ['doi', 'DOI'], ['pmid', 'PMID'], ['pub_date', 'Publicação'], ['analysis_status', 'Análise']]} /></span>
       </div>
       {r.isLoading ? <Loading /> : r.error ? <ErrorState error={r.error} /> : !r.data!.items.length ? <p className="text-muted">Nenhum artigo com esses filtros.</p> : (
         <table className="tnum w-full border-collapse text-left text-sm">
@@ -383,7 +484,7 @@ export function Subscriptions() {
         {[['MRR (ativas)', brl(d.mrrCents)], ['Ativas', n('active')], ['Pendentes', n('incomplete')], ['Canceladas', n('canceled')]].map(([l, v]) => <div key={l as string} className="border-t border-ink pt-3"><p className="m-0 text-[13px] text-muted">{l}</p><p className="tnum m-0 font-serif text-3xl font-semibold">{v}</p></div>)}
       </div>
       <section className="grid gap-4">
-        <H2 meta="gateway em modo de teste">Assinaturas</H2>
+        <div className="flex items-end justify-between gap-3"><H2 meta="gateway em modo de teste">Assinaturas</H2><CsvButton name="assinaturas" rows={d.items} cols={[['display_name', 'Nome'], ['email', 'E-mail'], ['plan', 'Plano'], ['amount_cents', 'Valor (centavos)'], ['payment_method', 'Forma'], ['status', 'Situação'], ['created_at', 'Desde']]} /></div>
         {!d.items.length ? <p className="text-muted">Nenhuma assinatura ainda.</p> : (
           <table className="tnum w-full border-collapse text-left text-sm">
             <thead><tr className="text-xs text-muted">{['Pessoa', 'Plano', 'Valor', 'Forma', 'Situação', 'Desde'].map((h) => <th key={h} scope="col" className="pb-2 font-medium">{h}</th>)}</tr></thead>

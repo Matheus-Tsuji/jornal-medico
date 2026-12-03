@@ -282,7 +282,7 @@ function Users() {
       {m.error && <p role="alert" className="text-danger">{(m.error as ApiError).message}</p>}
       <Simple path="/admin/users" cols={[['email', 'E-mail'], ['status', 'Situação'], ['created_at', 'Criado', (r) => fmtDateTime(r.created_at as string)],
         ['role', 'Papel', (r) => (
-          <select className="input !min-h-9 !w-auto" value={r.role as string} onChange={(e) => m.mutate({ id: r.id as string, role: e.target.value })} aria-label={`Papel de ${s(r.email)}`}>
+          <select className="input !min-h-9 !w-auto" value={r.role as string} onChange={(e) => { if (confirm(`Mudar o papel de ${s(r.email)} para ${e.target.value}? Fica registrado na auditoria.`)) m.mutate({ id: r.id as string, role: e.target.value }); }} aria-label={`Papel de ${s(r.email)}`}>
             <option value="reader">leitor</option><option value="editor">editor</option><option value="admin">admin</option>
           </select>
         )]]} />
@@ -474,6 +474,9 @@ export default function Admin() {
   if (!me.data) return <Navigate to="/entrar" replace />;
   if (me.data.role === 'reader') return <div className="mx-auto max-w-6xl px-4 py-10"><Empty title="Acesso restrito à equipe editorial" /></div>;
   const isAdmin = me.data.role === 'admin';
+  const home = localStorage.getItem('admin:inicio');
+  if (!rest && home && sessionStorage.getItem('admin:aberto') !== '1') { sessionStorage.setItem('admin:aberto', '1'); return <Navigate to={`/admin/${home}`} replace />; }
+  sessionStorage.setItem('admin:aberto', '1');
   if (tab === 'conta') {
     const sub = id || 'dados';
     return <AdminShell me={me.data} tab="conta" crumbs={['Minha conta']} title="Meu perfil" subtitle={`${me.data.email} · ${isAdmin ? 'Administrador' : 'Editor'}`}><Account me={me.data} sub={sub} /></AdminShell>;
@@ -495,6 +498,7 @@ export default function Admin() {
           {tab === 'comentarios' && <ComentariosAdmin />}
           {tab === 'congressos' && <CongressosAdmin />}
           {tab === 'solicitacoes' && <SupportAdmin id={id} />}
+          {tab === 'monitoramento' && <Monitor />}
           {tab === 'avaliacoes' && <Evaluations />}
           {tab === 'biblioteca' && <Library />}
           {tab === 'assinaturas' && <Subscriptions />}
@@ -508,5 +512,16 @@ export default function Admin() {
         </div>
       )}
     </AdminShell>
+  );
+}
+
+/** Monitoramento: só o que o banco já registra (jobs e fontes). Uptime e latência externos: [PENDENTE]. */
+function Monitor() {
+  const o = useQuery({ queryKey: ['admin', '/admin/overview'], queryFn: () => api<{ jobs: Record<string, number> }>('/admin/overview') });
+  return (
+    <>
+      {o.data && <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{['queued', 'running', 'failed', 'blocked'].map((k) => <div key={k} className="border-t border-ink pt-3"><p className="m-0 text-[13px] text-muted">Jobs {({ queued: 'na fila', running: 'rodando', failed: 'com falha', blocked: 'bloqueados' } as Record<string, string>)[k]}</p><p className="tnum m-0 font-serif text-3xl font-semibold">{o.data.jobs[k] ?? 0}</p></div>)}</div>}
+      <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro']]} />
+    </>
   );
 }
