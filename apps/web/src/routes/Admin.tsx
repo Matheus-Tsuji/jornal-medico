@@ -444,23 +444,67 @@ function ImagemArtigo({ slug }: { slug: string }) {
 }
 
 /** Moderação de comentários: ocultar ou reexibir (o texto do leitor nunca é editado). */
+const REP: Record<string, [string, string]> = { open: ['Aberto', 'bg-[#EAE3D4] text-muted'], investigating: ['Em análise', 'bg-[#F6EACD] text-[#7C4E06]'], resolved: ['Procedente', 'bg-success-soft text-success'], dismissed: ['Improcedente', 'bg-[#EAE3D4] text-muted'] };
+function Reports() {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState('open');
+  const q = useAdmin<{ items: Row[] }>('/admin/reports');
+  const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/reports/${id}`, { method: 'PATCH', body: { status: st } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorState error={q.error} />;
+  const all = q.data!.items;
+  const rows = all.filter((r) => (tab === 'open' ? ['open', 'investigating'].includes(r.status as string) : r.status === tab));
+  return (
+    <div className="grid gap-5">
+      <div role="tablist" className="flex w-fit gap-1 rounded-lg bg-[#EAE3D4] p-1">{([['open', 'Abertos'], ['resolved', 'Procedentes'], ['dismissed', 'Improcedentes']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`}>{l} <span className="text-muted">{all.filter((r) => (k === 'open' ? ['open', 'investigating'].includes(r.status as string) : r.status === k)).length}</span></button>)}</div>
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Estudo', 'Relato do leitor', 'Quando', 'Estado', 'Decisão'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={s(r.id)} className="border-b border-line align-top">
+            <td className="max-w-[260px] py-3 pr-4"><Link to={`/admin/integridade/${s(r.article_id)}`} className="font-medium text-ink no-underline hover:underline">{s(r.original_title)}</Link></td>
+            <td className="py-3 pr-4">{s(r.message)}</td><td className="py-3 pr-4 whitespace-nowrap text-muted">{fmtDateTime(r.created_at as string)}</td>
+            <td className="py-3 pr-4"><span className={`rounded-md px-2 py-0.5 text-xs font-medium ${REP[s(r.status)]?.[1]}`}>{REP[s(r.status)]?.[0]}</span></td>
+            <td className="py-3"><select aria-label="Decisão" className="h-8 rounded-md border border-[#C8BEAA] bg-surface px-2 text-sm" value={s(r.status)} disabled={m.isPending} onChange={(e) => m.mutate({ id: s(r.id), st: e.target.value })}>{Object.entries(REP).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></td>
+          </tr>))}
+          {!rows.length && <tr><td colSpan={5} className="py-12 text-center text-muted">Nenhum relato aqui.</td></tr>}</tbody></table>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><span aria-hidden>ⓘ</span><div><strong>Denúncia de comentário ainda não existe</strong><p className="m-0 text-muted">Aqui entram os relatos de erro nos estudos. Leitores ainda não conseguem denunciar comentários; a moderação é feita em Comentários.</p></div></div>
+    </div>
+  );
+}
+
 function ComentariosAdmin() {
   const qc = useQueryClient();
   const [status, setStatus] = useState('visible');
-  const q = useAdmin<{ items: Row[] }>(`/admin/comments?status=${status}`, [status]);
+  const [order, setOrder] = useState<'new' | 'old'>('new');
+  const [now] = useState(() => Date.now());
+  const q = useAdmin<{ items: Row[]; counts: Record<string, number> }>(`/admin/comments?status=${status}`, [status]);
   const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/comments/${id}`, { method: 'PATCH', body: { status: st, reason: st === 'hidden' ? 'Moderação da equipe' : null } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  const tabs: [string, string, number | null][] = [['waiting', 'Aguardando', null], ['visible', 'Publicados', q.data?.counts.visible ?? 0], ['hidden', 'Ocultos', q.data?.counts.hidden ?? 0], ['removed', 'Removidos', null]];
+  const rows = [...(q.data?.items ?? [])].sort((a, b) => (order === 'new' ? -1 : 1) * String(a.created_at).localeCompare(String(b.created_at)));
+  const ago = (iso: string) => { const h = Math.round((now - Date.parse(iso)) / 3_600_000); return h < 1 ? 'agora há pouco' : h < 48 ? `há ${h} h` : `há ${Math.round(h / 24)} dias`; };
+  const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <div className="grid gap-3">
-      <label className="flex items-center gap-2 text-sm">Situação
-        <select className="input !min-h-9 !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}><option value="visible">Visíveis</option><option value="hidden">Ocultos</option></select>
-      </label>
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={status === k} type="button" disabled={n === null} title={n === null ? 'Os comentários entram publicados e a remoção definitiva ainda não existe no servidor' : undefined} onClick={() => setStatus(k)} className={`rounded-md px-3 py-1.5 text-sm ${status === k ? 'bg-surface font-semibold shadow-sm' : 'text-muted'} disabled:opacity-50`}>{l} <span className="text-muted">{n ?? 0}</span></button>)}</div>
+        <select aria-label="Ordenar" className="h-9 rounded-lg border border-[#C8BEAA] bg-surface px-3 text-sm" value={order} onChange={(e) => setOrder(e.target.value as 'new' | 'old')}><option value="new">Ordenar: mais recentes</option><option value="old">Ordenar: mais antigos</option></select>
+      </div>
       {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
-        <Table rows={q.data!.items} cols={[
-          ['article_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.article_slug)}`}>{s(r.article_title)}</Link>],
-          ['author', 'Autor'], ['body', 'Comentário'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)],
-          ['id', 'Ação', (r) => <button type="button" className="btn btn-ghost !min-h-9" onClick={() => m.mutate({ id: r.id as string, st: r.status === 'hidden' ? 'visible' : 'hidden' })}>{r.status === 'hidden' ? 'Reexibir' : 'Ocultar'}</button>],
-        ]} />
+        <ul className="m-0 grid list-none p-0">
+          {rows.map((r) => (
+            <li key={s(r.id)} className="flex gap-4 border-t border-line py-5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold text-muted">{initials(s(r.author) || '?')}</span>
+              <div className="grid min-w-0 flex-1 gap-1 text-sm">
+                <p className="m-0"><strong>{s(r.author) || 'Leitor'}</strong> <span className="text-muted">{ago(r.created_at as string)} · em <Link to={`/artigos/${s(r.article_slug)}`} className="text-muted">{s(r.article_title)}</Link></span></p>
+                <p className="m-0">{s(r.body)}</p>
+                {r.hidden_reason ? <span className="w-fit rounded bg-[#EAE3D4] px-2 py-0.5 text-xs text-muted">{s(r.hidden_reason)}</span> : null}
+              </div>
+              <button type="button" className="btn btn-ghost h-9 shrink-0" disabled={m.isPending} onClick={() => m.mutate({ id: r.id as string, st: r.status === 'hidden' ? 'visible' : 'hidden' })}>{r.status === 'hidden' ? 'Publicar' : 'Ocultar'}</button>
+            </li>
+          ))}
+          {!rows.length && <li className="border-t border-line py-12 text-center text-sm text-muted">Nenhum comentário aqui.</li>}
+        </ul>
       )}
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><span aria-hidden>ⓘ</span><div><strong>A triagem automática está desligada</strong><p className="m-0 text-muted">Comentários aparecem assim que o leitor publica. A equipe pode ocultar e reexibir; nada é removido sozinho.</p></div></div>
     </div>
   );
 }
@@ -504,7 +548,7 @@ export default function Admin() {
           {tab === 'fontes' && <Sources />}
           {tab === 'categorias' && <Topics />}
           {tab === 'custos' && <Costs />}
-          {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
+          {tab === 'relatos' && <Reports />}
           {tab === 'comentarios' && <ComentariosAdmin />}
           {tab === 'congressos' && <Congresses creating={creating} onDone={() => setCreating(false)} />}
           {tab === 'solicitacoes' && <SupportAdmin id={id} />}

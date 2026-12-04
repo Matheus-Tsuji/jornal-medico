@@ -164,7 +164,7 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   app.get('/admin/reports', async (req) => {
     editor(req);
-    return { items: db.all('SELECT r.id, r.message, r.status, r.created_at, a.slug, a.original_title FROM error_reports r JOIN articles a ON a.id = r.article_id ORDER BY r.created_at DESC LIMIT 100') };
+    return { items: db.all('SELECT r.id, r.message, r.status, r.created_at, a.id AS article_id, a.slug, a.original_title FROM error_reports r JOIN articles a ON a.id = r.article_id ORDER BY r.created_at DESC LIMIT 100') };
   });
   app.patch('/admin/reports/:id', async (req) => {
     const u = editor(req);

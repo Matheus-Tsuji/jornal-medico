@@ -126,6 +126,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
          FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
          ${status ? 'WHERE c.status = ?' : ''} ORDER BY c.created_at DESC LIMIT 200`, ...(status ? [status] : []),
       ),
+      counts: Object.fromEntries(db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM article_comments GROUP BY status').map((r) => [r.status, r.n])),
     };
   });
   app.patch('/admin/comments/:id', async (req) => {
