@@ -54,7 +54,9 @@ describe('backend das telas novas', () => {
 
   it('congressos: lista pública com situação pela data; só a equipe cria, edita e cancela', async () => {
     const { app, db } = await setup();
-    const r = (await app.inject({ url: '/api/v1/congresses?past=1' })).json();
+    // Congressos são do Pro: leitor grátis recebe 403; a equipe vê a lista.
+    expect((await app.inject({ url: '/api/v1/congresses?past=1', cookies: await login(app, db, 'gratis@example.com') })).json().code).toBe('pro_only');
+    const r = (await app.inject({ url: '/api/v1/congresses?past=1', cookies: await login(app, db, 'admin@example.com') })).json();
     expect(r.items.length).toBeGreaterThanOrEqual(6);
     expect(r.items.every((c: { phase: string }) => ['em_breve', 'acontecendo', 'encerrado'].includes(c.phase))).toBe(true);
     const reader = await login(app, db, 'r@example.com');
@@ -67,7 +69,7 @@ describe('backend das telas novas', () => {
     expect(c).toMatchObject({ phase: 'em_breve', status: 'confirmado' });
     const upd = await app.inject({ method: 'PUT', url: `/api/v1/admin/congresses/${c.id}`, headers: H, cookies: editor, payload: { ...body, status: 'cancelado', statusDocument: 'Comunicado de 01/01/2099.' } });
     expect(upd.json().status).toBe('cancelado');
-    const pub = (await app.inject({ url: '/api/v1/congresses' })).json().items.find((x: { id: string }) => x.id === c.id);
+    const pub = (await app.inject({ url: '/api/v1/congresses', cookies: editor })).json().items.find((x: { id: string }) => x.id === c.id);
     expect(pub.statusDocument).toContain('Comunicado');
   });
 

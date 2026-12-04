@@ -1,5 +1,6 @@
 // Backend das telas novas do Figma FINAL (2026-11-30): cadastro estendido, comentários, congressos,
 // imagem do artigo e anexos do suporte. Autorização sempre aqui no servidor.
+import { requirePro } from '../modules/plan.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -151,6 +152,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     };
   };
   app.get('/congresses', async (req) => {
+    requirePro(db, cfg, req.user, 'Os congressos fazem parte do plano Pro.');
     const { past } = z.object({ past: z.enum(['0', '1']).optional() }).parse(req.query);
     const today = localDate(cfg.APP_TIMEZONE);
     const rows = past === '1'

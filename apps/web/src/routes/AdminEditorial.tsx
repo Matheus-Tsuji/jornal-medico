@@ -1067,7 +1067,7 @@ export function GeneralSettings() {
   const d = r.data;
   const rows: Record<string, [string, string][]> = {
     Geral: [['Edição diária', `${d.editionHour} (${d.timezone})`], ['Máximo de análises por dia', String(d.aiMaxPerDay)], ['Duração da sessão', `${d.sessionDays} dias`]],
-    Marca: [['Nome', d.brand], ['Logo e cores', '[PENDENTE]']],
+    Marca: [['Nome', d.brand], ['Logo', 'Bloco IN/DI vetorial (artefato Indi — Branding)'], ['Cores', 'vinho #7A1E2C, papel #F4EFE3, tinta #1C1A17']],
     'E-mails': [['Envio de e-mail de acesso', d.emailProvider === 'console' ? 'console (sem envio real)' : d.emailProvider], ['Remetente', 'configurado no servidor']],
     'Idioma e fuso': [['Idioma', 'Português do Brasil'], ['Fuso', d.timezone], ['Datas no banco', 'UTC']],
     'Limites do plano gratuito': [['Paywall', d.paywall ? 'ligado' : 'desligado'], ['Carência após falha de pagamento', `${d.graceDays} dias`], ['Estudos grátis por mês', '[PENDENTE]']],
@@ -1365,4 +1365,56 @@ function StaffFunctions() {
       <tbody>{staff.map((u) => <tr key={u.id} className="border-b border-line"><td className="py-3 pr-4 font-medium">{u.email}</td><td className="py-3 pr-4">{u.role === 'admin' ? 'Administrador' : 'Editor'}</td>
         <td className="py-3"><select aria-label={`Função de ${u.email}`} className="input !min-h-9 !w-auto" value={u.staff_function ?? ''} onChange={(e) => m.mutate({ id: u.id, fn: e.target.value || null })}><option value="">Sem função definida</option>{Object.entries(FN_PT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td></tr>)}</tbody></table>
   ) : <Nada>Ninguém na equipe além de leitores.</Nada>;
+}
+
+
+type DeepRow = { id: string; status: 'ready' | 'blocked' | 'generating'; model: string | null; promptVersion: string | null; errors: string[]; updatedAt: string; slug: string; title: string; isDemo: boolean };
+const DEEP_PT: Record<string, string> = { ready: 'Pronto', blocked: 'Bloqueado na conferência', generating: 'Gerando' };
+/** Modo Interativo (Pro): o que a IA preparou para cada análise, o que a conferência barrou e o que está em versão antiga do prompt. */
+export function Interactive({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
+  const [filter, setFilter] = useState<'all' | 'ready' | 'blocked' | 'stale'>('all');
+  const q = useQuery({ queryKey: ['admin', 'interactive'], queryFn: () => api<{ promptVersion: string; counts: Record<string, number>; stale: number; items: DeepRow[]; usage30d: { generations: number; feedback: number; costUsd: number | null }; plan: { freeDailyReads: number; freeSaves: number } }>('/admin/interactive') });
+  const reset = useMutation({ mutationFn: (id: string) => api(`/admin/interactive/${id}`, { method: 'DELETE' }), onSuccess: () => { toast('Conteúdo descartado; será gerado de novo quando um leitor Pro abrir.'); qc.invalidateQueries({ queryKey: ['admin', 'interactive'] }); } });
+  if (q.isLoading) return <Loading />;
+  if (q.error || !q.data) return <ErrorState error={q.error} />;
+  const d = q.data;
+  const isStale = (r: DeepRow) => r.status === 'ready' && r.promptVersion !== d.promptVersion && r.promptVersion !== 'demo';
+  const rows = d.items.filter((r) => filter === 'all' || (filter === 'stale' ? isStale(r) : r.status === filter));
+  const kpis: [string, string, string][] = [
+    ['Prontos', String(d.counts.ready ?? 0), `prompt atual ${d.promptVersion}`],
+    ['Bloqueados', String(d.counts.blocked ?? 0), 'barrados pela conferência automática'],
+    ['Em versão antiga', String(d.stale), 'refeitos ao abrir, se a IA estiver ligada'],
+    ['Gerações em 30 dias', String(d.usage30d.generations), d.usage30d.costUsd == null ? 'custo: sem dados' : `custo US$ ${d.usage30d.costUsd.toFixed(2)}`],
+    ['Explicações avaliadas', String(d.usage30d.feedback), 'retornos do "explique com suas palavras", 30 dias'],
+  ];
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {kpis.map(([l, v, h]) => <div key={l} className="rounded-xl border border-line bg-surface p-4"><p className="m-0 text-sm text-muted">{l}</p><p className="m-0 mt-1 font-serif text-3xl tabular-nums">{v}</p><p className="m-0 mt-1 text-xs text-muted">{h}</p></div>)}
+      </div>
+      <p className="m-0 text-sm text-muted">Recurso do plano Pro. O plano Grátis lê {d.plan.freeDailyReads} artigos completos por dia e salva até {d.plan.freeSaves}; quem é da equipe vê tudo.</p>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar">
+        {([['all', 'Todos'], ['ready', 'Prontos'], ['blocked', 'Bloqueados'], ['stale', 'Versão antiga']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={filter === k} className={`btn h-9 ${filter === k ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFilter(k)}>{l}</button>)}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-line text-left text-muted"><th className="px-4 py-3 font-medium">Artigo</th><th className="px-4 py-3 font-medium">Situação</th><th className="px-4 py-3 font-medium">Modelo e prompt</th><th className="px-4 py-3 font-medium">Atualizado</th><th className="px-4 py-3" /></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-line align-top last:border-0">
+                <td className="px-4 py-3"><Link to={`/artigos/${r.slug}/interativo`} className="text-ink">{r.title}</Link>{r.isDemo && <span className="ml-2 text-xs text-muted">demonstração</span>}
+                  {r.status === 'blocked' && r.errors.length > 0 && <ul className="m-0 mt-1 pl-4 text-xs text-danger">{r.errors.slice(0, 3).map((e) => <li key={e}>{e}</li>)}</ul>}</td>
+                <td className="px-4 py-3">{DEEP_PT[r.status]}{isStale(r) && <span className="block text-xs text-muted">versão antiga</span>}</td>
+                <td className="px-4 py-3 text-muted">{r.model ?? '—'}<span className="block text-xs">{r.promptVersion ?? '—'}</span></td>
+                <td className="px-4 py-3 text-muted">{fmtDateTime(r.updatedAt)}</td>
+                <td className="px-4 py-3 text-right">{!r.isDemo && <button type="button" className="btn btn-ghost h-9" disabled={!isAdmin || reset.isPending} title={isAdmin ? 'Apaga este conteúdo; a IA prepara outro na próxima abertura' : 'Só administradores'} onClick={() => reset.mutate(r.id)}>Gerar de novo</button>}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={5} className="px-4 py-12 text-center text-muted">Nenhum conteúdo do Modo Interativo aqui.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }

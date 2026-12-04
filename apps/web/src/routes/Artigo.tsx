@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, GraduationCap, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
+import { AlertTriangle, GraduationCap, Highlighter, Lock, X, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
 import { designLabels, type ArticleDetail, type DeepDiveDto } from '@jm/contracts';
 import { api, ApiError, fmtDate, fmtDateTime, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
@@ -41,6 +41,53 @@ function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () =
   );
 }
 
+type Mark = { id: string; quote: string };
+/** Marca-texto do Pro: guarda o trecho selecionado e pinta com a CSS Custom Highlight API (sem mexer no DOM do artigo). */
+function Highlights({ a }: { a: ArticleDetail }) {
+  const qc = useQueryClient();
+  const key = ['highlights', a.slug];
+  const q = useQuery({ queryKey: key, enabled: a.pro, queryFn: () => api<{ items: Mark[] }>(`/articles/${a.slug}/highlights`) });
+  const add = useMutation({ mutationFn: (quote: string) => api(`/articles/${a.slug}/highlights`, { method: 'POST', body: { quote } }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
+  const del = useMutation({ mutationFn: (id: string) => api(`/highlights/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
+  const items = q.data?.items;
+  useEffect(() => {
+    if (!items) return;
+    const reg = (globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights;
+    const root = document.getElementById('texto-artigo');
+    if (!reg || !root || typeof Highlight === 'undefined') return;
+    const ranges: Range[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n.textContent ?? '';
+      for (const m of items) {
+        let i = t.indexOf(m.quote);
+        while (i >= 0) { const rg = new Range(); rg.setStart(n, i); rg.setEnd(n, i + m.quote.length); ranges.push(rg); i = t.indexOf(m.quote, i + m.quote.length); }
+      }
+    }
+    reg.set('marca-texto', new Highlight(...ranges));
+    return () => { reg.delete('marca-texto'); };
+  }, [items]);
+  const list = items ?? [];
+  if (!a.pro) return <Link to="/assinatura" className="btn btn-ghost no-underline" title="O marca-texto faz parte do Pro"><Lock size={16} aria-hidden /> Marca-texto · Pro</Link>;
+  const mark = () => {
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() ?? '';
+    const root = document.getElementById('texto-artigo');
+    if (text.length >= 3 && sel?.anchorNode && root?.contains(sel.anchorNode)) { add.mutate(text.slice(0, 1000)); sel.removeAllRanges(); }
+  };
+  return (
+    <div className="grid gap-2">
+      <button type="button" className="btn btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={mark} disabled={add.isPending} title="Selecione um trecho da análise e clique para marcar"><Highlighter size={16} aria-hidden /> Marcar trecho selecionado</button>
+      {add.error && <p role="alert" className="m-0 text-xs text-danger">{(add.error as ApiError).message}</p>}
+      {list.length > 0 && (
+        <ul className="m-0 grid list-none gap-1 p-0 text-xs" aria-label="Trechos marcados">
+          {list.map((m) => <li key={m.id} className="flex items-start gap-1 bg-[#F6E7A8]/50 px-2 py-1"><span className="line-clamp-2 flex-1">{m.quote}</span><button type="button" className="shrink-0 text-muted" aria-label="Remover marcação" onClick={() => del.mutate(m.id)}><X size={14} aria-hidden /></button></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Actions({ a }: { a: ArticleDetail }) {
   const me = useMe();
   const qc = useQueryClient();
@@ -66,7 +113,10 @@ function Actions({ a }: { a: ArticleDetail }) {
       ) : (
         <p className="m-0 border border-dashed border-line p-2 text-xs text-muted">Sem link original: item fictício de demonstração.</p>
       )}
-      {!a.locked && <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>}
+      {a.pro
+        ? <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>
+        : <Link to="/assinatura" className="btn btn-ghost no-underline max-xl:hidden" title="O Modo Interativo faz parte do Pro"><Lock size={16} aria-hidden /> Modo Interativo · Pro</Link>}
+      <Highlights a={a} />
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-ghost" aria-pressed={!!a.bookmarked} onClick={() => !need() && save.mutate()} disabled={save.isPending}>
           {a.bookmarked ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
@@ -86,7 +136,7 @@ function Actions({ a }: { a: ArticleDetail }) {
         {fb && <p role="status" className="m-0 mt-2 text-xs text-muted">Obrigado: isso ajusta apenas a ordem da sua seleção pessoal.</p>}
       </div>
       <button type="button" className="btn btn-danger mt-2" onClick={() => !need() && setReport(true)}><Flag size={16} aria-hidden /> Sinalizar erro científico</button>
-      {(save.error || done.error || feedback.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error || done.error || feedback.error)?.message} Tente novamente.</p>}
+      {(save.error || done.error || feedback.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error || done.error || feedback.error)?.message}{(save.error as ApiError | null)?.code === 'save_limit' ? <> <Link to="/assinatura" className="link">Ver o Pro</Link></> : ' Tente novamente.'}</p>}
       {copied === 'erro' && <p role="alert" className="m-0 text-sm text-danger">Não foi possível copiar. Selecione o texto e copie manualmente.</p>}
       {report && <ReportDialog articleId={a.id} onClose={() => setReport(false)} />}
       {/* No lugar do índice "Neste artigo": os comentários (pedido do Matheus, 2026-11-30). */}
@@ -133,7 +183,7 @@ export default function Artigo() {
   const me = useMe();
   const topics = useTopics();
   const q = useQuery({ queryKey: ['article', slug, me.data?.id ?? 'anon'], queryFn: () => api<ArticleDetail>(`/articles/${slug}`) });
-  const deepQ = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!q.data && !q.data.locked, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
+  const deepQ = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!q.data && q.data.pro, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
   const qc = useQueryClient();
   const gen = useMutation({ mutationFn: () => api(`/articles/${slug}/aprofundamento`, { method: 'POST' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['deep', slug] }) });
   const canGen = deepQ.data?.status === 'missing' && deepQ.data.canGenerate && !!me.data;
@@ -237,7 +287,9 @@ export default function Artigo() {
           </details>
           <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:hidden">
             {a.canonicalUrl && <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>}
-            {!a.locked && <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost no-underline"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>}
+            {a.pro
+              ? <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost no-underline"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>
+              : <Link to="/assinatura" className="btn btn-ghost no-underline"><Lock size={16} aria-hidden /> Modo Interativo · Pro</Link>}
           </div>
 
           {/* Imagem só quando o artigo tiver (comentário do Figma, 2026-11-30). */}
@@ -255,7 +307,12 @@ export default function Artigo() {
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
             {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
-            <div className="mb-6"><BiblioProfile a={a} /></div>
+            <div className="mb-6">{a.pro ? <BiblioProfile a={a} /> : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-4 py-3">
+                <span><span className="block font-serif text-lg font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e Qualis da revista: análise bibliográfica do plano Pro.</span></span>
+                <Link to="/assinatura" className="btn btn-ghost no-underline"><Lock size={16} aria-hidden /> Ver o Pro</Link>
+              </div>
+            )}</div>
             {an && <div className="mb-5 border-t border-line pt-6">
               <h3 className="m-0 mb-3 font-serif text-2xl font-semibold text-primary">Limitações em destaque</h3>
               {an.limitations.length
@@ -268,14 +325,23 @@ export default function Artigo() {
 
           {a.locked && (
             <div className="rule-top mt-6 py-6">
-              <p className="font-serif text-xl font-bold">A análise aprofundada é exclusiva para assinantes</p>
-              <p className="text-muted">Inclui métodos, todos os resultados com intervalo de confiança, limitações e rastreabilidade de cada número.</p>
-              <Link to="/assinatura" className="btn btn-primary">Ver planos</Link>
+              {a.lockReason === 'daily_limit' ? <>
+                <p className="font-serif text-xl font-bold">Você leu os 5 artigos completos de hoje</p>
+                <p className="text-muted">O plano Grátis libera 5 análises completas por dia. Amanhã o contador recomeça; com o Pro a leitura é ilimitada.</p>
+                <Link to="/assinatura" className="btn btn-primary">Conhecer o Pro</Link>
+              </> : <>
+                <p className="font-serif text-xl font-bold">Entre para ler a análise completa</p>
+                <p className="text-muted">Com a conta grátis você lê 5 análises completas por dia: métodos, resultados com intervalo de confiança e limitações.</p>
+                <div className="flex flex-wrap gap-2"><Link to="/entrar" className="btn btn-primary">Criar conta grátis</Link><Link to="/assinatura" className="btn btn-ghost">Ver planos</Link></div>
+              </>}
             </div>
+          )}
+          {!a.locked && !a.pro && a.freeReadsLeft !== null && (
+            <p role="status" className="m-0 mt-4 text-sm text-muted">Plano Grátis: {a.freeReadsLeft === 0 ? 'esta foi sua última análise completa de hoje' : `você ainda pode abrir ${a.freeReadsLeft} ${a.freeReadsLeft === 1 ? 'análise completa' : 'análises completas'} hoje`}. <Link to="/assinatura" className="link">Leitura ilimitada no Pro</Link>.</p>
           )}
 
           {/* Camada 2 · Compreensão Científica Integrada (Figma canvas 14 · 10.9 V3.0). */}
-          {an && !prefs.quick && <ArticleIntegrated a={a} an={an} deep={deep} />}
+          {an && !prefs.quick && <div id="texto-artigo"><ArticleIntegrated a={a} an={an} deep={deep} /></div>}
           {an && prefs.quick && <p className="rule-top mt-6 pt-4 text-sm text-muted">Modo leitura rápida ativo. Recarregue a página para ver a análise aprofundada.</p>}
           {a.reviewStatus === 'ai_unreviewed' && (
             <p className="m-0 mt-6 border-l-2 border-warning bg-warning-soft px-3 py-2 text-xs text-warning">

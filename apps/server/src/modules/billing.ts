@@ -30,7 +30,6 @@ export function isEntitledSub(sub: Row | undefined, cfg: Config, now = Date.now(
 }
 
 export function entitled(db: Db, cfg: Config, user: { id: string; role: string } | null): boolean {
-  if (!cfg.PAYWALL_ENABLED) return true;
   if (!user) return false;
   if (user.role !== 'reader') return true;
   return isEntitledSub(currentSub(db, user.id), cfg);
@@ -45,7 +44,7 @@ export function subscriptionDto(db: Db, cfg: Config, userId: string): Subscripti
     currentPeriodEnd: (sub?.current_period_end as string) ?? null,
     cancelAtPeriodEnd: sub?.cancel_at_period_end === 1,
     provider: (sub?.provider as string) ?? null,
-    entitled: isEntitledSub(sub, cfg) || !cfg.PAYWALL_ENABLED,
+    entitled: isEntitledSub(sub, cfg),
     amountCents: (sub?.amount_cents as number) ?? null,
     couponCode: (sub?.coupon_code as string) ?? null,
     paymentMethod: (sub?.payment_method as SubscriptionDto['paymentMethod']) ?? null,

@@ -9,6 +9,7 @@ import { allFlags, flag } from '../modules/audit.ts';
 import { createGuest, loginWithPassword, registerWithPassword, requestCode, requestPasswordReset, resetPassword, revokeAllSessions, revokeSession, verifyCode } from '../modules/auth.ts';
 import { listMonitor } from '../modules/monitor.ts';
 import { entitled } from '../modules/billing.ts';
+import { readAccess, requirePro } from '../modules/plan.ts';
 import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDto, editionList, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
 import { recommend } from '../modules/ranking.ts';
 import { aiReady, explainFeedback, generateDeepDive, readDeepDive } from '../ai/deepdive.ts';
@@ -38,6 +39,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get('/monitor', async (req) => {
     const { kind } = z.object({ kind: z.enum(['regulation', 'publication']).default('regulation') }).parse(req.query);
+    requirePro(db, cfg, req.user, kind === 'regulation' ? 'Saúde pública e regulação fazem parte do plano Pro.' : 'As publicações científicas fazem parte do plano Pro.');
     return listMonitor(db, kind);
   });
 
@@ -239,7 +241,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/articles/:slug', async (req) => {
     const { slug } = slugParam.parse(req.params);
     const u = req.user;
-    return articleDetail(db, slug, { userId: u?.id, entitled: entitled(db, cfg, u), staff: !!u && u.role !== 'reader' });
+    return articleDetail(db, slug, { userId: u?.id, entitled: !!u && !u.isGuest && entitled(db, cfg, u), staff: !!u && u.role !== 'reader', access: (aid) => readAccess(db, cfg, u, aid) });
   });
 
   // ---------- Modo aprofundamento ----------
@@ -259,8 +261,8 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
   const deepTarget = (req: import('fastify').FastifyRequest) => {
     const { slug } = slugParam.parse(req.params);
     const u = req.user;
-    const detail = articleDetail(db, slug, { userId: u?.id, entitled: entitled(db, cfg, u), staff: !!u && u.role !== 'reader' });
-    if (detail.locked) throw new AppError(403, 'locked', 'O Modo Interativo faz parte da análise completa, disponível para assinantes.');
+    requirePro(db, cfg, u, 'O Modo Interativo faz parte do plano Pro.');
+    const detail = articleDetail(db, slug, { userId: u?.id, entitled: true, staff: true });
     const aid = visibleAnalysisIdsForArticles(db, [detail.id]).get(detail.id)!;
     return { aid, isDemo: detail.isDemo };
   };

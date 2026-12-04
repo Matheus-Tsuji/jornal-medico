@@ -106,10 +106,11 @@ describe('assinatura sandbox', () => {
   it('checkout → pagamento simulado → entitlement; paywall bloqueia análise sem assinatura', async () => {
     const { app, db } = await setup({ PAYWALL_ENABLED: 'true' });
     const ck = await login(app, db, 'assinante@example.com');
-    const locked = (await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json();
-    expect(locked.locked).toBe(true);
-    expect(locked.analysis).toBeNull();
-    expect(locked.summary).toBeTruthy();
+    expect((await app.inject({ url: '/api/v1/articles/demo-001' })).json().locked).toBe(true); // sem conta
+    const free = (await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json();
+    expect(free.pro).toBe(false);
+    expect(free.freeReadsLeft).toBe(4); // grátis: 5 por dia, esta já contou
+    expect(free.summary).toBeTruthy();
     const plan = (await app.inject({ url: '/api/v1/billing/plans' })).json().items[0];
     expect(plan.priceCents).toBe(2990); // Pro, único plano pago desde 03/12/2026; preço cheio; o cupom de lançamento tira R$ 10,00
     const co = (await app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: H, cookies: ck, payload: { planId: plan.id } })).json();
@@ -118,7 +119,10 @@ describe('assinatura sandbox', () => {
     expect((await app.inject({ url: '/api/v1/billing/subscription', cookies: ck })).json().status).toBe('incomplete');
     const done = await app.inject({ method: 'POST', url: '/api/v1/billing/sandbox/complete', headers: H, cookies: ck, payload: { subscription: sub, outcome: 'approved' } });
     expect(done.json().status).toBe('active');
-    expect((await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json().locked).toBe(false);
+    const pro = (await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json();
+    expect(pro.locked).toBe(false);
+    expect(pro.pro).toBe(true);
+    expect(pro.freeReadsLeft).toBeNull();
   });
 
   it('cupom de lançamento: valor calculado no servidor, cupom inválido recusado, forma de pagamento guardada', async () => {

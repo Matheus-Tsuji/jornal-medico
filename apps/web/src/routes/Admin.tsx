@@ -7,7 +7,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Artic
 import { Messages, StatusChip } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, Marketing, Newsletter, TeamTabs, SourceDetail, AiTabs, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, Marketing, Newsletter, TeamTabs, SourceDetail, AiTabs, LibraryActions, ReviewActions, ReviewQueue, Interactive } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, toast, Transactions } from './AdminShell';
 
@@ -337,6 +337,12 @@ function Plans() {
         </form>
       ))}
       {m.error && <p role="alert" className="text-danger">{(m.error as ApiError).message}</p>}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        {([['Grátis', ['Feed parcial', '5 artigos completos por dia', 'Até 20 salvos', 'Pesquisar']], ['Pro', ['Tudo do Grátis', 'Leitura ilimitada', 'Congressos, saúde pública e publicações', 'Análise bibliográfica', 'Modo Interativo', 'Marca-texto', 'Salvos sem limite', 'Uppar artigo (em breve)', 'Subir artigo para o perfil (temporariamente inativo)']]] as const).map(([n, f]) => (
+          <div key={n} className="rounded-xl border border-line bg-surface p-4"><p className="m-0 font-serif text-lg font-semibold">{n}</p><ul className="m-0 mt-2 pl-5 text-sm">{f.map((x) => <li key={x}>{x}</li>)}</ul></div>
+        ))}
+      </div>
+      <p className="m-0 text-xs text-muted">Regras aplicadas pelo servidor (modules/plan.ts). A equipe tem acesso de Pro.</p>
     </div>
   );
 }
@@ -562,7 +568,7 @@ const SUB: Record<string, string> = {
   biblioteca: 'Todos os artigos ingeridos e a situação da análise', assinaturas: 'Quem assina o Pro · gateway em modo de teste', transacoes: 'Eventos de pagamento recebidos',
   relatos: 'Relatos de erro enviados pelos leitores', fontes: 'De onde vêm os estudos', jobs: 'Ingestão e processamento automático', custos: 'Uso de IA registrado no servidor',
   comentarios: 'Moderação dos comentários', solicitacoes: 'Pedidos da central de ajuda', avaliacoes: 'Respostas do formulário "Ajude-nos a melhorar"',
-  planos: 'Grátis e Pro · cobrança em modo de teste', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Papéis de quem acessa o painel', gestao: 'Entregas registradas no painel · só administradores', integridade: 'Retratações, erratas e inconsistências nos estudos que publicamos', auditoria: 'Registro imutável das ações da equipe',
+  planos: 'Grátis e Pro · cobrança em modo de teste', interativo: 'Conteúdo didático do Pro gerado por IA e conferido automaticamente', flags: 'Recursos ligados e desligados', usuarios: 'Contas e papéis', equipe: 'Papéis de quem acessa o painel', gestao: 'Entregas registradas no painel · só administradores', integridade: 'Retratações, erratas e inconsistências nos estudos que publicamos', auditoria: 'Registro imutável das ações da equipe',
 };
 
 export default function Admin() {
@@ -594,6 +600,7 @@ export default function Admin() {
           {tab === 'jobs' && <Jobs />}
           {tab === 'fontes' && (id ? <SourceDetail slug={id} /> : <Sources />)}
           {tab === 'categorias' && <Topics />}
+          {tab === 'interativo' && <Interactive isAdmin={isAdmin} />}
           {tab === 'custos' && <AiTabs costs={<Costs />} />}
           {tab === 'relatos' && <Reports />}
           {tab === 'comentarios' && <ComentariosAdmin />}

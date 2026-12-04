@@ -61,8 +61,9 @@ describe('documentos oficiais e publicações', () => {
     importOfficial(db, officialInput.parse(official));
     expect(listMonitor(db, 'regulation').items).toHaveLength(1);
     expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM analyses')!.n).toBe(before);
-    expect((await app.inject({ url: '/api/v1/monitor?kind=regulation' })).json().items).toHaveLength(1);
-    expect((await app.inject({ url: '/api/v1/monitor?kind=other' })).statusCode).toBe(400);
+    expect((await app.inject({ url: '/api/v1/monitor?kind=regulation' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/v1/monitor?kind=regulation', cookies: editor })).json().items).toHaveLength(1);
+    expect((await app.inject({ url: '/api/v1/monitor?kind=other', cookies: editor })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: '/api/v1/admin/monitor/sync', headers: H, cookies: editor, payload: { source: 'ms' } })).statusCode).toBe(400);
   });
   it('agenda as fontes implementadas sem duplicar jobs', async () => {

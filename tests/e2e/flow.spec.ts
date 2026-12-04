@@ -223,6 +223,8 @@ for (const width of [320, 360, 390, 768, 820, 1024, 1440]) {
   test(`responsivo sem overflow horizontal em ${width}px`, async ({ page }) => {
     test.setTimeout(180_000); // muitas telas por largura
     await page.setViewportSize({ width, height: 900 });
+    await login(page, `largura-${width}-e2e@example.com`); // equipe vale como Pro: vê análise, congressos e Modo Interativo
+    await expect(page).not.toHaveURL(/\/entrar/);
     for (const path of ['/', '/jornal', '/artigos/demo-001', '/areas/clinica-medica', '/entrar', '/regulacao', '/publicacoes', '/congressos', '/busca?q=a', '/ajuda', '/ajuda/lgpd', '/assinatura', '/artigos/demo-001/interativo', '/recuperar-senha', '/nao-existe']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
@@ -284,6 +286,8 @@ test('acessibilidade básica: link de pular, botões com nome, foco visível, te
 test('leitura ampliada no celular mantém resultados acessíveis', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('jm:fs', '1.25'));
+  await login(page, 'zoom-e2e@example.com');
+  await expect(page).not.toHaveURL(/\/entrar/);
   await page.goto('/artigos/demo-001');
   await expect(page.locator('table.results-table')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -301,7 +305,23 @@ test('barra de seções fica presa no topo sem mudar a altura do cabeçalho ao r
   expect(top).toBeLessThanOrEqual(1);
 });
 
+test('planos: visitante e Grátis veem o convite; o Pro (equipe) abre o Modo Interativo', async ({ page }) => {
+  await page.goto('/artigos/demo-001');
+  await expect(page.getByText('Entre para ler a análise completa')).toBeVisible();
+  await login(page, 'gratis-e2e@example.com');
+  await expect(page).not.toHaveURL(/\/entrar$/);
+  await page.goto('/artigos/demo-001');
+  await expect(page.getByText(/Plano Grátis: você ainda pode abrir 4 análises completas hoje/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Modo Interativo · Pro/ }).first()).toBeVisible();
+  await page.goto('/congressos');
+  await expect(page.getByText('Os congressos fazem parte do plano Pro.')).toBeVisible();
+  await page.goto('/assinatura');
+  await expect(page.getByText('Ler 5 artigos completos por dia').first()).toBeVisible();
+});
+
 test('Modo Interativo: explique, quiz e flashcards do estudo de demonstração', async ({ page }) => {
+  await login(page, 'interativo-e2e@example.com');
+  await expect(page).not.toHaveURL(/\/entrar/);
   await page.goto('/artigos/demo-001');
   await page.getByRole('link', { name: 'Modo Interativo' }).click();
   await expect(page).toHaveURL(/\/artigos\/demo-001\/interativo/);

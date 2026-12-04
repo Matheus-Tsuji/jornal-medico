@@ -17,17 +17,18 @@ const statusLabel: Record<SubscriptionDto['status'], string> = {
 };
 const methodLabel: Record<Method, string> = { card: 'Cartão (teste)', pix: 'Pix (teste)', boleto: 'Boleto (teste)' };
 
+// Planos de 2026-12-04 (decisão do Matheus). O servidor aplica cada limite (modules/plan.ts).
 const FEATURES: Record<string, string[]> = {
-  gratis: ['Edição diária às 06:00', '“Em 1 minuto” e manchetes', 'Leitura rápida de cada estudo', 'Salvos neste navegador'],
-  basico: ['Tudo do Gratuito', 'Análise completa: métodos, resultados com IC e p, limitações', 'Salvos e histórico na conta, em qualquer aparelho', '“Para você” pelos seus interesses', 'Edições anteriores'],
-  pro: ['Tudo do Gratuito', 'Análise completa: métodos, resultados com IC e p, limitações', 'Modo Interativo', 'Salvos e histórico na conta, em qualquer aparelho', '“Para você” e edições anteriores', 'Congressos médicos', 'Saúde pública e regulação', 'Publicações científicas (NEJM, JAMA, Lancet, BMJ)', 'Referência ABNT pronta para copiar', 'Atendimento prioritário no suporte'],
+  gratis: ['Feed parcial liberado', 'Ler 5 artigos completos por dia', 'Salvar até 20 artigos', 'Pesquisar'],
+  pro: ['Tudo do Grátis', 'Acesso completo à plataforma: congressos, saúde pública e publicações', 'Leitura ilimitada', 'Análise bibliográfica', 'Modo Interativo', 'Marca-texto', 'Salvar artigos sem limite', 'Uppar artigo (em breve)', 'Subir artigo para o perfil (temporariamente inativo)'],
 };
 const COMPARE: [string, boolean, boolean, boolean][] = [
-  ['Edição diária e “Em 1 minuto”', true, true, true], ['Leitura rápida de cada estudo', true, true, true],
-  ['Análise completa (métodos, IC, p, limitações)', false, true, true], ['Salvos e histórico na conta', false, true, true],
-  ['“Para você” por interesses', false, true, true], ['Edições anteriores', false, true, true], ['Congressos', false, false, true],
-  ['Saúde pública e regulação', false, false, true], ['Publicações científicas', false, false, true], ['Referência ABNT', false, false, true],
-  ['Atendimento prioritário', false, false, true], ['Sem anúncios', true, true, true],
+  ['Feed e manchetes do dia', true, true, true], ['Pesquisar', true, true, true],
+  ['Artigos completos (Grátis: 5 por dia)', true, true, true], ['Leitura ilimitada', false, false, true],
+  ['Salvar artigos', true, true, true], ['Salvar sem limite (Grátis: até 20)', false, false, true],
+  ['Congressos, saúde pública e publicações', false, false, true], ['Análise bibliográfica', false, false, true],
+  ['Modo Interativo', false, false, true], ['Marca-texto', false, false, true],
+  ['Uppar artigo (em breve)', false, false, true], ['Subir artigo para o perfil (temporariamente inativo)', false, false, true],
 ];
 const FAQ: [string, string][] = [
   ['O preço com o JALECONOVO vai aumentar depois?', 'Não. Quem assina com o cupom de lançamento paga o valor com desconto enquanto a assinatura estiver ativa, sem reajuste.'],
@@ -109,7 +110,7 @@ export function Assinatura() {
                   {c && <span className={`chip mt-1 ${hot ? '!border-on-primary/40 !text-on-primary' : ''}`}><Tag size={11} aria-hidden /> Cupom {c.code}{c.duration === 'forever' ? ' · para sempre' : ''}</span>}
                 </div>
                 <div className="mt-3">{cta(slug, `Assinar o ${p.name}`, hot)}</div>
-                <ul className="mt-4 mb-0 grid list-none gap-2 p-0 text-sm">{FEATURES[slug]!.map((f) => <li key={f} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0" />{f}</li>)}</ul>
+                <ul className="mt-4 mb-0 grid list-none gap-2 p-0 text-sm">{(FEATURES[slug] ?? FEATURES.pro!).map((f) => <li key={f} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0" />{f}</li>)}</ul>
               </section>
             );
           })}
@@ -227,7 +228,7 @@ export function Checkout() {
               <div><p className="m-0 font-semibold">Index Discovery {plan.name}</p><p className="m-0 text-sm text-muted">Cobrança mensal · renovação automática</p></div>
               <p className="m-0 font-semibold whitespace-nowrap tnum">{fmtBRL(plan.priceCents)}</p>
             </div>
-            <ul className="m-0 grid list-none gap-2 p-0 text-sm">{FEATURES[slug]!.slice(0, 4).map((f) => <li key={f} className="flex gap-2"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
+            <ul className="m-0 grid list-none gap-2 p-0 text-sm">{(FEATURES[slug] ?? FEATURES.pro!).slice(0, 4).map((f) => <li key={f} className="flex gap-2"><Check size={16} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
             {other && <button type="button" className="link w-fit text-sm" onClick={() => go('plano', other.slug)}>Trocar para o {other.name} ({fmtBRL(priceAfter(other, coupon))}/mês)</button>}
           </div>
           <div className="grid gap-2.5">

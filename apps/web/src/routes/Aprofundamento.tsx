@@ -8,7 +8,7 @@ import { Check, ChevronDown, X } from 'lucide-react';
 import { designLabels, explainInput, type ArticleDetail, type DeepDive, type DeepDiveDto, type ExplainFeedback } from '@jm/contracts';
 import { api, ApiError, fmtDate, useMe } from '../lib/api';
 import { gsap } from 'gsap';
-import { ErrorState, Loading, StatusChips } from '../components/ui';
+import { ErrorState, Loading, ProGate, StatusChips } from '../components/ui';
 
 const STEPS = [
   { key: 'explique', label: 'Explique com suas palavras', kicker: 'Explique com suas palavras' },
@@ -209,7 +209,7 @@ export default function Aprofundamento() {
   const step = (STEPS.find((s) => s.key === sp.get('secao'))?.key ?? 'explique') as StepKey;
   const go = (k: StepKey) => { setSp({ secao: k }, { replace: true }); window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' }); };
   const article = useQuery({ queryKey: ['article', slug, me.data?.id ?? 'anon'], queryFn: () => api<ArticleDetail>(`/articles/${slug}`) });
-  const deep = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!article.data && !article.data.locked, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
+  const deep = useQuery({ queryKey: ['deep', slug, me.data?.id ?? 'anon'], enabled: !!article.data && article.data.pro, queryFn: () => api<DeepDiveDto>(`/articles/${slug}/aprofundamento`) });
   const pageRef = useRef<HTMLElement>(null);
   const headRef = useRef<HTMLElement>(null);
   // Mede a barra de seções do site e o cabeçalho do estudo para empilhar os elementos fixos sem sobreposição.
@@ -242,7 +242,7 @@ export default function Aprofundamento() {
   const d = deep.data?.status === 'ready' ? deep.data.content : null;
 
   let body: ReactNode;
-  if (a.locked) body = <p className="m-0">O Modo Interativo faz parte da análise completa. <Link to="/assinatura" className="link">Ver planos</Link>.</p>;
+  if (!a.pro) body = <ProGate message="O Modo Interativo faz parte do plano Pro." />;
   else if (deep.isLoading || gen.isPending || (deep.data?.status === 'missing' && canGen && !gen.isError)) body = <div><p role="status" className="m-0 font-semibold">Preparando o Modo Interativo deste estudo…</p><p className="mt-1 text-sm text-muted">Na primeira vez pode levar até um minuto.</p><Loading lines={5} /></div>;
   else if (deep.error) body = <ErrorState error={deep.error} retry={() => deep.refetch()} />;
   else if (gen.isError) body = <div role="alert"><p className="m-0 font-semibold">Não foi possível preparar agora.</p><p className="mt-1 text-sm text-muted">{gen.error instanceof ApiError ? gen.error.message : ''}</p><button type="button" className="btn btn-ghost mt-3" onClick={() => gen.mutate()}>Tentar de novo</button></div>;

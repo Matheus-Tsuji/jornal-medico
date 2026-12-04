@@ -1,6 +1,7 @@
 // Casca do painel da equipe, copiada do Figma "Telas Jornal Médico (Copy Tsuji)", página Dashboard (03/12/2026):
 // barra lateral escura em sanfona por departamento, cartão da conta no rodapé com menu, cabeçalho com trilha.
 // A UI só esconde; quem autoriza cada rota é o servidor (requireRole).
+import { IndiMark } from '../components/Brand';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -33,7 +34,7 @@ export const DEPTS: Dept[] = [
     { path: 'fontes', label: 'Fontes científicas', icon: Database },
     { path: 'jobs', label: 'Automações', icon: Workflow, badge: (o) => (o.jobs.failed ?? 0) + (o.jobs.blocked ?? 0) },
     { path: 'custos', label: 'Inteligência artificial', icon: Cpu },
-    { path: 'interativo', label: 'Modo Interativo', icon: Layers, soon: true },
+    { path: 'interativo', label: 'Modo Interativo', icon: Layers },
     { path: 'categorias', label: 'Categorias', icon: Tags },
   ] },
   { id: 'comunidade', label: 'Comunidade', items: [
@@ -86,7 +87,7 @@ function Sidebar({ me, tab, mobileOpen, onSearch }: { me: Me; tab: string; mobil
   return (
     <aside className={`${mobileOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'} h-dvh w-[264px] shrink-0 flex-col bg-[#1C1A17] px-4 py-5 text-[#D9D1C2] lg:sticky lg:top-0 lg:flex`}>
       <Link to="/admin" className="mb-5 flex items-center gap-2.5 no-underline">
-        <span aria-hidden className="grid size-9 shrink-0 place-content-center rounded-[2px] bg-[#7A1E2C] text-center font-serif text-[13px] leading-[14px] font-bold text-[#F4EFE3]"><span>IN</span><span>DI</span></span>
+        <IndiMark height={40} className="shrink-0" />
         <span><span className="block text-sm font-semibold text-[#E8E2D4]">Index Discovery</span><span className="block text-xs text-[#AAA192]">Painel da equipe</span></span>
       </Link>
       <button type="button" onClick={onSearch} className="mb-4 flex h-[37px] items-center gap-2 rounded-lg bg-[#282521] px-3 text-[13px] text-[#AAA192]"><Search size={16} strokeWidth={1.5} aria-hidden /> Buscar<kbd className="ml-auto rounded border border-[#3A352E] px-1.5 font-sans text-[11px] font-medium">Ctrl K</kbd></button>

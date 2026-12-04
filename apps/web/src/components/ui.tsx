@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { AlertTriangle, FlaskConical } from 'lucide-react';
+import { AlertTriangle, FlaskConical, Lock } from 'lucide-react';
 import { ErrorPage, kindOf } from './ErrorPage';
 import type { ArticleCard, KeyResult } from '@jm/contracts';
 import { ApiError, fmtCi, fmtNum, fmtP, fmtVal } from '../lib/api';
@@ -18,6 +18,7 @@ export function Loading({ label = 'Carregando…', lines = 3 }: { label?: string
 /** Falha ao carregar: a página de erro do Figma (401, 403, 404, 429, 5xx ou sem conexão) no lugar do conteúdo. */
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
   const e = error instanceof ApiError ? error : null;
+  if (e?.code === 'pro_only') return <ProGate message={e.message} />;
   const kind = kindOf(error);
   // 4xx sem tela própria (ex.: validação): mostra a mensagem do servidor.
   const detail = e && e.status >= 400 && e.status < 500 && !['401', '403', '404', '429'].includes(kind) ? e.message : undefined;
@@ -169,6 +170,18 @@ export function AuthShell({ title, lead, children }: { title: string; lead?: Rea
         {lead && <p className="mt-3 mb-0 max-w-[36ch] text-sm text-muted">{lead}</p>}
       </header>
       <div className="grid h-fit gap-4 rounded-lg border border-line bg-surface p-5 md:p-7">{children}</div>
+    </div>
+  );
+}
+
+/** Recurso do plano Pro aberto por quem está no Grátis (o servidor respondeu 403 pro_only). */
+export function ProGate({ message }: { message: string }) {
+  return (
+    <div className="my-8 rounded-md border border-line px-6 py-10 text-center">
+      <Lock size={22} aria-hidden className="mx-auto text-primary" />
+      <p className="mt-3 mb-1 font-serif text-2xl font-semibold">{message}</p>
+      <p className="mx-auto m-0 max-w-prose text-muted">No Pro você tem leitura ilimitada, congressos, saúde pública e publicações, perfil bibliográfico, Modo Interativo, marca-texto e salvos sem limite.</p>
+      <Link to="/assinatura" className="btn btn-primary mt-5 inline-flex">Conhecer o Pro</Link>
     </div>
   );
 }

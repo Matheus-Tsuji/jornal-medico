@@ -7,6 +7,8 @@ import { AppError, id as newId, nowIso } from '../lib/util.ts';
 import { audit, IMPLEMENTED_FLAGS } from '../modules/audit.ts';
 import { sendMail } from '../modules/auth.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
+import { DEEPDIVE_PROMPT_VERSION } from '../ai/deepdive.ts';
+import { FREE_DAILY_READS, FREE_SAVES } from '../modules/plan.ts';
 
 const idParam = z.object({ id: z.string().min(1).max(80) });
 const LEGAL_KINDS = ['termos', 'privacidade', 'comunidade', 'cookies'] as const;
@@ -197,6 +199,31 @@ export async function pendenciasRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const v = createHash('sha256').update(`${visitor}:${day}`).digest('hex').slice(0, 24);
     const clean = path.replace(/\/[0-9a-f-]{20,}$/i, '/:id').slice(0, 80);
     db.run('INSERT OR IGNORE INTO page_views (day, path, visitor) VALUES (?,?,?)', day, clean, v);
+    return { ok: true };
+  });
+
+  // ---------- Modo Interativo no painel (backend do leitor já existia: deep_dives) ----------
+  app.get('/admin/interactive', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const counts = Object.fromEntries(db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM deep_dives GROUP BY status').map((r) => [r.status, r.n]));
+    const stale = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM deep_dives WHERE status = 'ready' AND prompt_version NOT IN (?, 'demo')", DEEPDIVE_PROMPT_VERSION)!.n;
+    const items = db.all(
+      `SELECT d.analysis_id AS id, d.status, d.model, d.prompt_version AS promptVersion, d.errors, d.updated_at AS updatedAt,
+              ar.slug, COALESCE(ar.title_pt, ar.original_title) AS title, a.is_demo AS isDemo
+         FROM deep_dives d JOIN analyses a ON a.id = d.analysis_id JOIN articles ar ON ar.id = a.article_id
+        ORDER BY d.updated_at DESC LIMIT 100`,
+    ).map((r) => ({ ...r, isDemo: r.isDemo === 1, errors: (() => { try { return JSON.parse(String(r.errors ?? '[]')) as string[]; } catch { return []; } })() }));
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const usage = db.get<{ gen: number; fb: number; cost: number | null }>("SELECT SUM(task = 'deepdive') AS gen, SUM(task = 'deepdive_feedback') AS fb, SUM(cost_usd) AS cost FROM ai_usage WHERE task IN ('deepdive','deepdive_feedback') AND created_at >= ?", since)!;
+    return { promptVersion: DEEPDIVE_PROMPT_VERSION, counts, stale, items, usage30d: { generations: usage.gen ?? 0, feedback: usage.fb ?? 0, costUsd: usage.cost }, plan: { freeDailyReads: FREE_DAILY_READS, freeSaves: FREE_SAVES } };
+  });
+  app.delete('/admin/interactive/:id', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const row = db.get<{ status: string }>('SELECT status FROM deep_dives WHERE analysis_id = ?', id);
+    if (!row) throw new AppError(404, 'not_found', 'Conteúdo não encontrado.');
+    db.run('DELETE FROM deep_dives WHERE analysis_id = ?', id);
+    audit(db, u.id, 'deepdive.reset', 'analysis', id, { previous: row.status });
     return { ok: true };
   });
 }

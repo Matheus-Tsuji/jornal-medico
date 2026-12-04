@@ -303,7 +303,7 @@ export function editionList(db: Db, limit = 60): EditionSummary[] {
   ).map((r) => ({ date: r.edition_date as string, number: r.number as number, isDemo: r.is_demo === 1, headline: (r.headline as string) ?? null, items: r.items as number }));
 }
 
-export function articleDetail(db: Db, slug: string, opts: { userId?: string | null; entitled: boolean; staff?: boolean }): ArticleDetail {
+export function articleDetail(db: Db, slug: string, opts: { userId?: string | null; entitled: boolean; staff?: boolean; access?: (articleId: string) => { locked: boolean; lockReason: 'guest' | 'daily_limit' | null; freeReadsLeft: number | null } }): ArticleDetail {
   const art = db.get('SELECT ar.*, j.title AS journal_title, j.id AS jid FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id WHERE ar.slug = ?', slug);
   if (!art) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
   const aid = visibleAnalysisIdsForArticles(db, [art.id as string]).get(art.id as string);
@@ -317,7 +317,9 @@ export function articleDetail(db: Db, slug: string, opts: { userId?: string | nu
   const cls = db.get<{ system: string; stratum: string; cycle: string; source_url: string }>(
     'SELECT system, stratum, cycle, source_url FROM journal_classifications WHERE journal_id = ? ORDER BY imported_at DESC LIMIT 1', (art.jid as string) ?? '',
   );
-  const locked = !opts.entitled && !opts.staff;
+  const acc = opts.entitled || opts.staff ? { locked: false, lockReason: null, freeReadsLeft: null } : opts.access ? opts.access(art.id as string) : { locked: true, lockReason: 'guest' as const, freeReadsLeft: null };
+  const locked = acc.locked;
+  const pro = !!(opts.entitled || opts.staff);
   return {
     ...card,
     authors: json<string[]>(art.authors, []),
@@ -332,7 +334,10 @@ export function articleDetail(db: Db, slug: string, opts: { userId?: string | nu
     promptVersion: an.prompt_version as string,
     model: an.model as string,
     locked,
-    journalClassification: cls ? { system: cls.system, stratum: cls.stratum, cycle: cls.cycle, sourceUrl: cls.source_url } : null,
+    lockReason: acc.lockReason,
+    freeReadsLeft: acc.freeReadsLeft,
+    pro,
+    journalClassification: cls && pro ? { system: cls.system, stratum: cls.stratum, cycle: cls.cycle, sourceUrl: cls.source_url } : null,
     image: art.image_data_base64 && art.image_alt && art.image_credit
       ? { url: `/api/v1/articles/${art.slug as string}/image?v=${encodeURIComponent((art.updated_at as string) ?? '')}`, alt: art.image_alt as string, credit: art.image_credit as string, sourceUrl: (art.image_source_url as string) ?? null, license: (art.image_license as string) ?? null }
       : null,

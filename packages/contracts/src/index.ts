@@ -349,6 +349,12 @@ export interface ArticleDetail extends ArticleCard {
   promptVersion: string;
   model: string;
   locked: boolean;
+  /** Por que a análise está fechada: visitante sem conta ou limite diário do plano Grátis. */
+  lockReason: 'guest' | 'daily_limit' | null;
+  /** Leituras completas que ainda restam hoje no Grátis (null no Pro). */
+  freeReadsLeft: number | null;
+  /** Leitor com Pro (ou equipe): perfil bibliográfico, Modo Interativo e marca-texto. */
+  pro: boolean;
   journalClassification: { system: string; stratum: string; cycle: string; sourceUrl: string } | null;
   /** Imagem do artigo, só quando a equipe enviou uma com crédito (Figma FINAL 10 · com imagem). */
   image: ArticleImage | null;

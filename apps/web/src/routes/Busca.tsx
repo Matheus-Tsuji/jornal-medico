@@ -68,10 +68,13 @@ function SaveButton({ a }: { a: ArticleCard }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['busca'] }),
   });
   return (
+    <>
     <button type="button" className="btn btn-ghost !min-h-9 !px-3 text-sm" aria-pressed={!!a.bookmarked} disabled={save.isPending}
       onClick={() => (me.data ? save.mutate() : nav('/entrar'))}>
       {a.bookmarked ? <BookmarkCheck size={15} aria-hidden /> : <Bookmark size={15} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
     </button>
+    {save.error && <span role="alert" className="text-xs text-danger">{save.error.message}</span>}
+    </>
   );
 }
 

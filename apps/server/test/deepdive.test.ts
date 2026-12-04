@@ -12,7 +12,10 @@ describe('Modo Interativo (aprofundamento)', () => {
     const a = demoAid(db);
     const results = JSON.stringify(db.all('SELECT * FROM evidence_results WHERE analysis_id = ?', a.id));
     expect(validateDeepDive(DEMO_DEEP_DIVE, a.payload + results, '')).toEqual([]);
-    const r = await app.inject({ url: '/api/v1/articles/demo-001/aprofundamento' });
+    // Modo Interativo é do Pro: visitante 401; equipe (vale como Pro) vê o conteúdo.
+    expect((await app.inject({ url: '/api/v1/articles/demo-001/aprofundamento' })).statusCode).toBe(401);
+    const staff = await login(app, db, 'admin@example.com');
+    const r = await app.inject({ url: '/api/v1/articles/demo-001/aprofundamento', cookies: staff });
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ status: 'ready', isDemo: true });
     expect(r.json().content.quiz.length).toBeGreaterThanOrEqual(3);
@@ -20,7 +23,9 @@ describe('Modo Interativo (aprofundamento)', () => {
 
   it('estudo de demonstração não chama a IA (nem gera nem avalia explicação)', async () => {
     const { app, db } = await setup();
-    const cookies = await login(app, db, 'leitor@example.com');
+    const reader = await login(app, db, 'leitor@example.com');
+    expect((await app.inject({ method: 'POST', url: '/api/v1/articles/demo-001/aprofundamento', headers: H, cookies: reader })).json().code).toBe('pro_only');
+    const cookies = await login(app, db, 'admin@example.com');
     const gen = await app.inject({ method: 'POST', url: '/api/v1/articles/demo-001/aprofundamento', headers: H, cookies });
     expect(gen.statusCode).toBe(400);
     const ex = await app.inject({ method: 'POST', url: '/api/v1/articles/demo-001/aprofundamento/explicacao', headers: H, cookies, payload: { text: 'O estudo comparou duas metas de pressão e encontrou menos eventos cardiovasculares.' } });

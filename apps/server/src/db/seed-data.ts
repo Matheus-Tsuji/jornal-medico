@@ -136,7 +136,7 @@ export const sources = [
 
 export const plans = [
   { slug: 'basico', name: 'Basic', price: 3990, active: 0, description: 'Análise completa de todos os estudos.' },
-  { slug: 'pro', name: 'Pro', price: 2990, active: 1, description: 'Análise completa de todos os estudos, Modo Interativo, congressos, saúde pública e recursos de assinante.' },
+  { slug: 'pro', name: 'Pro', price: 2990, active: 1, description: 'Leitura ilimitada, congressos, saúde pública e publicações, perfil bibliográfico, Modo Interativo, marca-texto e salvos sem limite.' },
   { slug: 'beta-mensal', name: 'Beta mensal', price: 4990, active: 0, description: 'Plano do beta, substituído por Básico e Pro em 2026-11-24.' },
   { slug: 'referencia-mensal', name: 'Mensal', price: 9990, active: 0, description: 'Preço de referência futuro (hipótese comercial).' },
 ];

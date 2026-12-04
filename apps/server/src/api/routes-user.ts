@@ -6,6 +6,7 @@ import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { revokeAllSessions } from '../modules/auth.ts';
 import { entitled } from '../modules/billing.ts';
+import { FREE_SAVES, isPro, planStatus, requirePro } from '../modules/plan.ts';
 import { cardMap, visibleAnalysisIdsForArticles } from '../modules/content.ts';
 import { requireUser, setSessionCookie, type Ctx } from './app.ts';
 import { takeSlot } from '../lib/rate-limits.ts';
@@ -40,7 +41,7 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       details: detailsOf(u.profile_details as string | null),
       personalizationEnabled: u.personalization_enabled === 1,
       onboarded: !!u.onboarded_at,
-      entitled: entitled(db, cfg, { id: userId, role: u.role as string }),
+      entitled: u.is_guest !== 1 && entitled(db, cfg, { id: userId, role: u.role as string }),
       avatarUrl: avatarUrlOf(u.id as string, u.avatar_updated_at as string | null),
       preferences: {
         topics: db.all<{ slug: string }>('SELECT t.slug FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ? AND p.follow = 1', userId).map((r) => r.slug),
@@ -181,6 +182,9 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = requireUser(req);
     const { articleId } = z.strictObject({ articleId: z.string().max(64) }).parse(req.body);
     if (!visibleAnalysisIdsForArticles(db, [articleId]).size) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    if (!isPro(db, cfg, u) && !db.get('SELECT 1 FROM bookmarks WHERE user_id = ? AND article_id = ?', u.id, articleId)
+      && db.get<{ n: number }>('SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ?', u.id)!.n >= FREE_SAVES)
+      throw new AppError(403, 'save_limit', `O plano Grátis salva até ${FREE_SAVES} artigos. Remova um salvo ou assine o Pro.`);
     db.run('INSERT OR IGNORE INTO bookmarks (user_id, article_id, created_at) VALUES (?,?,?)', u.id, articleId, nowIso());
     return { bookmarked: true };
   });
@@ -189,6 +193,38 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const { articleId } = z.object({ articleId: z.string().max(64) }).parse(req.params);
     db.run('DELETE FROM bookmarks WHERE user_id = ? AND article_id = ?', u.id, articleId);
     return { bookmarked: false };
+  });
+
+  app.get('/me/plan', async (req) => planStatus(db, cfg, requireUser(req)));
+
+  // Marca-texto (Pro): trechos da análise que o leitor marcou.
+  const articleOf = (slug: string) => {
+    const a = db.get<{ id: string }>('SELECT id FROM articles WHERE slug = ?', slug);
+    if (!a) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    return a.id;
+  };
+  app.get('/articles/:slug/highlights', async (req) => {
+    const u = requireUser(req);
+    if (!isPro(db, cfg, u)) return { items: [] };
+    const { slug } = z.object({ slug: z.string().max(200) }).parse(req.params);
+    return { items: db.all('SELECT id, quote, created_at AS createdAt FROM highlights WHERE user_id = ? AND article_id = ? ORDER BY created_at', u.id, articleOf(slug)) };
+  });
+  app.post('/articles/:slug/highlights', async (req) => {
+    const u = requireUser(req);
+    requirePro(db, cfg, u, 'O marca-texto faz parte do plano Pro.');
+    const { slug } = z.object({ slug: z.string().max(200) }).parse(req.params);
+    const { quote } = z.strictObject({ quote: z.string().trim().min(3).max(1000) }).parse(req.body);
+    const aid = articleOf(slug);
+    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM highlights WHERE user_id = ? AND article_id = ?', u.id, aid)!.n >= 100) throw new AppError(409, 'too_many', 'Limite de 100 marcações por artigo.');
+    const hid = id();
+    db.run('INSERT INTO highlights (id, user_id, article_id, quote, created_at) VALUES (?,?,?,?,?)', hid, u.id, aid, quote, nowIso());
+    return { id: hid };
+  });
+  app.delete('/highlights/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: hid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    db.run('DELETE FROM highlights WHERE id = ? AND user_id = ?', hid, u.id);
+    return { ok: true };
   });
 
   app.get('/history', async (req) => {
