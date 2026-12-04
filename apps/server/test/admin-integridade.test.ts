@@ -112,3 +112,19 @@ describe('Sessão opcional (/api/v1/session)', () => {
     expect((await app.inject({ url: '/api/v1/me', cookies: reader })).statusCode).toBe(401);
   });
 });
+
+describe('Nota pública da investigação', () => {
+  it('editor emite nota (vai para article_corrections e auditoria); leitor é barrado', async () => {
+    const { app, db } = await setup();
+    const art = db.get<{ id: string }>('SELECT id FROM articles LIMIT 1')!;
+    const admin = await login(app, db, 'admin@example.com');
+    const reader = await login(app, db, 'leitor-nota@example.com');
+    const body = { kind: 'correction', note: 'Corrigimos o intervalo de confiança citado.' };
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/notes`, headers: H, cookies: reader, payload: body })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/notes`, headers: H, cookies: admin, payload: { ...body, note: 'curta' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/notes`, headers: H, cookies: admin, payload: body })).statusCode).toBe(200);
+    const d = (await app.inject({ url: `/api/v1/admin/articles/${art.id}`, cookies: admin })).json();
+    expect(d.corrections.some((c: { note: string }) => c.note === body.note)).toBe(true);
+    expect(d.timeline.some((t: { action: string }) => t.action === 'article.public_note')).toBe(true);
+  });
+});

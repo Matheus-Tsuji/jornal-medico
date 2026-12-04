@@ -6,7 +6,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Artic
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -491,7 +491,7 @@ export default function Admin() {
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
   const title = found ? ({ congressos: 'Congressos e eventos' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
-    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' && !id ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
       {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
           {!tab && <AdminOverview />}
@@ -514,7 +514,7 @@ export default function Admin() {
           {tab === 'usuarios' && <Users />}
           {tab === 'equipe' && <Users />}
           {tab === 'gestao' && <Team />}
-          {tab === 'integridade' && <Integrity />}
+          {tab === 'integridade' && (id ? <Investigation id={id} /> : <Integrity />)}
           {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
           {tab && !found && <Empty title="Página não encontrada no painel" />}
         </div>

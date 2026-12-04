@@ -491,7 +491,7 @@ type ArticleDto = {
   article: AnyRec & { authors: string[]; publication_types: string[] };
   detail: null | { analysis: AnyRec & { payload: AnyRec; validation: { code?: string; message?: string; severity?: string }[] }; results: AnyRec[]; claims: AnyRec[]; reviews: AnyRec[]; versions: AnyRec[] };
   sources: AnyRec[]; topics: { label: string; level: string }[]; comments: AnyRec[]; corrections: AnyRec[]; editions: AnyRec[];
-  deepDive: { status: string } | null; metrics: Record<string, number>;
+  deepDive: { status: string } | null; metrics: Record<string, number>; versionTexts: { id: string; version: number; status: string; created_at: string; text: string }[]; timeline: { action: string; detail: string; created_at: string; actor: string }[];
 };
 const ART_TABS = ['Visão geral', 'Original', 'Resumo', 'Metodologia', 'Resultados', 'Imagens', 'Referências', 'Validação', 'Modo Interativo', 'Comentários', 'Métricas', 'Versões'] as const;
 const STATUS_PT: Record<string, string> = { draft: 'Rascunho', in_review: 'Em revisão', blocked: 'Bloqueada', approved: 'Aprovada', published: 'Publicada', rejected: 'Rejeitada', superseded: 'Substituída', changes_requested: 'Correção pedida' };
@@ -509,7 +509,7 @@ export function ArticleDetail({ id }: { id: string }) {
   const r = useQuery({ queryKey: ['admin', 'article', id], queryFn: () => api<ArticleDto>(`/admin/articles/${id}`) });
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
-  const { article: a, detail: d, sources, topics, comments, corrections, editions, deepDive, metrics } = r.data;
+  const { article: a, detail: d, sources, topics, comments, editions, deepDive, metrics } = r.data;
   const p = (d?.analysis.payload ?? {}) as AnyRec;
   const an = d?.analysis;
   const original = a.canonical_url ? String(a.canonical_url) : a.doi ? `https://doi.org/${a.doi}` : a.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/` : null;
@@ -570,8 +570,119 @@ export function ArticleDetail({ id }: { id: string }) {
         {tab === 'Modo Interativo' && <Card title="Modo Interativo">{deepDive ? <Dl rows={[['Situação', deepDive.status]]} /> : <Nada>O Modo Interativo ainda não foi gerado para este artigo.</Nada>}</Card>}
         {tab === 'Comentários' && <Card title="Comentários" meta={`${metrics.comments}`}>{comments.length ? <ul className="m-0 grid gap-3 p-0">{comments.map((c) => <li key={String(c.id)} className="grid gap-1 rounded-lg border border-line px-4 py-3 text-sm"><span className="text-xs text-muted">{txt(c.author)} · {fmtDateTime(String(c.created_at))} · {txt(c.status)}</span><p className="m-0">{txt(c.body)}</p></li>)}</ul> : <Nada>Nenhum comentário.</Nada>}</Card>}
         {tab === 'Métricas' && <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">{([['Aberturas', metrics.opens], ['Leituras completas', metrics.completes], ['Leitores únicos', metrics.readers], ['Salvos', metrics.bookmarks], ['Comentários', metrics.comments]] as const).map(([k, v]) => <div key={k} className="grid gap-1 rounded-xl border border-line bg-surface p-5"><span className="text-xs text-muted">{k}</span><strong className="font-serif text-3xl tabular-nums">{int(v ?? 0)}</strong></div>)}</div>}
-        {tab === 'Versões' && <Card title="Versões da análise">{d?.versions.length ? <ul className="m-0 grid gap-2 p-0">{d.versions.map((v) => <li key={String(v.id)} className="flex items-center gap-3 rounded-lg border border-line px-4 py-3 text-sm"><strong>v{txt(v.version)}</strong><span>{STATUS_PT[String(v.status)] ?? txt(v.status)}</span><span className="ml-auto text-muted">{fmtDateTime(String(v.created_at))}</span><Link to={`/admin/revisao/${txt(v.id)}`} className="link">Abrir</Link></li>)}</ul> : <Nada>Sem versões.</Nada>}{corrections.length > 0 && <Dl rows={corrections.map((c) => [`${txt(c.kind)} · ${txt(c.created_at)}`, c.note])} />}</Card>}
+        {tab === 'Versões' && <Versions data={r.data} />}
       </div>
+    </div>
+  );
+}
+
+// ---------- Integridade · Investigação (Figma 4528:5505) e Nota pública (4528:6255) ----------
+const ACTION_PT: Record<string, string> = { 'review.approve': 'Aprovou a análise', 'review.reject': 'Rejeitou a análise', 'review.request_changes': 'Pediu correção', 'article.public_note': 'Emitiu nota pública', 'edition.composed': 'Compôs edição' };
+export function Investigation({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const r = useQuery({ queryKey: ['admin', 'article', id], queryFn: () => api<ArticleDto>(`/admin/articles/${id}`) });
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [kind, setKind] = useState<'correction' | 'retraction' | 'update'>('correction');
+  const [note, setNote] = useState('');
+  const send = useMutation({ mutationFn: () => api(`/admin/articles/${id}/notes`, { method: 'POST', body: { kind, note } }), onSuccess: () => { setNoteOpen(false); setNote(''); void qc.invalidateQueries({ queryKey: ['admin'] }); } });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const { article: a, metrics, corrections, editions, timeline } = r.data;
+  const retr = a.retraction_status === 'retracted';
+  const notice = a.doi ? `https://doi.org/${a.doi}` : null;
+  const off = 'flex gap-2.5 text-sm opacity-50';
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1">
+        <Link to="/admin/integridade" className="text-sm text-muted no-underline hover:text-ink">← Integridade científica</Link>
+        <h2 className="m-0 font-serif text-[28px] font-semibold">{retr ? 'Retratação' : a.retraction_status === 'corrected' ? 'Errata' : 'Investigação'} de {txt(a.title_pt ?? a.original_title)}</h2>
+        <p className="m-0 text-sm text-muted">{[retr ? 'Grave' : 'Moderada', a.retraction_checked_at ? `verificado em ${fmtDateTime(String(a.retraction_checked_at))}` : null, a.is_demo ? 'artigo fictício' : null].filter(Boolean).join(' · ')}</p>
+      </div>
+      {retr && <div className="rounded-xl bg-primary-soft px-5 py-4 text-sm"><strong className="text-primary">Artigo retratado na fonte</strong><p className="m-0">Não pode ser publicado nem entrar em edição nova (regra do servidor).</p></div>}
+      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+        <div className="grid content-start gap-8">
+          <section className="grid gap-3">
+            <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">O que a fonte publicou</h3>{notice && <a href={notice} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary no-underline">Abrir aviso original →</a>}</div>
+            <Dl rows={[['Tipo de atualização', retr ? 'Retratação do artigo' : a.retraction_status === 'corrected' ? 'Correção' : 'Sem atualização da fonte'], ['Data na fonte', a.retraction_checked_at], ['Motivo informado', corrections.find((c) => c.kind === 'retraction')?.note], ['Artigo afetado', `DOI ${txt(a.doi)} · PMID ${txt(a.pmid)}`]]} />
+          </section>
+          <section className="grid gap-3">
+            <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Alcance no Index Discovery</h3></div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">{([['leituras', metrics.opens], ['salvaram', metrics.bookmarks], ['comentários', metrics.comments], ['edições', editions.length], ['leitores únicos', metrics.readers]] as const).map(([k, v]) => <div key={k}><strong className="font-serif text-2xl tabular-nums">{int(v ?? 0)}</strong><p className="m-0 text-xs text-muted">{k}</p></div>)}</div>
+          </section>
+          <section className="grid gap-3">
+            <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Linha do tempo da investigação</h3><span className="text-xs text-muted">{timeline.length + corrections.length} registros</span></div>
+            <ol className="m-0 grid list-none gap-0 p-0">
+              {[...timeline.map((t) => ({ at: t.created_at, who: t.actor, what: ACTION_PT[t.action] ?? t.action })), ...corrections.map((c) => ({ at: String(c.created_at), who: 'Nota pública', what: `${txt(c.kind)}: ${txt(c.note)}` }))].sort((x, y) => y.at.localeCompare(x.at)).map((e, i) => (
+                <li key={i} className="flex gap-3 border-b border-line py-3 text-sm"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-ink" aria-hidden /><div><strong>{e.who} · {fmtDateTime(e.at)}</strong><p className="m-0 text-muted">{e.what}</p></div></li>
+              ))}
+              {!timeline.length && !corrections.length && <li className="py-6 text-center text-sm text-muted">Nenhum registro ainda.</li>}
+            </ol>
+          </section>
+        </div>
+        <div className="grid content-start gap-4">
+          <section className="grid gap-3 rounded-xl border border-line bg-surface p-5">
+            <h3 className="m-0 text-[15px] font-semibold">Resolução</h3>
+            {['Bloquear artigo', 'Despublicar artigo', 'Adicionar aviso público', 'Notificar leitores afetados'].map((x) => <label key={x} className={off} title={NOT_YET}><input type="checkbox" disabled />{x}</label>)}
+            <button type="button" className="btn btn-primary" onClick={() => setNoteOpen(true)}>Emitir nota de correção</button>
+            {r.data.detail && <Link to={`/admin/revisao/${txt(r.data.detail.analysis.id)}`} className="btn btn-ghost text-center no-underline">Corrigir conteúdo</Link>}
+          </section>
+          <section className="grid gap-2 rounded-xl border border-line bg-surface p-5"><h3 className="m-0 text-[15px] font-semibold">Notas internas</h3><p className="m-0 text-xs text-muted">Ainda não salvas no servidor [PENDENTE].</p><textarea disabled className="input min-h-16 py-2" placeholder="Escreva uma nota" /></section>
+        </div>
+      </div>
+      {noteOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Nota pública" className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) setNoteOpen(false); }}>
+          <form className="grid w-full max-w-[520px] gap-4 rounded-2xl bg-surface p-6" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+            <h3 className="m-0 font-serif text-[22px] font-semibold">Nota pública</h3>
+            <p className="m-0 text-sm text-muted">Aparece para o leitor no artigo e é permanente. Fica na auditoria.</p>
+            <Select label="Tipo" value={kind} onChange={(v) => setKind((v || 'correction') as typeof kind)} options={[['correction', 'Correção'], ['retraction', 'Retratação'], ['update', 'Atualização']]} />
+            <label className="grid gap-1 text-sm font-semibold">Texto da nota *<textarea className="input min-h-28 py-2 font-normal" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+            {send.error && <p role="alert" className="m-0 text-danger">{(send.error as Error).message}</p>}
+            <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={() => setNoteOpen(false)}>Cancelar</button><button type="submit" className="btn btn-primary" disabled={send.isPending || note.trim().length < 10}>Publicar nota</button></div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Diferença por palavras (LCS). ponytail: O(n·m), suficiente para resumos de algumas centenas de palavras.
+function wordDiff(a: string, b: string): { w: string; op: 'eq' | 'del' | 'add' }[] {
+  const x = a.split(/(\s+)/), y = b.split(/(\s+)/);
+  const W = y.length + 1, L = new Array<number>((x.length + 1) * W).fill(0), at = (i: number, j: number) => L[i * W + j] ?? 0;
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i * W + j] = x[i] === y[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+  const out: { w: string; op: 'eq' | 'del' | 'add' }[] = [];
+  let i = 0, j = 0;
+  while (i < x.length && j < y.length) { if (x[i] === y[j]) { out.push({ w: x[i] ?? '', op: 'eq' }); i++; j++; } else if (at(i + 1, j) >= at(i, j + 1)) out.push({ w: x[i++] ?? '', op: 'del' }); else out.push({ w: y[j++] ?? '', op: 'add' }); }
+  while (i < x.length) out.push({ w: x[i++] ?? '', op: 'del' });
+  while (j < y.length) out.push({ w: y[j++] ?? '', op: 'add' });
+  return out;
+}
+
+function Versions({ data }: { data: ArticleDto }) {
+  const vs = data.versionTexts;
+  const [aId, setA] = useState(vs.at(-2)?.id ?? vs[0]?.id ?? '');
+  const [bId, setB] = useState(vs.at(-1)?.id ?? '');
+  const [mode, setMode] = useState<'lado' | 'unificado'>('lado');
+  const reviews = data.detail?.reviews ?? [];
+  if (!vs.length) return <Nada>Sem versões.</Nada>;
+  const A = vs.find((v) => v.id === aId) ?? vs[0]!, B = vs.find((v) => v.id === bId) ?? vs.at(-1)!;
+  const diff = wordDiff(A.text, B.text);
+  const opts = vs.map((v): [string, string] => [v.id, `Versão ${v.version} · ${ddmm(v.created_at)}`]);
+  const del = 'bg-primary-soft text-primary line-through', add = 'bg-success-soft text-success underline';
+  const seg = (on: boolean) => `rounded-md px-3 py-1 text-sm ${on ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`;
+  return (
+    <div className="grid gap-6">
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Versão', 'Estado', 'Data', 'Justificativa'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{[...vs].reverse().map((v) => <tr key={v.id} className="border-b border-line"><td className="py-2.5 pr-4 font-semibold"><Link to={`/admin/revisao/${v.id}`} className="text-ink no-underline">v{v.version}</Link></td><td className="py-2.5 pr-4">{STATUS_PT[v.status] ?? v.status}</td><td className="py-2.5 pr-4">{fmtDateTime(v.created_at)}</td><td className="py-2.5 text-muted">{txt(v.id === data.detail?.analysis.id ? reviews.at(-1)?.justification : null)}</td></tr>)}</tbody></table>
+      {vs.length > 1 ? (<>
+        <div className="flex flex-wrap items-center gap-3"><Select label="Versão A" value={A.id} onChange={(v) => setA(v || A.id)} options={opts} /><span className="text-sm text-muted">comparada com</span><Select label="Versão B" value={B.id} onChange={(v) => setB(v || B.id)} options={opts} />
+          <div className="ml-auto flex gap-1 rounded-lg bg-[#EAE3D4] p-1"><button type="button" className={seg(mode === 'lado')} onClick={() => setMode('lado')}>Lado a lado</button><button type="button" className={seg(mode === 'unificado')} onClick={() => setMode('unificado')}>Unificado</button></div></div>
+        {mode === 'lado' ? (
+          <div className="grid gap-4 lg:grid-cols-2">{([[A, 'del'], [B, 'add']] as const).map(([v, op]) => <div key={op} className="rounded-xl border border-line bg-surface p-5"><p className="m-0 mb-2 text-xs text-muted">Versão {v.version} · {STATUS_PT[v.status] ?? v.status}</p><p className="m-0 text-[15px] leading-relaxed whitespace-pre-wrap">{diff.filter((d) => d.op === 'eq' || d.op === op).map((d, i) => <span key={i} className={d.op === 'eq' ? '' : op === 'del' ? del : add}>{d.w}</span>)}</p></div>)}</div>
+        ) : <div className="rounded-xl border border-line bg-surface p-5 text-[15px] leading-relaxed whitespace-pre-wrap">{diff.map((d, i) => <span key={i} className={d.op === 'eq' ? '' : d.op === 'del' ? del : add}>{d.w}</span>)}</div>}
+      </>) : <Nada>Só existe uma versão; nada para comparar.</Nada>}
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><strong>Análise publicada não se edita</strong><p className="m-0 text-muted">Correção vira nova versão, que volta para revisão médica. Restaurar versão antiga ainda não está implementado no servidor.</p></div></div>
+      {data.corrections.length > 0 && <Card title="Avisos de correção"><Dl rows={data.corrections.map((c) => [`${txt(c.kind)} · ${ddmm(String(c.created_at))}`, c.note])} /></Card>}
     </div>
   );
 }

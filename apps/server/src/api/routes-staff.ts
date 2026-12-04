@@ -2,7 +2,7 @@
 // Papel verificado no servidor em toda rota; a UI só esconde.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AppError, nowIso } from '../lib/util.ts';
+import { AppError, id as newId, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { reviewDetail } from '../modules/editorial.ts';
 import { json } from '../db/index.ts';
@@ -144,6 +144,11 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
       comments: db.all('SELECT c.id, c.body, c.status, c.created_at, u.email AS author FROM article_comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.article_id = ? ORDER BY c.created_at DESC LIMIT 100', id),
       corrections: db.all('SELECT kind, note, created_at FROM article_corrections WHERE article_id = ? ORDER BY created_at DESC', id),
       editions: db.all('SELECT e.id, e.number, e.edition_date, e.status, ei.slot FROM edition_items ei JOIN editions e ON e.id = ei.edition_id WHERE ei.article_id = ?', id),
+      versionTexts: db.all<{ id: string; version: number; status: string; created_at: string; payload: string }>('SELECT id, version, status, created_at, payload FROM analyses WHERE article_id = ? ORDER BY version', id)
+        .map((v) => { const pl = json<Record<string, unknown>>(v.payload, {}); return { id: v.id, version: v.version, status: v.status, created_at: v.created_at, text: [pl.editorialHeadline, pl.inShort, pl.summary, pl.plainResult].filter((x) => typeof x === 'string').join('\n\n') }; }),
+      timeline: db.all(
+        `SELECT e.action, e.detail, e.created_at, COALESCE(u.email, 'Sistema') AS actor FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id
+         WHERE e.target_id = ? OR e.target_id IN (SELECT id FROM analyses WHERE article_id = ?) ORDER BY e.created_at DESC LIMIT 100`, id, id),
       deepDive: last ? db.get('SELECT status FROM deep_dives WHERE analysis_id = ?', last.id) ?? null : null,
       metrics: {
         opens: n("SELECT COUNT(*) AS n FROM read_events WHERE article_id = ? AND kind = 'open'"),
@@ -153,6 +158,18 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
         comments: n('SELECT COUNT(*) AS n FROM article_comments WHERE article_id = ?'),
       },
     };
+  });
+
+  // Nota pública (Figma "Integridade · Nota pública"): grava em article_corrections, que já aparece para o leitor. Só editor/admin, com auditoria.
+  app.post('/admin/articles/:id/notes', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: articleId } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
+    const b = z.object({ kind: z.enum(['correction', 'retraction', 'update']), note: z.string().trim().min(10).max(2000) }).parse(req.body);
+    if (!db.get('SELECT 1 FROM articles WHERE id = ?', articleId)) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    const noteId = newId();
+    db.run('INSERT INTO article_corrections (id, article_id, kind, note, created_at) VALUES (?,?,?,?,?)', noteId, articleId, b.kind, b.note, nowIso());
+    audit(db, u.id, 'article.public_note', 'article', articleId, { kind: b.kind });
+    return { id: noteId };
   });
 
   // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.
@@ -197,12 +214,12 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
       "SELECT id, slug, COALESCE(title_pt, original_title) AS t, retraction_status AS rs, COALESCE(retraction_checked_at, updated_at) AS at FROM articles WHERE retraction_status <> 'none'")) {
       const retr = a.rs === 'retracted';
       alerts.push({ id: `r-${a.id}`, kind: retr ? 'retracao' : 'errata', article: a.t, slug: a.slug, problem: retr ? 'Retratação' : 'Errata da fonte', source: 'Crossref', at: a.at,
-        severity: retr ? 'Grave' : 'Moderada', state: corrected(a.id, retr ? 'retraction' : 'correction') ? 'Resolvido' : 'Aberto', action: retr ? 'Despublicar e emitir nota' : 'Comparar com a versão publicada', to: `/artigos/${a.slug}` });
+        severity: retr ? 'Grave' : 'Moderada', state: corrected(a.id, retr ? 'retraction' : 'correction') ? 'Resolvido' : 'Aberto', action: retr ? 'Despublicar e emitir nota' : 'Comparar com a versão publicada', to: `/admin/integridade/${a.id}` });
     }
-    for (const e of db.all<{ id: string; slug: string; t: string; message: string; status: string; created_at: string }>(
-      'SELECT e.id, ar.slug, COALESCE(ar.title_pt, ar.original_title) AS t, e.message, e.status, e.created_at FROM error_reports e JOIN articles ar ON ar.id = e.article_id')) {
+    for (const e of db.all<{ id: string; aid: string; slug: string; t: string; message: string; status: string; created_at: string }>(
+      'SELECT e.id, ar.id AS aid, ar.slug, COALESCE(ar.title_pt, ar.original_title) AS t, e.message, e.status, e.created_at FROM error_reports e JOIN articles ar ON ar.id = e.article_id')) {
       alerts.push({ id: `e-${e.id}`, kind: 'relato', article: e.t, slug: e.slug, problem: `Relato de leitor · ${e.message.slice(0, 80)}`, source: 'Leitor', at: e.created_at, severity: 'Moderada',
-        state: e.status === 'investigating' ? 'Em investigação' : e.status === 'open' ? 'Aberto' : 'Resolvido', action: 'Conferir o trecho citado', to: '/admin/relatos' });
+        state: e.status === 'investigating' ? 'Em investigação' : e.status === 'open' ? 'Aberto' : 'Resolvido', action: 'Conferir o trecho citado', to: `/admin/integridade/${e.aid}` });
     }
     for (const b of db.all<{ id: string; t: string; slug: string; validation: string; created_at: string }>(
       "SELECT a.id, COALESCE(ar.title_pt, ar.original_title) AS t, ar.slug, a.validation, a.created_at FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE a.status = 'blocked'")) {

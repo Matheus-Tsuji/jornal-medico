@@ -112,6 +112,7 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await page.getByRole('button', { name: 'Mais ações' }).first().click();
   await page.getByRole('menuitem', { name: 'Abrir' }).click();
   await expect(page.getByText('Dados bibliográficos')).toBeVisible();
+  const articleId = page.url().split('/').pop()!;
   await page.getByRole('tab', { name: 'Métricas' }).click();
   await expect(page.getByText('Leitores únicos')).toBeVisible();
   for (const [path, tab] of [['/admin/revisao', /Pendentes/], ['/admin/integridade', /Abertos/], ['/admin/congressos', /Próximos/], ['/admin/edicoes', /Mês/]] as const) {
@@ -119,6 +120,9 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
     await expect(page.getByRole('tab', { name: tab })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/admin-${path.split('/')[2]}.png`, fullPage: true });
   }
+  await page.goto(`/admin/integridade/${articleId}`);
+  await expect(page.getByRole('heading', { name: 'Linha do tempo da investigação' })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/admin-investigacao.png`, fullPage: true });
   await page.goto('/admin/assinaturas');
   await expect(page.getByText('MRR (ativas)')).toBeVisible();
   await page.goto('/admin/avaliacoes');
