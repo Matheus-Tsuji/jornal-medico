@@ -257,7 +257,7 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   app.get('/admin/accounts/:id', async (req) => {
     requireRole(req, 'admin');
     const { id: uid } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
-    const u = db.get('SELECT id, email, display_name AS name, role, status, profile, signup_profile, verified_at, created_at, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?', uid);
+    const u = db.get('SELECT id, email, display_name AS name, role, status, profile, signup_profile, verified_at, created_at, password_hash IS NOT NULL AS has_password, email_consent, email_consent_at, staff_function, anonymized_at, signup_source FROM users WHERE id = ?', uid);
     if (!u) throw new AppError(404, 'not_found', 'Conta não encontrada.');
     const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const c = (sql: string, ...a: string[]) => db.get<{ n: number }>(sql, ...a)!.n;
@@ -512,7 +512,10 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       for (let k = 0; shift(cohort, k) <= nowM; k++) cells.push(Math.round(((c.byMonth.get(shift(cohort, k))?.size ?? 0) / c.size.size) * 100));
       return { cohort, size: c.size.size, cells };
     });
-    return { users, signups, opened, completed, subscribed, active7, cohorts };
+    const visitors = n('SELECT COUNT(DISTINCT visitor) AS n FROM page_views WHERE day >= ?', since.slice(0, 10));
+    const home = n("SELECT COUNT(DISTINCT visitor) AS n FROM page_views WHERE path IN ('/', '/jornal') AND day >= ?", since.slice(0, 10));
+    const pages = db.all('SELECT path, COUNT(*) AS n FROM page_views WHERE day >= ? GROUP BY path ORDER BY n DESC LIMIT 15', since.slice(0, 10));
+    return { users, signups, opened, completed, subscribed, active7, cohorts, visitors, home, pages };
   });
   // 11 · Configurações gerais (Figma 4546:7850). Só valores não secretos da configuração do servidor.
   app.get('/admin/settings', async (req) => {
@@ -524,7 +527,9 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     requireRole(req, 'admin');
     const coupons = db.all<{ code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }>("SELECT c.code, c.active, c.valid_until, c.created_at, COUNT(s.id) AS subs, COALESCE(SUM(CASE WHEN s.status IN ('active','trialing','past_due') THEN 1 ELSE 0 END), 0) AS activeSubs FROM coupons c LEFT JOIN subscriptions s ON s.coupon_code = c.code GROUP BY c.code ORDER BY c.created_at DESC");
     const paid = Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM subscriptions WHERE status IN ('active','trialing','past_due')")?.n ?? 0);
-    return { coupons, paid };
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const origins = db.all("SELECT COALESCE(signup_source, 'não informado') AS source, COUNT(*) AS n FROM users WHERE is_guest = 0 AND created_at >= ? GROUP BY 1 ORDER BY n DESC", since);
+    return { coupons, paid, origins };
   });
   // 08 · Newsletter (Figma 4544:8862). Mostra a edição mais recente; envio de e-mail em massa não existe.
   app.get('/admin/newsletter', async (req) => {

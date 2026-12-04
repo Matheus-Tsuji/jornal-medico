@@ -145,7 +145,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
     const e = publishedEdition(db);
     const today = localDate(cfg.APP_TIMEZONE);
     // Prévia de IA ligada e sem edição revisada de hoje: mostra a prévia (rotulada) em vez de uma edição antiga.
-    if (flag(db, 'real_content') && flag(db, 'ai_preview') && (!e || e.edition_date !== today)) {
+    if (flag(db, 'real_content') && flag(db, 'ai_preview', userId) && (!e || e.edition_date !== today)) {
       const p = previewEdition(db, userId, today);
       if (p) return { edition: { ...p, forYou: recommendations } };
     }

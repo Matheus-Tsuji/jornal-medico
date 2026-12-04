@@ -19,6 +19,7 @@ import { billingRoutes } from './routes-billing.ts';
 import { extraRoutes } from './routes-extra.ts';
 import { evaluationRoutes } from './routes-evaluation.ts';
 import { staffRoutes } from './routes-staff.ts';
+import { pendenciasRoutes } from './routes-pendencias.ts';
 import { openapi } from './openapi.ts';
 
 declare module 'fastify' {
@@ -130,6 +131,7 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
     await extraRoutes(api, ctx);
     await evaluationRoutes(api, ctx);
     await staffRoutes(api, ctx);
+    await pendenciasRoutes(api, ctx);
   }, { prefix: '/api/v1' });
 
   // Front-end compilado (produção/e2e): SPA servida pelo mesmo processo.

@@ -57,6 +57,7 @@ function ReviewDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useAdmin<{ analysis: Row & { payload: AiAnalysis; validation: string[] }; results: Row[]; claims: Row[]; article: Row & { authors: string[]; publication_types: string[] }; sources: Row[]; reviews: Row[]; versions: Row[] }>(`/admin/reviews/${id}`);
   const [just, setJust] = useState('');
+  const [score, setScore] = useState(0);
   const [edits, setEdits] = useState<{ editorialHeadline?: string; summary?: string; inShort?: string }>({});
   const [marks, setMarks] = useState<Record<string, Check>>({});
   const [filter, setFilter] = useState<'all' | 'diff' | 'none'>('all');
@@ -65,7 +66,7 @@ function ReviewDetail({ id }: { id: string }) {
   const [choice, setChoice] = useState<string>('');
   const [editing, setEditing] = useState(false);
   const decide = useMutation({
-    mutationFn: (decision: string) => api(`/admin/reviews/${id}/decision`, { method: 'POST', body: { decision, justification: just, ...(Object.keys(edits).length ? { edits } : {}) } }),
+    mutationFn: (decision: string) => api(`/admin/reviews/${id}/decision`, { method: 'POST', body: { decision, justification: just, ...(score ? { qualityScore: score } : {}), ...(Object.keys(edits).length ? { edits } : {}) } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
   });
   if (q.isLoading) return <Loading />;
@@ -145,6 +146,7 @@ function ReviewDetail({ id }: { id: string }) {
           <form className="grid content-start gap-3" onSubmit={(e) => { e.preventDefault(); if (choice && choice !== 'block') decide.mutate(choice); }}>
             <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Decisão</h3><span className="text-xs text-muted">fica na auditoria</span></div>
             {DECISIONS.map(([k, l, d]) => <label key={k} className={`flex gap-2.5 text-sm ${k === 'block' ? 'opacity-50' : ''}`}><input type="radio" name="decisao" className="mt-1 accent-[#7A1E2C]" disabled={k === 'block'} checked={choice === k} onChange={() => setChoice(k)} /><span><strong className="font-medium">{l}</strong><br /><span className="text-xs text-muted">{d}</span></span></label>)}
+            <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm"><legend className="font-semibold">Qualidade da análise da IA (opcional)</legend><div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" aria-pressed={score === n} onClick={() => setScore(score === n ? 0 : n)} className={`size-8 rounded-md border text-sm ${score === n ? 'border-[#7A1E2C] bg-[#7A1E2C] text-white' : 'border-line'}`}>{n}</button>)}</div></fieldset>
             <label className="grid gap-1 text-sm font-semibold">Justificativa *<textarea className="input min-h-20 py-2 font-normal" value={just} onChange={(e) => setJust(e.target.value)} placeholder="Ex.: números conferidos com o abstract; IC e p batem." /></label>
             <button type="button" className="justify-self-start text-sm font-medium text-primary" onClick={() => setEditing(!editing)}>Editar conteúdo</button>
             {editing && (['editorialHeadline', 'inShort', 'summary'] as const).map((k) => (
@@ -291,20 +293,21 @@ function Costs() {
 
 function Flags() {
   const qc = useQueryClient();
-  const q = useAdmin<{ items: Row[] }>('/admin/flags');
+  const q = useAdmin<{ items: Row[]; implemented: string[] }>('/admin/flags');
   const [pend, setPend] = useState<{ key: string; enabled: boolean } | null>(null);
   const [typed, setTyped] = useState('');
   const m = useMutation({ mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) => api(`/admin/flags/${key}`, { method: 'PATCH', body: { enabled } }), onSuccess: (_d, v) => { setPend(null); setTyped(''); qc.invalidateQueries(); toast(`Flag ${v.key} ${v.enabled ? 'ligada' : 'desligada'}`); } });
+  const roll = useMutation({ mutationFn: ({ key, percent }: { key: string; percent: number }) => api(`/admin/flags/${key}/rollout`, { method: 'PATCH', body: { percent } }), onSuccess: (_d, v) => { qc.invalidateQueries(); toast(`${v.key} liberada para ${v.percent}% dos leitores`); }, onError: (e) => toast((e as ApiError).message, { error: true }) });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorState error={q.error} />;
   return (
     <div className="grid gap-4">
       {m.error && <p role="alert" className="m-0 text-danger">{(m.error as ApiError).message}</p>}
       <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Flag</th><th className="py-2 pr-4 font-medium">Leitores com acesso</th><th className="py-2 font-medium">Ligada</th></tr></thead>
-        <tbody>{q.data!.items.map((f) => { const on = f.enabled === 1; return (
+        <tbody>{q.data!.items.map((f) => { const on = f.enabled === 1; const impl = q.data!.implemented.includes(String(f.key)); return (
           <tr key={s(f.key)} className="border-b border-line"><td className="py-3 pr-4"><code className="font-medium">{s(f.key)}</code><p className="m-0 text-xs text-muted">{s(f.description)}</p></td>
-            <td className="py-3 pr-4 text-muted">{on ? '100%' : 'ninguém'} <span className="text-xs">(liberação parcial: [PENDENTE])</span></td>
-            <td className="py-3"><button type="button" role="switch" aria-checked={on} aria-label={`${on ? 'Desligar' : 'Ligar'} ${s(f.key)}`} onClick={() => { setTyped(''); setPend({ key: f.key as string, enabled: !on }); }} className={`relative h-6 w-11 rounded-full transition-colors ${on ? 'bg-[#2F6B4F]' : 'bg-[#C8BEAA]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} /></button></td></tr>); })}</tbody></table>
+            <td className="py-3 pr-4"><div className="flex items-center gap-2"><div className="h-1.5 w-28 rounded-full bg-[#EAE3D4]"><div className="h-1.5 rounded-full bg-[#2F6B4F]" style={{ width: `${on ? Number(f.rollout_percent ?? 100) : 0}%` }} /></div><select aria-label={`Leitores com acesso a ${s(f.key)}`} className="input !min-h-8 !w-auto !py-0 text-xs" value={String(f.rollout_percent ?? 100)} disabled={!on || !impl} title={!impl ? 'Flag sem implementação' : on ? undefined : 'Ligue a flag para liberar por partes'} onChange={(e) => roll.mutate({ key: f.key as string, percent: Number(e.target.value) })}>{[5, 25, 50, 100].map((p) => <option key={p} value={p}>{p}%</option>)}</select></div></td>
+            <td className="py-3"><button type="button" role="switch" aria-checked={on} disabled={!impl && !on} title={!impl && !on ? 'Sem implementação: o servidor recusa ligar' : undefined} aria-label={`${on ? 'Desligar' : 'Ligar'} ${s(f.key)}`} onClick={() => { setTyped(''); setPend({ key: f.key as string, enabled: !on }); }} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-[#2F6B4F]' : 'bg-[#C8BEAA]'}`}><span className={`absolute top-0.5 left-0 size-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} /></button></td></tr>); })}</tbody></table>
       <div className="rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><strong>Flags sem implementação ficam travadas</strong><p className="m-0 text-muted">O servidor recusa ligar uma flag cujo código não existe. Toda mudança fica na auditoria.</p></div>
       {pend && <div role="dialog" aria-modal="true" aria-label="Confirmar mudança de flag" className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4">
         <div className="grid w-full max-w-lg gap-4 rounded-2xl bg-surface p-6 shadow-xl">

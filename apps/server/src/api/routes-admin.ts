@@ -158,6 +158,7 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       month: n('SELECT COUNT(*) AS n FROM articles WHERE source_id = ? AND created_at >= ?', sid, since),
       total: n('SELECT COUNT(*) AS n FROM articles WHERE source_id = ?', sid),
       runs: db.all("SELECT type, status, created_at, updated_at, last_error FROM jobs WHERE idempotency_key LIKE ? OR idempotency_key LIKE ? ORDER BY created_at DESC LIMIT 100", `monitor:${slug}:%`, `discover:${slug}:%`),
+      ingestion: db.all('SELECT started_at, finished_at, status, found, inserted, duplicates, error FROM ingestion_runs WHERE source_id = ? ORDER BY started_at DESC LIMIT 100', sid),
       history: db.all("SELECT e.action, e.created_at, COALESCE(u.email, 'Sistema') AS actor FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.target_id = ? OR e.detail LIKE ? ORDER BY e.created_at DESC LIMIT 30", sid, `%"source":"${slug}"%`),
     };
   });
@@ -167,6 +168,7 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       prompts: db.all('SELECT task, prompt_version, COUNT(*) AS calls, MAX(created_at) AS last, SUM(cost_usd) AS cost_usd FROM ai_usage GROUP BY task, prompt_version ORDER BY task, last DESC'),
       history: db.all('SELECT u.created_at, u.task, u.model, u.prompt_version, u.input_tokens, u.output_tokens, u.cost_usd, u.status, a.original_title AS title FROM ai_usage u LEFT JOIN articles a ON a.id = u.article_id ORDER BY u.created_at DESC LIMIT 50'),
       quality: db.all("SELECT status, COUNT(*) AS n FROM analyses GROUP BY status"),
+      scores: db.all('SELECT quality_score AS score, COUNT(*) AS n FROM editorial_reviews WHERE quality_score IS NOT NULL GROUP BY quality_score ORDER BY quality_score'),
     };
   });
   app.get('/admin/ai-usage', async (req) => {
@@ -202,7 +204,7 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   // ---------- Somente admin ----------
   app.get('/admin/flags', async (req) => {
     admin(req);
-    return { items: db.all('SELECT key, enabled, description, updated_at FROM feature_flags ORDER BY key') };
+    return { items: db.all('SELECT key, enabled, rollout_percent, description, updated_at FROM feature_flags ORDER BY key'), implemented: IMPLEMENTED_FLAGS };
   });
   app.patch('/admin/flags/:key', async (req) => {
     const u = admin(req);
@@ -230,7 +232,7 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   app.get('/admin/users', async (req) => {
     admin(req);
-    return { items: db.all('SELECT id, email, role, status, created_at FROM users ORDER BY created_at DESC LIMIT 200') };
+    return { items: db.all('SELECT id, email, role, status, staff_function, created_at FROM users ORDER BY created_at DESC LIMIT 200') };
   });
   app.patch('/admin/users/:id', async (req) => {
     const u = admin(req);

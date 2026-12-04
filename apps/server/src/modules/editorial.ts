@@ -45,7 +45,7 @@ export function decide(
   db: Db,
   reviewer: { id: string; role: string },
   analysisId: string,
-  input: { decision: 'approve' | 'reject' | 'request_changes'; justification: string; overrideBlocked?: boolean; edits?: { editorialHeadline?: string; summary?: string; inShort?: string } },
+  input: { decision: 'approve' | 'reject' | 'request_changes'; justification: string; overrideBlocked?: boolean; qualityScore?: number; edits?: { editorialHeadline?: string; summary?: string; inShort?: string } },
 ) {
   if (reviewer.role !== 'editor' && reviewer.role !== 'admin') throw new AppError(403, 'forbidden', 'Apenas editores podem revisar.');
   return db.tx(() => {
@@ -89,8 +89,8 @@ export function decide(
       db.run("UPDATE analyses SET status = 'rejected' WHERE id = ?", analysisId);
     }
     db.run(
-      'INSERT INTO editorial_reviews (id, analysis_id, reviewer_id, decision, justification, edits, created_at) VALUES (?,?,?,?,?,?,?)',
-      id(), analysisId, reviewer.id, input.decision, input.justification, input.edits ? JSON.stringify(input.edits) : null, now,
+      'INSERT INTO editorial_reviews (id, analysis_id, reviewer_id, decision, justification, edits, quality_score, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      id(), analysisId, reviewer.id, input.decision, input.justification, input.edits ? JSON.stringify(input.edits) : null, input.qualityScore ?? null, now,
     );
     audit(db, reviewer.id, `review.${input.decision}`, 'analysis', analysisId, { edited: !!input.edits });
     return { status: input.decision };

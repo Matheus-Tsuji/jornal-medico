@@ -123,7 +123,7 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await page.goto(`/admin/integridade/${articleId}`);
   await expect(page.getByRole('heading', { name: 'Linha do tempo da investigação' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-investigacao.png`, fullPage: true });
-  for (const [path, text] of [['/admin/fontes', 'Indicadores bibliométricos não são inventados'], ['/admin/jobs', 'Validação jurídica'], ['/admin/custos', 'Aprovadas sem correção'], ['/admin/categorias', 'Seguidores'], ['/admin/comentarios', 'A triagem automática está desligada'], ['/admin/relatos', 'Denúncia de comentário ainda não existe'], ['/admin/analytics', 'Retenção por coorte de cadastro'], ['/admin/newsletter', 'Envio de newsletter ainda não existe']] as const) {
+  for (const [path, text] of [['/admin/fontes', 'Indicadores bibliométricos não são inventados'], ['/admin/jobs', 'Validação jurídica'], ['/admin/custos', 'Aprovadas sem correção'], ['/admin/categorias', 'Seguidores'], ['/admin/comentarios', 'A triagem automática está desligada'], ['/admin/relatos', 'Denúncia de comentário ainda não existe'], ['/admin/analytics', 'Retenção por coorte de cadastro'], ['/admin/newsletter', 'Histórico de envios']] as const) {
     await page.goto(path);
     await expect(page.getByText(text).first()).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/admin-${path.split('/')[2]}.png`, fullPage: true });

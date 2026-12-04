@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type CongressDto } from '@jm/contracts';
-import { Drawer } from './AdminShell';
+import { Drawer, toast } from './AdminShell';
 import { ChevronLeft, ChevronRight, Info, SlidersHorizontal, Archive, ArrowRight, Ban, CalendarDays, ChevronDown, Columns2, Copy, Download, ExternalLink, Eye, History, ListFilter, MoreVertical, Plus, Search, Send, Trash2, Upload } from 'lucide-react';
 import { api, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
@@ -1028,7 +1028,7 @@ export function SecurityLgpd() {
 }
 
 // ---------- 08 · Analytics de produto (Figma 4641:14695) ----------
-type AnalyticsDto = { users: number; signups: number; opened: number; completed: number; subscribed: number; active7: number; cohorts: { cohort: string; size: number; cells: number[] }[] };
+type AnalyticsDto = { visitors: number; home: number; pages: { path: string; n: number }[]; users: number; signups: number; opened: number; completed: number; subscribed: number; active7: number; cohorts: { cohort: string; size: number; cells: number[] }[] };
 const pctTxt = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1).replace('.', ',')}%` : '—');
 export function Analytics() {
   const [tab, setTab] = useState('Funis');
@@ -1036,17 +1036,18 @@ export function Analytics() {
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const d = r.data;
-  const kpi: [string, string, string][] = [['Visitantes únicos', '[PENDENTE]', 'visitante anônimo não é medido'], ['Cadastros', d.signups.toLocaleString('pt-BR'), 'últimos 30 dias'], ['Grátis → Pro', pctTxt(d.subscribed, d.signups), `${d.subscribed} de ${d.signups}`], ['Leitores ativos 7 dias', d.active7.toLocaleString('pt-BR'), `${pctTxt(d.active7, d.users)} da base`]];
-  const steps: [string, number | null][] = [['Visitou a capa', null], ['Criou conta', d.signups], ['Abriu um estudo', d.opened], ['Leu até o fim', d.completed], ['Assinou', d.subscribed]];
+  const kpi: [string, string, string][] = [['Visitantes únicos', d.visitors.toLocaleString('pt-BR'), 'por dia, somados em 30 dias'], ['Cadastros', d.signups.toLocaleString('pt-BR'), 'últimos 30 dias'], ['Grátis → Pro', pctTxt(d.subscribed, d.signups), `${d.subscribed} de ${d.signups}`], ['Leitores ativos 7 dias', d.active7.toLocaleString('pt-BR'), `${pctTxt(d.active7, d.users)} da base`]];
+  const steps: [string, number | null][] = [['Visitou a capa', d.home], ['Criou conta', d.signups], ['Abriu um estudo', d.opened], ['Leu até o fim', d.completed], ['Assinou', d.subscribed]];
   const top = Math.max(1, ...steps.map(([, v]) => v ?? 0));
   const mes = (m: string) => new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
   return (
     <div className="grid gap-8">
-      <div className="flex gap-6 border-b border-line text-sm">{['Visão geral', 'Funis', 'Retenção', 'Eventos', 'Páginas'].map((t) => { const ok = t === 'Funis' || t === 'Retenção'; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Sem medição de eventos anônimos ainda'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
+      <div className="flex gap-6 border-b border-line text-sm">{['Funis', 'Retenção', 'Páginas'].map((t) => { const ok = true; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Sem medição de eventos anônimos ainda'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
       <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
       {tab === 'Funis' && <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Funil: da capa à assinatura<span className="font-sans text-xs font-normal text-muted">30 dias · leitores logados</span></h3>
         {steps.map(([l, v]) => <div key={l} className="grid grid-cols-[140px_1fr_64px_96px] items-center gap-4 border-b border-line py-3 text-sm"><span>{l}</span><div className="h-2 rounded-full bg-[#EAE3D4]">{v !== null && <div className="h-2 rounded-full bg-[#C9BFAA]" style={{ width: `${(v / top) * 100}%` }} />}</div><strong className="text-right tabular-nums">{v === null ? '—' : v.toLocaleString('pt-BR')}</strong><span className="text-muted tabular-nums">{v === null ? 'sem medição' : pctTxt(v, top)}</span></div>)}
-        <p className="m-0 text-xs text-muted">A capa não tem contagem de visitas: só medimos leitura de quem entrou na conta.</p></section>}
+        <p className="m-0 text-xs text-muted">Visitas contadas sem cookie e sem IP: um identificador aleatório por aba, misturado com o dia.</p></section>}
+      {tab === 'Páginas' && <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Páginas mais visitadas</h3>{d.pages.length ? <Dl rows={d.pages.map((p) => [p.path, `${p.n} visita(s)`])} /> : <Nada>Nenhuma visita registrada ainda.</Nada>}</section>}
       {tab === 'Retenção' || tab === 'Funis' ? <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Retenção por coorte de cadastro<span className="font-sans text-xs font-normal text-muted">% que voltou a ler</span></h3>
         {d.cohorts.length === 0 ? <Nada>Sem cadastros nos últimos 6 meses.</Nada> : <table className="text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Coorte</th>{Array.from({ length: 6 }, (_, k) => <th key={k} className="py-2 pr-1 font-medium">Mês {k}</th>)}</tr></thead>
           <tbody>{d.cohorts.map((c) => <tr key={c.cohort}><td className="py-1 pr-4 font-medium">{mes(c.cohort)} <span className="text-xs text-muted">({c.size})</span></td>{c.cells.slice(0, 6).map((v, k) => <td key={k} className="py-1 pr-1"><span className="block w-14 rounded px-2 py-1.5 text-xs" style={{ background: `rgba(122,30,44,${0.12 + (v / 100) * 0.78})`, color: v > 50 ? '#fff' : undefined }}>{v}%</span></td>)}</tr>)}</tbody></table>}
@@ -1064,7 +1065,6 @@ export function GeneralSettings() {
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const d = r.data;
-  const docs: [string, string][] = [['Termos de uso', 'exibido no cadastro'], ['Política de privacidade', 'LGPD'], ['Regras da comunidade', 'comentários'], ['Política de cookies', 'banner do site']];
   const rows: Record<string, [string, string][]> = {
     Geral: [['Edição diária', `${d.editionHour} (${d.timezone})`], ['Máximo de análises por dia', String(d.aiMaxPerDay)], ['Duração da sessão', `${d.sessionDays} dias`]],
     Marca: [['Nome', d.brand], ['Logo e cores', '[PENDENTE]']],
@@ -1075,20 +1075,14 @@ export function GeneralSettings() {
   return (
     <div className="grid gap-8">
       <div className="flex flex-wrap gap-6 border-b border-line text-sm">{CFG_TABS.map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
-      {tab === 'Documentos legais' ? <>
-        <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Versionamento de documentos legais ainda não existe</strong><p className="m-0">Versões, datas e aceites ficam [PENDENTE] até o servidor guardar cada documento. Revisão jurídica: [PENDENTE].</p></div>
-        <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Documento', 'Versão vigente', 'Publicada em', 'Aceites', 'Rascunho', ''].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
-          <tbody>{docs.map(([n, sub]) => <tr key={n} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{n}</strong><span className="text-xs text-muted">{sub}</span></td><td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td><td className="py-3 pr-4">—</td><td className="py-3 pr-4">sem dados</td><td className="py-3 pr-4">—</td><td className="py-3 text-right"><button type="button" className="btn" disabled title="Edição de documentos legais ainda não implementada">Abrir</button></td></tr>)}</tbody></table>
-        <div className="grid gap-6 lg:grid-cols-[1fr_340px]"><section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Comparação de versões</h3><Nada>Nenhum rascunho em revisão.</Nada></section>
-          <aside className="grid content-start gap-3 rounded-xl border border-line bg-white/60 p-5 text-sm"><strong>Publicar nova versão</strong>{['Revisão do editor-chefe', 'Revisão jurídica', 'Data de vigência definida'].map((c) => <label key={c} className="flex items-center gap-2 text-muted"><input type="checkbox" disabled /> {c}</label>)}<button type="button" className="btn btn-primary" disabled title="Disponível quando houver rascunho e os 3 itens estiverem marcados">Publicar versão</button></aside></div>
-      </> : <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3><Dl rows={rows[tab] ?? []} /><p className="m-0 text-xs text-muted">Valores lidos da configuração do servidor. Alterar exige mudar a variável e publicar de novo.</p></section>}
+      {tab === 'Documentos legais' ? <LegalDocs /> : <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3><Dl rows={rows[tab] ?? []} /><p className="m-0 text-xs text-muted">Valores lidos da configuração do servidor. Alterar exige mudar a variável e publicar de novo.</p></section>}
     </div>
   );
 }
 
 // ---------- 08 · Marketing (Figma 4544:8195) ----------
 export function Marketing() {
-  const r = useQuery({ queryKey: ['admin', 'marketing'], queryFn: () => api<{ paid: number; coupons: { code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }[] }>('/admin/marketing') });
+  const r = useQuery({ queryKey: ['admin', 'marketing'], queryFn: () => api<{ paid: number; origins: { source: string; n: number }[]; coupons: { code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }[] }>('/admin/marketing') });
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const d = r.data;
@@ -1097,7 +1091,8 @@ export function Marketing() {
     <div className="grid gap-8">
       <div className="grid gap-8 lg:grid-cols-2">
         <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Origem dos cadastros</h3>
-          <Nada>Sem medição: o cadastro ainda não guarda de onde a pessoa veio (busca, Instagram, newsletter, cupom).</Nada></section>
+          {d.origins.length ? (() => { const top = Math.max(1, ...d.origins.map((o) => o.n)); return d.origins.map((o) => <div key={o.source} className="grid grid-cols-[160px_1fr_48px] items-center gap-3 border-b border-line py-2 text-sm"><span>{o.source}</span><div className="h-1.5 rounded-full bg-[#EAE3D4]"><div className="h-1.5 rounded-full bg-[#7A1E2C]" style={{ width: `${(o.n / top) * 100}%` }} /></div><strong className="text-right tabular-nums">{o.n}</strong></div>); })() : <Nada>Nenhum cadastro nos últimos 30 dias.</Nada>}
+          <p className="m-0 text-xs text-muted">Últimos 30 dias. Origem vem do link (utm_source) ou do site de onde a pessoa chegou; contas antigas aparecem como "não informado".</p></section>
         <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Custo de aquisição</h3>
           <Dl rows={[['Investimento em mídia', '[PENDENTE · informar no parâmetro]'], ['Assinaturas pagas', d.paid.toLocaleString('pt-BR')], ['Custo por assinante', 'não calculado sem investimento']]} />
           <p className="m-0 text-xs text-muted">Não estimamos gasto. O valor entra quando o marketing registrar o investimento real.</p></section>
@@ -1112,29 +1107,42 @@ export function Marketing() {
 
 // ---------- 08 · Newsletter e notificações (Figma 4544:8862) ----------
 export function Newsletter() {
+  const qc = useQueryClient();
   const [tab, setTab] = useState('Edição do dia');
+  const [aud, setAud] = useState<'all' | 'pro'>('all');
+  const [confirm, setConfirm] = useState('');
+  const [subj, setSubj] = useState<string | null>(null);
   const r = useQuery({ queryKey: ['admin', 'newsletter'], queryFn: () => api<{ edition: { edition_date: string; number: number; status: string } | null; items: { slot: string; title: string }[]; count: number; users: number }>('/admin/newsletter') });
-  if (r.isLoading) return <Loading />;
+  const st = useQuery({ queryKey: ['admin', 'newsletter-stats'], queryFn: () => api<{ consenting: number; consentingPro: number; sends: { kind: string; subject: string; recipients: number; failed: number; created_at: string; by: string }[] }>('/admin/newsletter/stats') });
+  const send = useMutation({ mutationFn: (kind: 'test' | 'real') => api<{ recipients: number; failed: number }>('/admin/newsletter/send', { method: 'POST', body: { kind, audience: aud, subject, confirm } }), onSuccess: (x, kind) => { setConfirm(''); qc.invalidateQueries({ queryKey: ['admin', 'newsletter-stats'] }); toast(kind === 'test' ? 'Teste enviado para o seu e-mail' : `Enviada para ${x.recipients} pessoa(s)${x.failed ? `, ${x.failed} falharam` : ''}`); }, onError: (e) => toast((e as Error).message, { error: true }) });
+  if (r.isLoading || st.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const d = r.data;
+  const S = st.data;
   const head = d.items[0];
-  const subject = head ? `${head.title.slice(0, 40)}${d.count > 1 ? ` e mais ${d.count - 1} estudos` : ''}` : '';
+  const auto = head ? `${head.title.slice(0, 40)}${d.count > 1 ? ` e mais ${d.count - 1} estudos` : ''}` : '';
+  const subject = (subj ?? auto).slice(0, 60);
+  const published = d.edition?.status === 'published';
   return (
     <div className="grid gap-8">
-      <div className="flex gap-6 border-b border-line text-sm">{['Edição do dia', 'Modelos', 'Notificações no app', 'Histórico de envios'].map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
-      <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Envio de newsletter ainda não existe</strong><p className="m-0">Não há consentimento de e-mail registrado nem serviço de envio em massa ligado. A prévia abaixo usa a edição real mais recente.</p></div>
-      {tab !== 'Edição do dia' ? <Nada>{tab === 'Histórico de envios' ? 'Nenhum envio feito.' : 'Sem dados: recurso ainda não implementado no servidor.'}</Nada> : !d.edition ? <Nada>Nenhuma edição composta ainda.</Nada> :
+      <div className="flex gap-6 border-b border-line text-sm">{['Edição do dia', 'Histórico de envios'].map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
+      {tab === 'Histórico de envios' ? (S?.sends.length ? <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Quando', 'Tipo', 'Assunto', 'Destinatários', 'Falhas', 'Por'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead><tbody>{S.sends.map((x, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4">{fmtDateTime(x.created_at)}</td><td className="py-2 pr-4">{x.kind === 'test' ? 'Teste' : 'Envio'}</td><td className="py-2 pr-4">{x.subject}</td><td className="py-2 pr-4 tabular-nums">{x.recipients}</td><td className="py-2 pr-4 tabular-nums">{x.failed}</td><td className="py-2">{x.by}</td></tr>)}</tbody></table> : <Nada>Nenhum envio feito.</Nada>)
+      : !d.edition ? <Nada>Nenhuma edição composta ainda.</Nada> :
         <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
           <div className="grid content-start gap-6">
-            <label className="grid gap-1 text-sm">Assunto<input className="input" readOnly value={subject} /><span className="text-xs text-muted">{subject.length} de 60 caracteres</span></label>
+            {!published && <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">A edição mais recente ainda não foi publicada</strong><p className="m-0">Só edição publicada (revisada por editor) pode ser enviada.</p></div>}
+            <label className="grid gap-1 text-sm">Assunto<input className="input" value={subject} maxLength={60} onChange={(e) => setSubj(e.target.value)} /><span className="text-xs text-muted">{subject.length} de 60 caracteres</span></label>
             <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Público</h3>
-              {[['Leitores com consentimento de e-mail', 'sem dados · consentimento não registrado'], ['Só assinantes', 'sem dados'], ['Contas ativas (referência)', `${d.users.toLocaleString('pt-BR')} pessoas`]].map(([l, s]) => <label key={l} className="flex items-start gap-2 text-sm text-muted"><input type="radio" disabled name="pub" /><span><span className="block text-ink">{l}</span><span className="text-xs">{s}</span></span></label>)}
-              <p className="m-0 text-xs text-muted">Quem não deu consentimento de e-mail nunca recebe, mesmo se o filtro incluir.</p></section>
-            <div className="flex gap-3"><button type="button" className="btn" disabled title="Envio de e-mail ainda não implementado">Enviar teste para mim</button><button type="button" className="btn btn-primary" disabled title="Envio de e-mail ainda não implementado">Agendar envio</button></div>
+              {([['all', 'Assinantes e gratuitos com consentimento', S?.consenting ?? 0], ['pro', 'Só assinantes com consentimento', S?.consentingPro ?? 0]] as const).map(([k, l, n]) => <label key={k} className="flex items-start gap-2 text-sm"><input type="radio" name="pub" className="mt-1 accent-[#7A1E2C]" checked={aud === k} onChange={() => setAud(k)} /><span><span className="block">{l}</span><span className="text-xs text-muted">{n.toLocaleString('pt-BR')} pessoa(s)</span></span></label>)}
+              <p className="m-0 text-xs text-muted">Quem não deu consentimento de e-mail nunca recebe, mesmo se o filtro incluir. O leitor liga ou desliga em Configurações da conta.</p></section>
+            <div className="flex flex-wrap items-end gap-3"><button type="button" className="btn" disabled={!published || subject.length < 5 || send.isPending} onClick={() => send.mutate('test')}>Enviar teste para mim</button>
+              <label className="grid gap-1 text-xs">Digite ENVIAR para o envio real<input className="input !min-h-9 w-32" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+              <button type="button" className="btn btn-primary" disabled={!published || confirm !== 'ENVIAR' || subject.length < 5 || send.isPending} onClick={() => send.mutate('real')}>Enviar agora</button></div>
           </div>
           <aside className="grid content-start gap-3 rounded-xl border border-line bg-white p-5 text-sm"><strong className="font-serif text-lg">Index Discovery</strong><span className="text-xs text-muted">Edição nº {d.edition.number} · {d.edition.edition_date} · {d.count} estudos</span>
             {head && <p className="m-0 font-serif text-xl font-semibold">{head.title}</p>}
-            {d.items.slice(1).map((i) => <p key={i.title} className="m-0 border-t border-line pt-2 font-medium">{i.title}</p>)}</aside>
+            {d.items.slice(1).map((i) => <p key={i.title} className="m-0 border-t border-line pt-2 font-medium">{i.title}</p>)}
+            <p className="m-0 text-xs text-muted">Você recebe porque aceitou receber e-mails.</p></aside>
         </div>}
     </div>
   );
@@ -1154,7 +1162,7 @@ export function PermissionMatrix() {
       <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Permissão</th>{['Administrador', 'Editor', 'Leitor'].map((h) => <th key={h} className="py-2 text-center font-medium">{h}</th>)}</tr></thead>
         <tbody>{PERMS.map(([p, sub, ed]) => <tr key={p} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{p}</strong><span className="text-xs text-muted">{sub}</span></td><td className="text-center">{box(true)}</td><td className="text-center">{box(ed)}</td><td className="text-center">{box(false)}</td></tr>)}</tbody></table>
       <div className="flex gap-6 text-xs text-muted"><span className="flex items-center gap-2">{box(true)} Acesso total</span><span className="flex items-center gap-2">{box(false)} Sem acesso</span></div>
-      <div className="rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><strong>A matriz mostra as regras atuais do servidor</strong><p className="m-0 text-muted">Hoje há três papéis (administrador, editor e leitor). Papéis como Revisor, Suporte, Financeiro e Marketing ainda não existem: [PENDENTE]. Mudar o papel de uma pessoa é feito na aba Pessoas e fica na auditoria.</p></div>
+      <div className="rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><strong>A matriz mostra as regras atuais do servidor</strong><p className="m-0 text-muted">O acesso vem de três papéis (administrador, editor e leitor). A função na equipe (editor-chefe, revisor, suporte, financeiro, marketing) é definida na aba Papéis e organiza o trabalho; quem precisa de área de administrador recebe o papel administrador. Toda mudança fica na auditoria.</p></div>
     </div>
   );
 }
@@ -1162,8 +1170,8 @@ export function TeamTabs({ people }: { people: React.ReactNode }) {
   const [tab, setTab] = useState('Pessoas');
   return (
     <div className="grid gap-6">
-      <div className="flex gap-6 border-b border-line text-sm">{['Pessoas', 'Papéis', 'Matriz de permissões', 'Convites'].map((t) => { const ok = t === 'Pessoas' || t === 'Matriz de permissões'; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Ainda não implementado no servidor'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
-      {tab === 'Pessoas' ? people : <PermissionMatrix />}
+      <div className="flex gap-6 border-b border-line text-sm">{['Pessoas', 'Papéis', 'Matriz de permissões'].map((t) => { const ok = true; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Ainda não implementado no servidor'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
+      {tab === 'Pessoas' ? people : tab === 'Papéis' ? <StaffFunctions /> : <PermissionMatrix />}
     </div>
   );
 }
@@ -1198,13 +1206,13 @@ function AcctTab({ tab, d }: { tab: string; d: AcctDetail }) {
     : tab === 'Comentários' ? list(d.comments.map((c) => ({ when: c.created_at, text: <><span className="block">{c.body}</span><span className="text-xs text-muted">em {c.title}</span></>, tag: c.status })), 'Nenhum comentário.')
     : tab === 'Suporte' ? list(d.tickets.map((t) => ({ when: t.created_at, text: <Link to={`/admin/solicitacoes`} className="text-ink">{t.protocol} · {t.subject}</Link>, tag: t.status.replace('_', ' ') })), 'Nenhum chamado.')
     : tab === 'Pagamentos' ? <Nada>Sem dados: os eventos do gateway (modo de teste) não são ligados à conta nesta tela. Veja em Transações.</Nada>
-    : tab === 'Privacidade e LGPD' ? <Dl rows={[['Pedidos LGPD', d.tickets.filter((t) => t.category === 'privacidade').length || 'nenhum'], ['Consentimento de e-mail', '[PENDENTE] · não registrado'], ['Anonimizar dados', 'ainda não implementado no servidor']]} />
-    : <Nada>Notas internas ainda não implementadas no servidor.</Nada>;
+    : tab === 'Privacidade e LGPD' ? <Privacy d={d} />
+    : <InternalNotes id={d.user.id} />;
   return <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3>{body}{tab === 'Atividade' && <p className="m-0 text-xs text-muted">Não registramos IP nem localização.</p>}</section>;
 }
 
 // ---------- 03 · Detalhe da fonte (Figma 4536:6980, 4638:14081 a 4638:14863) ----------
-type SourceDetailDto = { source: { slug: string; name: string; kind: string; status: string; enabled: number; official_url: string; license_notes: string | null; last_success_at: string | null; last_error: string | null; rate_limit_per_sec: number | null }; month: number; total: number; runs: { created_at: string; updated_at: string; status: string; type: string; last_error: string | null }[]; history: { action: string; created_at: string; actor: string }[] };
+type SourceDetailDto = { source: { slug: string; name: string; kind: string; status: string; enabled: number; official_url: string; license_notes: string | null; last_success_at: string | null; last_error: string | null; rate_limit_per_sec: number | null }; month: number; total: number; runs: { created_at: string; updated_at: string; status: string; type: string; last_error: string | null }[]; ingestion: { started_at: string; finished_at: string | null; status: string; found: number; inserted: number; duplicates: number; error: string | null }[]; history: { action: string; created_at: string; actor: string }[] };
 export function SourceDetail({ slug }: { slug: string }) {
   const [tab, setTab] = useState('Visão geral');
   const [only, setOnly] = useState(false);
@@ -1225,14 +1233,15 @@ export function SourceDetail({ slug }: { slug: string }) {
       {tab === 'Execuções' && <section className="grid gap-3"><h3 className="m-0 flex items-center justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Execuções<span className="flex gap-1 font-sans text-xs font-normal"><button type="button" className={`rounded px-2 py-1 ${!only ? 'bg-white font-medium' : 'text-muted'}`} onClick={() => setOnly(false)}>Todas {runs.length}</button><button type="button" className={`rounded px-2 py-1 ${only ? 'bg-white font-medium' : 'text-muted'}`} onClick={() => setOnly(true)}>Com falha {failed.length}</button></span></h3>
         {shown.length ? <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Início', 'Tipo', 'Duração', 'Resultado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
           <tbody>{shown.map((x, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4">{fmtDateTime(x.created_at)}</td><td className="py-2 pr-4 text-muted">{x.type}</td><td className="py-2 pr-4 tabular-nums">{x.status === 'completed' ? dur(x.created_at, x.updated_at) : '—'}</td><td className="py-2" title={x.last_error ?? undefined}><span className={`rounded-full px-2 py-0.5 text-xs ${x.status === 'completed' ? 'bg-success-soft' : x.status === 'failed' || x.status === 'blocked' ? 'bg-primary-soft text-primary' : 'bg-[#EAE3D4]'}`}>{x.status === 'completed' ? 'Ok' : x.status}</span></td></tr>)}</tbody></table> : <Nada>Nenhuma execução registrada.</Nada>}
-        <p className="m-0 text-xs text-muted">Encontrados, novos e duplicados por execução ainda não são guardados: [PENDENTE].</p></section>}
+        {r.data.ingestion.length > 0 && <><h4 className="m-0 mt-4 font-serif text-lg font-semibold">Coletas por tema</h4><table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Início', 'Duração', 'Encontrados', 'Novos', 'Duplicados', 'Resultado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{r.data.ingestion.filter((x) => !only || x.status === 'failed').map((x, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4">{fmtDateTime(x.started_at)}</td><td className="py-2 pr-4 tabular-nums">{x.finished_at ? dur(x.started_at, x.finished_at) : '—'}</td><td className="py-2 pr-4 tabular-nums">{x.found}</td><td className="py-2 pr-4 tabular-nums">{x.inserted}</td><td className="py-2 pr-4 tabular-nums">{x.duplicates}</td><td className="py-2" title={x.error ?? undefined}><span className={`rounded-full px-2 py-0.5 text-xs ${x.status === 'completed' ? 'bg-success-soft' : x.status === 'failed' ? 'bg-primary-soft text-primary' : 'bg-[#EAE3D4]'}`}>{x.status === 'completed' ? (x.inserted ? 'Ok' : 'Ok · nada novo') : x.status}</span></td></tr>)}</tbody></table></>}</section>}
       {tab === 'Histórico' && (r.data.history.length ? <ol className="m-0 grid list-none p-0">{r.data.history.map((h, i) => <li key={i} className="flex gap-4 border-b border-line py-3 text-sm"><span className="w-32 shrink-0 text-muted">{fmtDateTime(h.created_at)}</span><span>{h.action} <span className="text-muted">· {h.actor}</span></span></li>)}</ol> : <Nada>Nenhuma mudança registrada na auditoria.</Nada>)}
     </div>
   );
 }
 
 // ---------- 03 · IA: Prompts, Histórico e Qualidade (Figma 4638:15080 a 4638:15845) ----------
-type AiDetailDto = { prompts: { task: string; prompt_version: string | null; calls: number; last: string; cost_usd: number | null }[]; history: { created_at: string; task: string; model: string; prompt_version: string | null; input_tokens: number; output_tokens: number; cost_usd: number | null; status: string; title: string | null }[]; quality: { status: string; n: number }[] };
+type AiDetailDto = { prompts: { task: string; prompt_version: string | null; calls: number; last: string; cost_usd: number | null }[]; history: { created_at: string; task: string; model: string; prompt_version: string | null; input_tokens: number; output_tokens: number; cost_usd: number | null; status: string; title: string | null }[]; quality: { status: string; n: number }[]; scores: { score: number; n: number }[] };
 const usd = (v: number | null) => (v == null ? '—' : `US$ ${v.toFixed(4).replace('.', ',')}`);
 export function AiTabs({ costs }: { costs: React.ReactNode }) {
   const [tab, setTab] = useState('Custos');
@@ -1245,7 +1254,9 @@ export function AiTabs({ costs }: { costs: React.ReactNode }) {
     if (tab === 'Prompts') return d.prompts.length ? <><table className="w-full text-sm">{th(['Tarefa', 'Versão', 'Chamadas', 'Último uso', 'Custo estimado'])}<tbody>{d.prompts.map((p, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4 font-medium">{p.task}</td><td className="py-2 pr-4 font-mono text-xs">{p.prompt_version ?? '—'}</td><td className="py-2 pr-4 tabular-nums">{p.calls}</td><td className="py-2 pr-4">{fmtDateTime(p.last)}</td><td className="py-2 tabular-nums">{usd(p.cost_usd)}</td></tr>)}</tbody></table><p className="m-0 text-xs text-muted">Prompts ficam versionados no código do servidor; mudar um exige nova versão. Edição por aqui não existe.</p></> : <Nada>Nenhuma chamada de IA registrada.</Nada>;
     if (tab === 'Histórico') return d.history.length ? <table className="w-full text-sm">{th(['Quando', 'Tarefa', 'Estudo', 'Modelo', 'Tokens', 'Custo', 'Resultado'])}<tbody>{d.history.map((h, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4 whitespace-nowrap">{fmtDateTime(h.created_at)}</td><td className="py-2 pr-4">{h.task}</td><td className="max-w-[260px] truncate py-2 pr-4" title={h.title ?? undefined}>{h.title ?? '—'}</td><td className="py-2 pr-4 text-xs text-muted">{h.model}</td><td className="py-2 pr-4 tabular-nums">{(h.input_tokens + h.output_tokens).toLocaleString('pt-BR')}</td><td className="py-2 pr-4 tabular-nums">{usd(h.cost_usd)}</td><td className="py-2">{h.status}</td></tr>)}</tbody></table> : <Nada>Nenhuma chamada registrada.</Nada>;
     const tot = d.quality.reduce((a, x) => a + x.n, 0);
-    return <><Dl rows={d.quality.map((q) => [STATUS_PT[q.status] ?? q.status, `${q.n} (${tot ? Math.round((q.n / tot) * 100) : 0}%)`])} /><p className="m-0 text-xs text-muted">Situação das análises geradas. Nota de qualidade por revisor ainda não é registrada: [PENDENTE].</p></>;
+    return <><Dl rows={d.quality.map((q) => [STATUS_PT[q.status] ?? q.status, `${q.n} (${tot ? Math.round((q.n / tot) * 100) : 0}%)`])} /><p className="m-0 text-xs text-muted">Situação das análises geradas.</p>
+      <h4 className="m-0 font-serif text-lg font-semibold">Nota dos revisores (1 a 5)</h4>
+      {d.scores.length ? <Dl rows={d.scores.map((x) => [`Nota ${x.score}`, `${x.n} revisão(ões)`])} /> : <Nada>Nenhum revisor deu nota ainda. A nota é opcional na decisão da revisão médica.</Nada>}</>;
   };
   return (
     <div className="grid gap-6">
@@ -1253,4 +1264,105 @@ export function AiTabs({ costs }: { costs: React.ReactNode }) {
       {tab === 'Custos' ? costs : body()}
     </div>
   );
+}
+
+function Privacy({ d }: { d: AcctDetail }) {
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState('');
+  const m = useMutation({ mutationFn: () => api(`/admin/users/${d.user.id}/anonymize`, { method: 'POST', body: { confirm: typed } }), onSuccess: () => { setTyped(''); qc.invalidateQueries({ queryKey: ['admin'] }); } });
+  const u = d.user as AcctDetail['user'] & { email_consent?: number; email_consent_at?: string | null; anonymized_at?: string | null };
+  return (
+    <div className="grid gap-6">
+      <Dl rows={[['Pedidos LGPD', d.tickets.filter((t) => t.category === 'privacidade').length || 'nenhum'], ['Consentimento de e-mail', u.email_consent ? `sim, desde ${fmtDateTime(String(u.email_consent_at))}` : 'não'], ['Anonimizada', u.anonymized_at ? fmtDateTime(u.anonymized_at) : 'não']]} />
+      {!u.anonymized_at && <section className="grid gap-3 rounded-xl border border-line bg-white/60 p-5 text-sm">
+        <strong className="font-serif text-lg">Anonimizar dados</strong>
+        <p className="m-0 text-muted">Apaga e-mail, nome, perfil, foto e senha, encerra as sessões e remove o texto dos comentários. Fica o registro na auditoria. Não tem volta.</p>
+        <label className="grid gap-1">Digite ANONIMIZAR para confirmar<input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+        {m.error && <p role="alert" className="m-0 text-danger">{(m.error as Error).message}</p>}
+        <div><button type="button" className="btn btn-primary" disabled={typed !== 'ANONIMIZAR' || m.isPending} onClick={() => m.mutate()}>Anonimizar conta</button></div>
+      </section>}
+    </div>
+  );
+}
+function InternalNotes({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const [body, setBody] = useState('');
+  const r = useQuery({ queryKey: ['admin', 'notes', id], queryFn: () => api<{ items: { id: string; body: string; created_at: string; author: string }[] }>(`/admin/users/${id}/notes`) });
+  const m = useMutation({ mutationFn: () => api(`/admin/users/${id}/notes`, { method: 'POST', body: { body } }), onSuccess: () => { setBody(''); qc.invalidateQueries({ queryKey: ['admin', 'notes', id] }); } });
+  return (
+    <div className="grid gap-4">
+      <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim().length >= 3) m.mutate(); }}>
+        <label className="grid gap-1 text-sm">Nova nota (só a equipe vê)<textarea className="input !h-24" value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} /></label>
+        {m.error && <p role="alert" className="m-0 text-danger">{(m.error as Error).message}</p>}
+        <div><button type="submit" className="btn btn-primary" disabled={body.trim().length < 3 || m.isPending}>Salvar nota</button></div>
+      </form>
+      {r.isLoading ? <Loading /> : r.data?.items.length ? <ol className="m-0 grid list-none p-0">{r.data.items.map((n) => <li key={n.id} className="grid gap-1 border-b border-line py-3 text-sm"><span className="text-xs text-muted">{fmtDateTime(n.created_at)} · {n.author}</span><span className="whitespace-pre-wrap">{n.body}</span></li>)}</ol> : <Nada>Nenhuma nota interna.</Nada>}
+    </div>
+  );
+}
+
+// ---------- 11 · Documentos legais versionados (Figma 4546:7850) ----------
+type LegalDoc = { id: string; kind: string; version: number; status: string; body: string; editor_reviewed: number; legal_reviewed: number; effective_on: string | null; created_at: string; published_at: string | null; accepts: number };
+const LEGAL: [string, string, string][] = [['termos', 'Termos de uso', 'pede aceite no próximo acesso'], ['privacidade', 'Política de privacidade', 'LGPD · pede aceite'], ['comunidade', 'Regras da comunidade', 'comentários'], ['cookies', 'Política de cookies', 'banner do site']];
+function LegalDocs() {
+  const qc = useQueryClient();
+  const r = useQuery({ queryKey: ['admin', 'legal'], queryFn: () => api<{ items: LegalDoc[] }>('/admin/legal') });
+  const [open, setOpen] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const inv = () => qc.invalidateQueries({ queryKey: ['admin', 'legal'] });
+  const create = useMutation({ mutationFn: (kind: string) => api<{ id: string }>('/admin/legal', { method: 'POST', body: { kind, body: text } }), onSuccess: () => { setText(''); inv(); } });
+  const patch = useMutation({ mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) => api(`/admin/legal/${id}`, { method: 'PATCH', body }), onSuccess: inv });
+  const pub = useMutation({ mutationFn: (id: string) => api(`/admin/legal/${id}/publish`, { method: 'POST', body: {} }), onSuccess: inv });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const docs = r.data.items;
+  const draftAny = docs.find((d) => d.status === 'draft');
+  const err = (create.error ?? patch.error ?? pub.error) as Error | null;
+  const kindOpen = open ?? draftAny?.kind ?? null;
+  const cur = (k: string) => docs.find((d) => d.kind === k && d.status === 'published');
+  const draft = (k: string) => docs.find((d) => d.kind === k && d.status === 'draft');
+  const d = kindOpen ? draft(kindOpen) : undefined;
+  const prev = kindOpen ? cur(kindOpen) : undefined;
+  return (
+    <>
+      {draftAny && <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">{LEGAL.find((x) => x[0] === draftAny.kind)?.[1]} v{draftAny.version} em rascunho</strong><p className="m-0">Publicar pede aceite de novo de todos os leitores no próximo acesso (termos e privacidade). Revisão jurídica: {draftAny.legal_reviewed ? 'feita' : 'pendente'}.</p></div>}
+      {err && <p role="alert" className="m-0 text-danger">{err.message}</p>}
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Documento', 'Versão vigente', 'Publicada em', 'Aceites', 'Rascunho', ''].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{LEGAL.map(([k, n, sub]) => { const c = cur(k); const dr = draft(k); return <tr key={k} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{n}</strong><span className="text-xs text-muted">{sub}</span></td><td className="py-3 pr-4">{c ? `v${c.version}` : '—'}</td><td className="py-3 pr-4">{c?.published_at ? fmtDateTime(c.published_at).split(' ')[0] : '—'}</td><td className="py-3 pr-4 tabular-nums">{c ? (k === 'termos' || k === 'privacidade' ? c.accepts.toLocaleString('pt-BR') : 'não exige') : '—'}</td><td className="py-3 pr-4">{dr ? <span className="rounded-full bg-[#F6EACD] px-2 py-0.5 text-xs text-[#7C4E06]">v{dr.version} em revisão</span> : '—'}</td><td className="py-3 text-right"><button type="button" className="btn" onClick={() => { setOpen(k); setText(''); }}>Abrir</button></td></tr>; })}</tbody></table>
+      {kindOpen && <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{LEGAL.find((x) => x[0] === kindOpen)?.[1]} {prev ? `· v${prev.version}` : ''}{d ? ` → v${d.version}` : ''}</h3>
+          {d ? <><textarea className="input !h-64 font-mono text-xs" defaultValue={d.body} key={d.id} onBlur={(e) => { if (e.target.value !== d.body) patch.mutate({ id: d.id, body: { body: e.target.value } }); }} aria-label="Texto do rascunho" />
+            {prev && <details className="text-sm"><summary className="cursor-pointer">Ver comparação com a versão vigente</summary><div className="mt-2 grid gap-1 rounded-lg border border-line bg-white/60 p-3 text-xs">{lineDiff(prev.body, d.body).map(([t, l], i) => <div key={i} className={t === '-' ? 'bg-primary-soft' : t === '+' ? 'bg-success-soft' : ''}>{t} {l}</div>)}</div></details>}</>
+            : <><p className="m-0 text-sm text-muted">{prev ? 'Nenhum rascunho. Escreva a nova versão abaixo.' : 'Ainda não há versão publicada. Escreva a primeira.'}</p>
+              <textarea className="input !h-48" value={text} onChange={(e) => setText(e.target.value)} placeholder={prev ? prev.body.slice(0, 200) : 'Texto do documento (o jurídico revisa antes de publicar).'} aria-label="Texto da nova versão" />
+              <div><button type="button" className="btn btn-primary" disabled={text.trim().length < 20 || create.isPending} onClick={() => create.mutate(kindOpen)}>Criar rascunho</button></div></>}
+        </section>
+        {d && <aside className="grid content-start gap-3 rounded-xl border border-line bg-white/60 p-5 text-sm"><strong>Publicar v{d.version}</strong>
+          <label className="flex items-center gap-2"><input type="checkbox" className="accent-[#7A1E2C]" checked={!!d.editor_reviewed} onChange={(e) => patch.mutate({ id: d.id, body: { editorReviewed: e.target.checked } })} /> Revisão do editor-chefe</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="accent-[#7A1E2C]" checked={!!d.legal_reviewed} onChange={(e) => patch.mutate({ id: d.id, body: { legalReviewed: e.target.checked } })} /> Revisão jurídica</label>
+          <label className="grid gap-1">Data de vigência<input type="date" className="input" value={d.effective_on ?? ''} onChange={(e) => patch.mutate({ id: d.id, body: { effectiveOn: e.target.value || null } })} /></label>
+          <button type="button" className="btn btn-primary" disabled={!d.editor_reviewed || !d.legal_reviewed || !d.effective_on || pub.isPending} onClick={() => pub.mutate(d.id)}>Publicar versão {d.version}</button>
+          <p className="m-0 text-xs text-muted">Disponível quando os 3 itens estiverem marcados. Versão publicada não muda depois.</p></aside>}
+      </div>}
+    </>
+  );
+}
+function lineDiff(a: string, b: string): ['-' | '+' | ' ', string][] {
+  const A = a.split('\n'); const B = b.split('\n'); const sa = new Set(A); const sb = new Set(B);
+  return [...A.filter((l) => !sb.has(l)).map((l) => ['-', l] as ['-', string]), ...B.map((l) => [sa.has(l) ? ' ' : '+', l] as [' ' | '+', string])];
+}
+
+const FN_PT: Record<string, string> = { 'editor-chefe': 'Editor-chefe', revisor: 'Revisor médico', suporte: 'Suporte', financeiro: 'Financeiro', marketing: 'Marketing' };
+function StaffFunctions() {
+  const qc = useQueryClient();
+  const r = useQuery({ queryKey: ['admin', 'staff'], queryFn: () => api<{ items: { id: string; email: string; role: string; status: string; staff_function: string | null }[] }>('/admin/users') });
+  const m = useMutation({ mutationFn: ({ id, fn }: { id: string; fn: string | null }) => api(`/admin/users/${id}/function`, { method: 'PATCH', body: { fn } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin', 'staff'] }); toast('Função atualizada'); }, onError: (e) => toast((e as Error).message, { error: true }) });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const staff = r.data.items.filter((u) => u.role !== 'reader');
+  return staff.length ? (
+    <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Pessoa', 'Papel de acesso', 'Função na equipe'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+      <tbody>{staff.map((u) => <tr key={u.id} className="border-b border-line"><td className="py-3 pr-4 font-medium">{u.email}</td><td className="py-3 pr-4">{u.role === 'admin' ? 'Administrador' : 'Editor'}</td>
+        <td className="py-3"><select aria-label={`Função de ${u.email}`} className="input !min-h-9 !w-auto" value={u.staff_function ?? ''} onChange={(e) => m.mutate({ id: u.id, fn: e.target.value || null })}><option value="">Sem função definida</option>{Object.entries(FN_PT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td></tr>)}</tbody></table>
+  ) : <Nada>Ninguém na equipe além de leitores.</Nada>;
 }

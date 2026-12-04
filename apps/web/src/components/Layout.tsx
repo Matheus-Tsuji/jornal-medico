@@ -9,6 +9,7 @@ import ScrollRow from './ScrollRow';
 import { startSiteMotion } from '../lib/motion';
 import { useReadingPrefs } from '../lib/prefs';
 import EvaluationReminder from './EvaluationReminder';
+import SiteSignals from './SiteSignals';
 
 export type LayoutCtx = ReturnType<typeof useReadingPrefs>;
 
@@ -281,6 +282,7 @@ export default function Layout() {
       </main>
       <Footer />
       <EvaluationReminder />
+      <SiteSignals />
     </>
   );
 }

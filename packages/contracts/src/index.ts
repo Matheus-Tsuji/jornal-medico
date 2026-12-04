@@ -111,6 +111,8 @@ export const reviewDecisionInput = z.strictObject({
   justification: z.string().trim().min(5, 'Justifique a decisão.').max(2000),
   /** Aprovar análise bloqueada pelo validador exige confirmação explícita e justificativa substantiva (30+ caracteres). */
   overrideBlocked: z.boolean().optional(),
+  /** Nota de 1 a 5 que o revisor dá à qualidade da análise da IA (opcional). */
+  qualityScore: z.number().int().min(1).max(5).optional(),
   edits: z
     .strictObject({
       editorialHeadline: z.string().trim().min(5).max(200).optional(),

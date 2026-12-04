@@ -78,9 +78,26 @@ export default function Configuracoes() {
             </label>
             <p className="m-0 mt-3 text-sm text-muted">Usa seus interesses e leituras para ordenar os artigos. Ao desativar, você vê a seleção geral. A capa editorial é igual para todos. Não inferimos condições de saúde nem compartilhamos sinais de leitura com terceiros.</p>
           </section>
+          <EmailConsent />
           <p className="m-0 px-1 text-xs"><Link to="/privacidade" className="link">Privacidade e termos</Link> · <Link to="/assinatura" className="link">Assinatura</Link> · Suporte: <span className="text-muted">canal a definir [pendente]</span></p>
         </aside>
       </div>
     </div>
+  );
+}
+
+function EmailConsent() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['email-consent'], queryFn: () => api<{ consent: boolean }>('/me/email-consent') });
+  const m = useMutation({ mutationFn: (consent: boolean) => api('/me/email-consent', { method: 'PUT', body: { consent } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['email-consent'] }) });
+  return (
+    <section aria-labelledby="mail" className="rounded-lg border border-line bg-surface p-4">
+      <h2 id="mail" className="m-0 mb-3 text-xl font-semibold">E-mails</h2>
+      <label className="flex items-start gap-3 font-semibold">
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" disabled={q.isLoading || m.isPending} checked={!!q.data?.consent} onChange={(e) => m.mutate(e.target.checked)} />
+        Receber a newsletter com a edição do dia
+      </label>
+      <p className="m-0 mt-3 text-sm text-muted">Sem isso, você só recebe e-mails da sua conta (código de acesso e avisos de pagamento). Dá para desligar quando quiser.</p>
+    </section>
   );
 }
