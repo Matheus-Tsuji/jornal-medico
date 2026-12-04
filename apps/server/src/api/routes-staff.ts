@@ -274,6 +274,9 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
         tickets: c('SELECT COUNT(*) AS n FROM support_tickets WHERE user_id = ?', uid),
       },
       timeline: db.all(`SELECT e.action, e.created_at, COALESCE(a.email, 'Sistema') AS actor FROM audit_events e LEFT JOIN users a ON a.id = e.actor_id WHERE e.target_id = ? OR e.actor_id = ? ORDER BY e.created_at DESC LIMIT 20`, uid, uid),
+      reads: db.all("SELECT r.kind, r.created_at, a.original_title AS title FROM read_events r JOIN articles a ON a.id = r.article_id WHERE r.user_id = ? ORDER BY r.created_at DESC LIMIT 30", uid),
+      comments: db.all('SELECT c.body, c.status, c.created_at, a.original_title AS title FROM article_comments c JOIN articles a ON a.id = c.article_id WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 30', uid),
+      tickets: db.all('SELECT id, protocol, subject, category, status, created_at FROM support_tickets WHERE user_id = ? ORDER BY created_at DESC LIMIT 30', uid),
     };
   });
 

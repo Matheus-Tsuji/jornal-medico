@@ -849,10 +849,11 @@ export function Accounts() {
   );
 }
 
-type AcctDetail = { user: AnyRec & { id: string; email: string; name: string | null; status: string; verified_at: string | null; created_at: string; has_password: number }; subscription: AnyRec | null; areas: string[]; usage: Record<string, number>; timeline: { action: string; created_at: string; actor: string }[] };
+type AcctDetail = { user: AnyRec & { id: string; email: string; name: string | null; status: string; verified_at: string | null; created_at: string; has_password: number }; subscription: AnyRec | null; areas: string[]; usage: Record<string, number>; timeline: { action: string; created_at: string; actor: string }[]; reads: { kind: string; created_at: string; title: string }[]; comments: { body: string; status: string; created_at: string; title: string }[]; tickets: { id: string; protocol: string; subject: string; category: string; status: string; created_at: string }[] };
 const AUDIT_PT: Record<string, string> = { 'user.role': 'Papel alterado', 'user.status': 'Situação da conta alterada', 'auth.login': 'Entrou', 'auth.promoted': 'Promovido a admin' };
 export function AccountDetail({ id }: { id: string }) {
   const qc = useQueryClient();
+  const [tab, setTab] = useState('Visão geral');
   const r = useQuery({ queryKey: ['admin', 'account', id], queryFn: () => api<AcctDetail>(`/admin/accounts/${id}`) });
   const m = useMutation({ mutationFn: (status: 'active' | 'disabled') => api(`/admin/users/${id}`, { method: 'PATCH', body: { status } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
   if (r.isLoading) return <Loading />;
@@ -866,6 +867,8 @@ export function AccountDetail({ id }: { id: string }) {
     <div className="grid gap-6">
       <div className="grid gap-1"><Link to="/admin/usuarios" className="text-sm text-muted no-underline hover:text-ink">← Usuários</Link><h2 className="m-0 font-serif text-[28px] font-semibold">{name}</h2><p className="m-0 text-sm text-muted">{sub && PRO.includes(String(sub.status)) ? `Assinante ${txt(sub.plan)} desde ${ddmm(String(sub.created_at))}` : 'Plano grátis'} · ID {u.id}</p></div>
       {sub?.status === 'past_due' && <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Pagamento recusado</strong><p className="m-0">O gateway (modo de teste) recusou a renovação. Veja em Transações.</p></div>}
+      <div className="flex flex-wrap gap-6 border-b border-line text-sm">{ACCT_TABS.map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
+      {tab !== 'Visão geral' ? <AcctTab tab={tab} d={r.data} /> :
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <div className="grid content-start gap-8">
           <section className="grid gap-3"><div className="border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Dados da conta</h3></div>
@@ -891,7 +894,7 @@ export function AccountDetail({ id }: { id: string }) {
             <p className="m-0 text-xs text-muted">Toda ação fica na auditoria com seu nome.</p>
           </section>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -937,6 +940,7 @@ export function Audit() {
   const [days, setDays] = useState('7');
   const [crit, setCrit] = useState(false);
   const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<number | null>(null);
   const params = new URLSearchParams({ page: String(page), ...(q && { q }), ...(area && { area }), ...(days && { days }) });
   const r = useQuery({ queryKey: ['admin', 'audit', String(params)], queryFn: () => api<{ items: { action: string; target_type: string | null; target_id: string | null; detail: string; created_at: string; actor: string | null }[]; total: number; areas: string[] }>(`/admin/audit?${params}`), placeholderData: (p) => p });
   if (r.isLoading) return <Loading />;
@@ -952,13 +956,14 @@ export function Audit() {
       </div>
       <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Quando', 'Pessoa', 'Ação', 'Alvo', 'Área', 'Tipo'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
         <tbody>{rows.map((x, i) => { const a = x.action.split('.')[0] ?? ''; return (
-          <tr key={i} className="border-b border-line align-top">
+          <tr key={i} className="cursor-pointer border-b border-line align-top hover:bg-[#EAE3D4]/40" onClick={() => setOpen(i)}>
             <td className="py-3 pr-4 whitespace-nowrap text-muted">{fmtDateTime(x.created_at)}</td><td className="py-3 pr-4 font-medium">{x.actor ?? 'Sistema'}</td>
             <td className="py-3 pr-4">{x.action}</td><td className="max-w-[220px] truncate py-3 pr-4 text-xs text-muted" title={x.detail}>{[x.target_type, x.target_id].filter(Boolean).join(' · ') || '—'}</td>
             <td className="py-3 pr-4 text-muted">{AREA_PT[a] ?? a}</td>
             <td className="py-3"><Pill c={CRITICAL.test(x.action) ? ['Crítica', 'bg-primary-soft text-primary'] : ['Normal', 'bg-[#EAE3D4] text-muted']} /></td>
           </tr>); })}
           {!rows.length && <tr><td colSpan={6} className="py-12 text-center text-muted">Nenhum registro no período.</td></tr>}</tbody></table>
+      {open !== null && rows[open] && <AuditDetail x={rows[open]} onClose={() => setOpen(null)} onRelated={(t) => { setQ(t); setPage(1); setOpen(null); }} />}
       <div className="flex items-center justify-between text-sm text-muted"><span>Mostrando {rows.length ? (page - 1) * 20 + 1 : 0}–{(page - 1) * 20 + r.data.items.length} de {int(r.data.total)} registros · registro imutável</span>
         <div className="flex gap-2"><button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button><button type="button" className="btn btn-ghost" disabled={page * 20 >= r.data.total} onClick={() => setPage(page + 1)}>Próxima</button></div></div>
     </div>
@@ -1126,4 +1131,67 @@ export function Newsletter() {
         </div>}
     </div>
   );
+}
+
+// ---------- 10 · Matriz de permissões (Figma 4534:6613). Espelha as regras do servidor (requireRole); não é editável. ----------
+const PERMS: [string, string, boolean][] = [
+  ['Biblioteca de artigos', 'ver · editar', true], ['Aprovar publicação', 'crítica', true], ['Integridade científica', 'ver · nota pública', true],
+  ['Moderar comentários', 'editar', true], ['Responder suporte', 'editar', true], ['Usuários · dados pessoais', 'ver (e-mail mascarado)', false],
+  ['Suspender ou mudar papel de conta', 'crítica', false], ['Visão financeira', 'ver', false], ['Planos e cupons', 'editar', false],
+  ['Feature flags', 'crítica', false], ['Integrações', 'ver estado', false], ['Configurações gerais', 'ver', false],
+];
+export function PermissionMatrix() {
+  const box = (on: boolean) => <span aria-label={on ? 'Acesso total' : 'Sem acesso'} className={`inline-block size-4 rounded border ${on ? 'border-[#7A1E2C] bg-[#7A1E2C]' : 'border-[#C8BEAA]'}`} />;
+  return (
+    <div className="grid gap-4">
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Permissão</th>{['Administrador', 'Editor', 'Leitor'].map((h) => <th key={h} className="py-2 text-center font-medium">{h}</th>)}</tr></thead>
+        <tbody>{PERMS.map(([p, sub, ed]) => <tr key={p} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{p}</strong><span className="text-xs text-muted">{sub}</span></td><td className="text-center">{box(true)}</td><td className="text-center">{box(ed)}</td><td className="text-center">{box(false)}</td></tr>)}</tbody></table>
+      <div className="flex gap-6 text-xs text-muted"><span className="flex items-center gap-2">{box(true)} Acesso total</span><span className="flex items-center gap-2">{box(false)} Sem acesso</span></div>
+      <div className="rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><strong>A matriz mostra as regras atuais do servidor</strong><p className="m-0 text-muted">Hoje há três papéis (administrador, editor e leitor). Papéis como Revisor, Suporte, Financeiro e Marketing ainda não existem: [PENDENTE]. Mudar o papel de uma pessoa é feito na aba Pessoas e fica na auditoria.</p></div>
+    </div>
+  );
+}
+export function TeamTabs({ people }: { people: React.ReactNode }) {
+  const [tab, setTab] = useState('Pessoas');
+  return (
+    <div className="grid gap-6">
+      <div className="flex gap-6 border-b border-line text-sm">{['Pessoas', 'Papéis', 'Matriz de permissões', 'Convites'].map((t) => { const ok = t === 'Pessoas' || t === 'Matriz de permissões'; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Ainda não implementado no servidor'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
+      {tab === 'Pessoas' ? people : <PermissionMatrix />}
+    </div>
+  );
+}
+
+function AuditDetail({ x, onClose, onRelated }: { x: { action: string; target_type: string | null; target_id: string | null; detail: string; created_at: string; actor: string | null }; onClose: () => void; onRelated: (t: string) => void }) {
+  let det: Record<string, unknown> = {};
+  try { det = JSON.parse(x.detail) as Record<string, unknown>; } catch { /* detalhe fora do formato: mostra vazio */ }
+  const entries = Object.entries(det);
+  return (
+    <Drawer title={x.action} onClose={onClose}>
+      <div className="grid gap-5 text-sm">
+        <span className="text-xs text-muted">{fmtDateTime(x.created_at)} (UTC−3)</span>
+        <Dl rows={[['Pessoa', x.actor ?? 'Sistema'], ['Área', AREA_PT[x.action.split('.')[0] ?? ''] ?? x.action.split('.')[0]], ['Alvo', [x.target_type, x.target_id].filter(Boolean).join(' · ') || '—'], ['Origem', 'sem dados (IP e navegador não são guardados)']]} />
+        <section className="grid gap-2"><h4 className="m-0 font-serif text-lg font-semibold">Detalhe registrado</h4>
+          {entries.length ? <div className="rounded-lg border border-line bg-white/60 font-mono text-xs">{entries.map(([k, v]) => <div key={k} className="border-b border-line px-3 py-2 last:border-0">{k}: {typeof v === 'string' ? v : JSON.stringify(v)}</div>)}</div> : <Nada>Sem detalhe registrado.</Nada>}</section>
+        <div className="flex justify-end gap-2">{x.target_id && <button type="button" className="btn" onClick={() => onRelated(x.target_id!)}>Ver registros relacionados</button>}</div>
+      </div>
+    </Drawer>
+  );
+}
+
+// ---------- 05 · Abas do perfil do usuário (Figma 4634:13273 a 4636:14397) ----------
+const ACCT_TABS = ['Visão geral', 'Atividade', 'Leitura', 'Comentários', 'Suporte', 'Pagamentos', 'Privacidade e LGPD', 'Notas internas'];
+function AcctTab({ tab, d }: { tab: string; d: AcctDetail }) {
+  const list = (rows: { when: string; text: React.ReactNode; tag: string }[], empty: string) => rows.length
+    ? <ol className="m-0 grid list-none p-0">{rows.map((x, i) => <li key={i} className="flex items-center gap-4 border-b border-line py-3 text-sm"><span className="w-32 shrink-0 text-muted">{fmtDateTime(x.when)}</span><span className="flex-1">{x.text}</span><span className="rounded-full bg-[#EAE3D4] px-2 py-0.5 text-xs">{x.tag}</span></li>)}</ol>
+    : <Nada>{empty}</Nada>;
+  const reads = d.reads.map((r) => ({ when: r.created_at, text: `${r.kind === 'complete' ? 'Leu até o fim' : 'Abriu'}: ${r.title}`, tag: 'Leitura' }));
+  const body =
+    tab === 'Atividade' ? list([...reads, ...d.timeline.map((t) => ({ when: t.created_at, text: AUDIT_PT[t.action] ?? t.action, tag: 'Conta' })), ...d.tickets.map((t) => ({ when: t.created_at, text: `Abriu o chamado ${t.protocol}`, tag: 'Suporte' }))].sort((a, b) => b.when.localeCompare(a.when)).slice(0, 40), 'Nenhuma atividade registrada.')
+    : tab === 'Leitura' ? list(reads, 'Nenhuma leitura registrada.')
+    : tab === 'Comentários' ? list(d.comments.map((c) => ({ when: c.created_at, text: <><span className="block">{c.body}</span><span className="text-xs text-muted">em {c.title}</span></>, tag: c.status })), 'Nenhum comentário.')
+    : tab === 'Suporte' ? list(d.tickets.map((t) => ({ when: t.created_at, text: <Link to={`/admin/solicitacoes`} className="text-ink">{t.protocol} · {t.subject}</Link>, tag: t.status.replace('_', ' ') })), 'Nenhum chamado.')
+    : tab === 'Pagamentos' ? <Nada>Sem dados: os eventos do gateway (modo de teste) não são ligados à conta nesta tela. Veja em Transações.</Nada>
+    : tab === 'Privacidade e LGPD' ? <Dl rows={[['Pedidos LGPD', d.tickets.filter((t) => t.category === 'privacidade').length || 'nenhum'], ['Consentimento de e-mail', '[PENDENTE] · não registrado'], ['Anonimizar dados', 'ainda não implementado no servidor']]} />
+    : <Nada>Notas internas ainda não implementadas no servidor.</Nada>;
+  return <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3>{body}{tab === 'Atividade' && <p className="m-0 text-xs text-muted">Não registramos IP nem localização.</p>}</section>;
 }
