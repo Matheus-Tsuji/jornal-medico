@@ -93,9 +93,11 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await expect(page.getByRole('heading', { name: 'Indicadores principais' })).toBeVisible();
   await page.goto('/admin/revisao');
   await page.getByRole('link', { name: 'Análise fictícia usada para demonstrar a revisão editorial' }).click();
-  const approve = page.getByRole('button', { name: 'Aprovar e publicar análise' });
+  const approve = page.getByRole('button', { name: 'Registrar decisão' });
+  await page.getByRole('radio', { name: /Aprovar/ }).check();
   await expect(approve).toBeDisabled(); // sem justificativa
-  await page.getByLabel('Justificativa da decisão (obrigatória)').fill('Conferido no teste e2e (item fictício).');
+  await page.getByLabel('Justificativa *').fill('Conferido no teste e2e (item fictício).');
+  await expect(page.getByRole('cell', { name: 'Item conferido' }).or(page.getByRole('columnheader', { name: 'Item conferido' }))).toBeVisible();
   await approve.click();
   await expect(page.getByText('Esta versão não está em revisão')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Conferido no teste e2e (item fictício).' })).toBeVisible();
@@ -107,6 +109,11 @@ test('editor: aprova análise pendente com justificativa e trilha de auditoria',
   await expect(page.getByRole('heading', { name: 'Biblioteca de artigos', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab', { name: /Todos/ })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-biblioteca.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Mais ações' }).first().click();
+  await page.getByRole('menuitem', { name: 'Abrir' }).click();
+  await expect(page.getByText('Dados bibliográficos')).toBeVisible();
+  await page.getByRole('tab', { name: 'Métricas' }).click();
+  await expect(page.getByText('Leitores únicos')).toBeVisible();
   for (const [path, tab] of [['/admin/revisao', /Pendentes/], ['/admin/integridade', /Abertos/], ['/admin/congressos', /Próximos/], ['/admin/edicoes', /Mês/]] as const) {
     await page.goto(path);
     await expect(page.getByRole('tab', { name: tab })).toBeVisible();

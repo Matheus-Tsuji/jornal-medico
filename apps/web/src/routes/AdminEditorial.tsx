@@ -174,7 +174,7 @@ function RowMenu({ a }: { a: Row }) {
       <button type="button" aria-label="Mais ações" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="grid size-8 place-items-center rounded-md text-muted hover:bg-[#EAE3D4]"><MoreVertical size={18} aria-hidden /></button>
       {open && (
         <div role="menu" className="menu-pop absolute top-full right-0 z-30 mt-1 w-[272px] rounded-xl border border-line bg-surface p-1.5 shadow-[0_8px_24px_rgba(28,26,23,0.16)]">
-          {a.analysis_id ? <Link role="menuitem" to={`/admin/revisao/${a.analysis_id}`} className={item}><ArrowRight size={16} aria-hidden />Abrir</Link> : <span className={off} title="Artigo ainda sem análise"><ArrowRight size={16} aria-hidden />Abrir</span>}
+          <Link role="menuitem" to={`/admin/biblioteca/${a.id}`} className={item}><ArrowRight size={16} aria-hidden />Abrir</Link>
           <Link role="menuitem" to={`/artigos/${a.slug}`} className={item}><Eye size={16} aria-hidden />Ver como leitor</Link>
           {original ? <a role="menuitem" href={original} target="_blank" rel="noreferrer" className={item}><ExternalLink size={16} aria-hidden />Artigo original</a> : <span className={off}><ExternalLink size={16} aria-hidden />Artigo original</span>}
           <span className={off} title={NOT_YET}><Copy size={16} aria-hidden />Duplicar rascunho</span>
@@ -481,6 +481,97 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
           </form>
         </Drawer>
       )}
+    </div>
+  );
+}
+
+// ---------- Biblioteca · Artigo (Figma 4523:5143 e abas 4630:* / 4632:*) ----------
+type AnyRec = Record<string, unknown>;
+type ArticleDto = {
+  article: AnyRec & { authors: string[]; publication_types: string[] };
+  detail: null | { analysis: AnyRec & { payload: AnyRec; validation: { code?: string; message?: string; severity?: string }[] }; results: AnyRec[]; claims: AnyRec[]; reviews: AnyRec[]; versions: AnyRec[] };
+  sources: AnyRec[]; topics: { label: string; level: string }[]; comments: AnyRec[]; corrections: AnyRec[]; editions: AnyRec[];
+  deepDive: { status: string } | null; metrics: Record<string, number>;
+};
+const ART_TABS = ['Visão geral', 'Original', 'Resumo', 'Metodologia', 'Resultados', 'Imagens', 'Referências', 'Validação', 'Modo Interativo', 'Comentários', 'Métricas', 'Versões'] as const;
+const STATUS_PT: Record<string, string> = { draft: 'Rascunho', in_review: 'Em revisão', blocked: 'Bloqueada', approved: 'Aprovada', published: 'Publicada', rejected: 'Rejeitada', superseded: 'Substituída', changes_requested: 'Correção pedida' };
+const txt = (v: unknown): string => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' || typeof v === 'number' ? String(v) : Array.isArray(v) ? (v.length ? v.map(txt).join('; ') : '—') : JSON.stringify(v));
+const Dl = ({ rows }: { rows: [string, unknown][] }) => (
+  <dl className="m-0 grid grid-cols-[180px_1fr] gap-x-6 gap-y-3 text-sm">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="m-0 break-words">{typeof v === 'object' && v !== null && !Array.isArray(v) && '$$typeof' in (v as object) ? (v as React.ReactNode) : txt(v)}</dd></div>)}</dl>
+);
+const Card = ({ title, children, meta }: { title: string; children: React.ReactNode; meta?: React.ReactNode }) => (
+  <section className="grid gap-4 rounded-xl border border-line bg-surface p-6"><div className="flex items-baseline justify-between gap-3"><h3 className="m-0 font-serif text-lg font-semibold">{title}</h3>{meta && <span className="text-xs text-muted">{meta}</span>}</div>{children}</section>
+);
+const Nada = ({ children = 'Sem dados para este artigo.' }: { children?: React.ReactNode }) => <p className="m-0 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>;
+
+export function ArticleDetail({ id }: { id: string }) {
+  const [tab, setTab] = useState<(typeof ART_TABS)[number]>('Visão geral');
+  const r = useQuery({ queryKey: ['admin', 'article', id], queryFn: () => api<ArticleDto>(`/admin/articles/${id}`) });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const { article: a, detail: d, sources, topics, comments, corrections, editions, deepDive, metrics } = r.data;
+  const p = (d?.analysis.payload ?? {}) as AnyRec;
+  const an = d?.analysis;
+  const original = a.canonical_url ? String(a.canonical_url) : a.doi ? `https://doi.org/${a.doi}` : a.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/` : null;
+  const area = topics.find((t) => t.level === 'area')?.label;
+  const pop = (p.population ?? {}) as AnyRec;
+  const rob = (p.riskOfBias ?? {}) as AnyRec;
+  const errs = (an?.validation ?? []).filter((v) => v.severity === 'error').length;
+  const count: Partial<Record<(typeof ART_TABS)[number], number>> = { Comentários: metrics.comments, Versões: d?.versions.length ?? 0 };
+  const btn = 'inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-ink no-underline hover:bg-[#EAE3D4]';
+  const life: [string, unknown][] = [['Coletado', a.created_at], ['Elegível', a.triage_status === 'eligible' ? a.updated_at : null], ['Analisado por IA', an?.created_at], ['Correção pedida', d?.reviews.find((x) => x.decision === 'request_changes')?.created_at], ['Versão aprovada', d?.reviews.find((x) => x.decision === 'approve')?.created_at], ['Publicado', an?.published_at]];
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="grid gap-1">
+          <Link to="/admin/biblioteca" className="inline-flex items-center gap-1 text-sm text-muted no-underline hover:text-ink"><ChevronLeft size={16} aria-hidden />Biblioteca</Link>
+          <h2 className="m-0 max-w-[900px] font-serif text-[28px] leading-tight font-semibold">{txt(p.editorialHeadline !== undefined && p.editorialHeadline !== null ? p.editorialHeadline : a.title_pt ?? a.original_title)}</h2>
+          <p className="m-0 text-sm text-muted">{[area ?? 'Sem área', txt(a.journal), an ? `versão ${txt(an.version)}` : 'sem análise'].join(' · ')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to={`/artigos/${txt(a.slug)}`} className={btn}><Eye size={16} aria-hidden />Ver como leitor</Link>
+          {original ? <a href={original} target="_blank" rel="noreferrer" className={btn}><ExternalLink size={16} aria-hidden />Artigo original</a> : <span className={`${btn} cursor-not-allowed opacity-50`}>Artigo original</span>}
+          {an ? <Link to={`/admin/revisao/${txt(an.id)}`} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#7A1E2C] px-4 text-sm font-medium text-white no-underline hover:bg-[#651826]">Editar análise</Link> : <span className="inline-flex h-10 cursor-not-allowed items-center rounded-lg bg-[#7A1E2C]/40 px-4 text-sm text-white" title="Artigo ainda sem análise">Editar análise</span>}
+        </div>
+      </div>
+      <nav role="tablist" aria-label="Seções do artigo" className="flex gap-1 overflow-x-auto border-b border-line">
+        {ART_TABS.map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm ${tab === t ? 'border-[#7A1E2C] font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+            {t}{count[t] !== undefined && <span className="ml-1.5 rounded-full bg-[#EAE3D4] px-1.5 text-xs">{count[t]}</span>}
+          </button>
+        ))}
+      </nav>
+      <div key={tab} className="admin-enter grid gap-6">
+        {tab === 'Visão geral' && (<>
+          <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-4">
+            {([['Estado editorial', an ? STATUS_PT[String(an.status)] ?? txt(an.status) : 'Coletado'], ['Validação científica', an ? (errs ? `${errs} erro(s)` : 'Sem erros') : '—'], ['Validação jurídica', 'Não modelada'], ['Imagens e direitos', a.image_mime ? 'Com imagem' : 'Sem imagem']] as const).map(([k, v]) => (
+              <div key={k} className="grid gap-1 border-line p-5 not-last:border-r"><span className="text-xs text-muted">{k}</span><strong className="text-[15px]">{v}</strong></div>
+            ))}
+          </div>
+          <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+            <div className="grid content-start gap-6">
+              <Card title="Dados bibliográficos"><Dl rows={[['Título original', a.original_title], ['Autores', a.authors], ['Revista', `${txt(a.journal)}`], ['DOI', a.doi], ['PMID', a.pmid], ['Tipo de estudo', studyType(JSON.stringify(a.publication_types))], ['Publicação original', a.pub_date], ['Coleta', a.created_at ? fmtDateTime(String(a.created_at)) : null], ['Licença', sources[0]?.license], ['Financiamento', p.funding], ['Conflitos', p.conflictsOfInterest]]} /></Card>
+              <Card title="Resumo publicado">{p.summary ? <p className="m-0 text-[15px] leading-relaxed">{txt(p.summary)}</p> : <Nada>Ainda sem resumo publicado.</Nada>}</Card>
+            </div>
+            <div className="grid content-start gap-6">
+              <Card title="Publicação"><Dl rows={[['Edição', editions.map((e) => `nº ${txt(e.number)} (${txt(e.edition_date)})`)], ['Responsável', d?.reviews.at(-1)?.reviewer], ['Leituras', metrics.opens], ['Salvos', metrics.bookmarks], ['Modo Interativo', deepDive ? deepDive.status : 'não gerado']]} /></Card>
+              <Card title="Ciclo de vida"><ol className="m-0 grid list-none gap-3 p-0">{life.map(([k, v]) => <li key={k} className="flex items-center gap-3 text-sm"><span className={`size-2.5 rounded-full ${v ? 'bg-[#7A1E2C]' : 'border border-line'}`} aria-hidden /><span className="flex-1">{k}</span><span className="text-muted">{v ? fmtDateTime(String(v)) : '—'}</span></li>)}</ol></Card>
+              <Card title="Ações sensíveis"><div className="flex gap-2">{['Despublicar', 'Arquivar'].map((x) => <span key={x} title={NOT_YET} className={`${btn} cursor-not-allowed opacity-50`}>{x}</span>)}</div></Card>
+            </div>
+          </div>
+        </>)}
+        {tab === 'Original' && <Card title="Material de origem" meta={`${sources.length} fonte(s)`}>{sources.length ? sources.map((s, i) => <div key={i} className="grid gap-2"><Dl rows={[['Identificador', s.external_id], ['Coletado em', s.retrieved_at], ['Licença', s.license]]} /><p className="m-0 text-[15px] leading-relaxed whitespace-pre-wrap">{txt(s.abstract_text)}</p></div>) : <Nada />}</Card>}
+        {tab === 'Resumo' && <Card title="Resumo editorial">{d ? <Dl rows={[['Manchete', p.editorialHeadline], ['Em resumo', p.inShort], ['Resumo', p.summary], ['Resultado em linguagem simples', p.plainResult], ['Contexto', p.context], ['Implicações clínicas', p.clinicalImplications], ['Aplicabilidade', p.applicability]]} /> : <Nada>Artigo ainda sem análise.</Nada>}</Card>}
+        {tab === 'Metodologia' && <Card title="Metodologia">{d ? <Dl rows={[['Objetivo', p.objective], ['Desenho', p.studyDesign], ['População', pop.description], ['Tamanho da amostra', pop.sampleSize], ['Seguimento', pop.followUp], ['Intervenção/exposição', p.interventionOrExposure], ['Comparador', p.comparator], ['Métodos', p.methods], ['Risco de viés', `${txt(rob.status)} · ${txt(rob.rationale)}`], ['Limitações', p.limitations], ['Escopo da leitura', p.inputScope]]} /> : <Nada>Artigo ainda sem análise.</Nada>}</Card>}
+        {tab === 'Resultados' && <Card title="Resultados" meta={`${d?.results.length ?? 0} desfecho(s)`}>{d?.results.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-muted">{['Desfecho', 'Medida', 'Valor', 'IC', 'p', 'Fonte'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead><tbody>{d.results.map((x, i) => <tr key={i} className="border-b border-line align-top"><td className="py-2 pr-4">{txt(x.outcome)}</td><td className="py-2 pr-4">{txt(x.measure)}</td><td className="py-2 pr-4 tabular-nums">{txt(x.value_raw ?? x.value)}</td><td className="py-2 pr-4 tabular-nums">{txt(x.ci_raw)}</td><td className="py-2 pr-4 tabular-nums">{txt(x.p_raw)}</td><td className="py-2 text-muted">{txt(x.evidence_locator)}</td></tr>)}</tbody></table></div> : <Nada>Nenhum resultado numérico extraído.</Nada>}</Card>}
+        {tab === 'Imagens' && <Card title="Imagens e direitos">{a.image_mime ? <img src={`/api/v1/articles/${txt(a.slug)}/image`} alt="" className="max-h-[360px] max-w-full rounded-lg border border-line object-contain" /> : <Nada>Este artigo não tem imagem.</Nada>}</Card>}
+        {tab === 'Referências' && <Card title="Afirmações e referências" meta={`${d?.claims.length ?? 0} afirmação(ões)`}>{d?.claims.length ? <ol className="m-0 grid gap-3 pl-5 text-sm">{d.claims.map((c, i) => <li key={i}><p className="m-0">{txt(c.text)}</p><p className="m-0 text-xs text-muted">{[txt(c.locator), txt(c.support), txt(c.origin)].join(' · ')}{c.quote ? ` · "${txt(c.quote)}"` : ''}</p></li>)}</ol> : <Nada>Sem afirmações registradas.</Nada>}</Card>}
+        {tab === 'Validação' && <Card title="Validação automática" meta={an ? `${an.validation.length} aviso(s)` : undefined}>{an?.validation.length ? <ul className="m-0 grid gap-2 p-0">{an.validation.map((v, i) => <li key={i} className="flex gap-3 rounded-lg border border-line px-4 py-3 text-sm"><span className={`rounded px-1.5 text-xs font-medium ${v.severity === 'error' ? 'bg-primary-soft text-primary' : 'bg-[#F6EACD] text-[#7C4E06]'}`}>{v.severity === 'error' ? 'Erro' : 'Aviso'}</span><span>{txt(v.message ?? v.code)}</span></li>)}</ul> : <Nada>{an ? 'Nenhum problema encontrado pelos validadores.' : 'Artigo ainda sem análise.'}</Nada>}</Card>}
+        {tab === 'Modo Interativo' && <Card title="Modo Interativo">{deepDive ? <Dl rows={[['Situação', deepDive.status]]} /> : <Nada>O Modo Interativo ainda não foi gerado para este artigo.</Nada>}</Card>}
+        {tab === 'Comentários' && <Card title="Comentários" meta={`${metrics.comments}`}>{comments.length ? <ul className="m-0 grid gap-3 p-0">{comments.map((c) => <li key={String(c.id)} className="grid gap-1 rounded-lg border border-line px-4 py-3 text-sm"><span className="text-xs text-muted">{txt(c.author)} · {fmtDateTime(String(c.created_at))} · {txt(c.status)}</span><p className="m-0">{txt(c.body)}</p></li>)}</ul> : <Nada>Nenhum comentário.</Nada>}</Card>}
+        {tab === 'Métricas' && <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">{([['Aberturas', metrics.opens], ['Leituras completas', metrics.completes], ['Leitores únicos', metrics.readers], ['Salvos', metrics.bookmarks], ['Comentários', metrics.comments]] as const).map(([k, v]) => <div key={k} className="grid gap-1 rounded-xl border border-line bg-surface p-5"><span className="text-xs text-muted">{k}</span><strong className="font-serif text-3xl tabular-nums">{int(v ?? 0)}</strong></div>)}</div>}
+        {tab === 'Versões' && <Card title="Versões da análise">{d?.versions.length ? <ul className="m-0 grid gap-2 p-0">{d.versions.map((v) => <li key={String(v.id)} className="flex items-center gap-3 rounded-lg border border-line px-4 py-3 text-sm"><strong>v{txt(v.version)}</strong><span>{STATUS_PT[String(v.status)] ?? txt(v.status)}</span><span className="ml-auto text-muted">{fmtDateTime(String(v.created_at))}</span><Link to={`/admin/revisao/${txt(v.id)}`} className="link">Abrir</Link></li>)}</ul> : <Nada>Sem versões.</Nada>}{corrections.length > 0 && <Dl rows={corrections.map((c) => [`${txt(c.kind)} · ${txt(c.created_at)}`, c.note])} />}</Card>}
+      </div>
     </div>
   );
 }

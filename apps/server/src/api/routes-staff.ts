@@ -4,6 +4,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
+import { reviewDetail } from '../modules/editorial.ts';
+import { json } from '../db/index.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
 
 type EvalRow = { id: string; anonymous: number; answers_json: string; nps: number | null; has_shot: number; created_at: string; email: string | null; display_name: string | null };
@@ -123,6 +125,34 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
       types: db.all<{ t: string }>("SELECT DISTINCT je.value AS t FROM articles a, json_each(a.publication_types) je ORDER BY t LIMIT 60").map((r) => r.t),
     };
     return { items, total, page: q.page, counts, options };
+  });
+
+  // Detalhe de um artigo da biblioteca (Figma "Biblioteca · Artigo"): tudo que existe no banco, sem inventar.
+  app.get('/admin/articles/:id', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const { id } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
+    const ar = db.get('SELECT ar.*, j.title AS journal FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id WHERE ar.id = ?', id);
+    if (!ar) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    delete ar.image_data_base64;
+    const last = db.get<{ id: string }>('SELECT id FROM analyses WHERE article_id = ? ORDER BY version DESC LIMIT 1', id);
+    const n = (sql: string) => (db.get<{ n: number }>(sql, id)?.n ?? 0);
+    return {
+      article: { ...ar, authors: json(ar.authors, []), publication_types: json(ar.publication_types, []) },
+      detail: last ? reviewDetail(db, last.id) : null,
+      sources: db.all('SELECT external_id, retrieved_at, license, abstract_text FROM article_sources WHERE article_id = ?', id),
+      topics: db.all('SELECT t.label_pt AS label, t.level FROM article_topics at JOIN topics t ON t.id = at.topic_id WHERE at.article_id = ?', id),
+      comments: db.all('SELECT c.id, c.body, c.status, c.created_at, u.email AS author FROM article_comments c LEFT JOIN users u ON u.id = c.user_id WHERE c.article_id = ? ORDER BY c.created_at DESC LIMIT 100', id),
+      corrections: db.all('SELECT kind, note, created_at FROM article_corrections WHERE article_id = ? ORDER BY created_at DESC', id),
+      editions: db.all('SELECT e.id, e.number, e.edition_date, e.status, ei.slot FROM edition_items ei JOIN editions e ON e.id = ei.edition_id WHERE ei.article_id = ?', id),
+      deepDive: last ? db.get('SELECT status FROM deep_dives WHERE analysis_id = ?', last.id) ?? null : null,
+      metrics: {
+        opens: n("SELECT COUNT(*) AS n FROM read_events WHERE article_id = ? AND kind = 'open'"),
+        completes: n("SELECT COUNT(*) AS n FROM read_events WHERE article_id = ? AND kind = 'complete'"),
+        readers: n('SELECT COUNT(DISTINCT user_id) AS n FROM read_events WHERE article_id = ?'),
+        bookmarks: n('SELECT COUNT(*) AS n FROM bookmarks WHERE article_id = ?'),
+        comments: n('SELECT COUNT(*) AS n FROM article_comments WHERE article_id = ?'),
+      },
+    };
   });
 
   // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.

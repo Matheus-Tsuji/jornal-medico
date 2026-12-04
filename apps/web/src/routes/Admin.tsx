@@ -6,7 +6,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Suppo
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -47,11 +47,22 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
 }
 
 
+type Check = 'ok' | 'diff' | 'none';
+const CHECK: Record<Check, [string, string]> = { ok: ['Confere', 'bg-success-soft text-success'], diff: ['Divergente', 'bg-primary-soft text-primary'], none: ['Não conferido', 'bg-[#EAE3D4] text-muted'] };
+const CHECKLIST = ['Números conferidos com a fonte', 'Desenho e população descritos sem exagero', 'Conclusão respeita o desfecho medido', 'Limitações citadas', 'Financiamento e conflitos informados', 'Referências existem na fonte', 'Imagens com licença compatível', 'Sem recomendação clínica individual'];
+const DECISIONS = [['approve', 'Aprovar', 'Publica esta versão da análise.'], ['request_changes', 'Solicitar correção', 'Volta para edição com os pontos marcados.'], ['reject', 'Rejeitar', 'Sai do fluxo. O artigo fica na biblioteca como rejeitado.'], ['block', 'Bloquear publicação', 'Ainda não implementado no servidor.']] as const;
+
 function ReviewDetail({ id }: { id: string }) {
   const qc = useQueryClient();
-  const q = useAdmin<{ analysis: Row & { payload: AiAnalysis; validation: string[] }; results: Row[]; claims: Row[]; article: Row & { authors: string[]; publication_types: string[] }; sources: Row[]; reviews: Row[]; versions: Row[] }>(`/admin/reviews/${id}`, [id]);
+  const q = useAdmin<{ analysis: Row & { payload: AiAnalysis; validation: string[] }; results: Row[]; claims: Row[]; article: Row & { authors: string[]; publication_types: string[] }; sources: Row[]; reviews: Row[]; versions: Row[] }>(`/admin/reviews/${id}`);
   const [just, setJust] = useState('');
   const [edits, setEdits] = useState<{ editorialHeadline?: string; summary?: string; inShort?: string }>({});
+  const [marks, setMarks] = useState<Record<string, Check>>({});
+  const [filter, setFilter] = useState<'all' | 'diff' | 'none'>('all');
+  const [view, setView] = useState<'tabela' | 'texto'>('tabela');
+  const [checks, setChecks] = useState<boolean[]>(CHECKLIST.map(() => false));
+  const [choice, setChoice] = useState<string>('');
+  const [editing, setEditing] = useState(false);
   const decide = useMutation({
     mutationFn: (decision: string) => api(`/admin/reviews/${id}/decision`, { method: 'POST', body: { decision, justification: just, ...(Object.keys(edits).length ? { edits } : {}) } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
@@ -61,58 +72,91 @@ function ReviewDetail({ id }: { id: string }) {
   const { analysis: a, article, results, sources, reviews } = q.data!;
   const p = a.payload;
   const reviewable = ['in_review', 'blocked'].includes(a.status as string);
+  const dash = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
+  // "Na fonte original": metadados coletados e trechos citados; "No texto": o que a IA escreveu. Sem comparação automática: o editor marca.
+  const items: [string, unknown, unknown][] = [
+    ['Título', article.original_title, p.editorialHeadline], ['Autores', article.authors.join(', '), null], ['DOI e PMID', `${dash(article.doi)} · ${dash(article.pmid)}`, null],
+    ['Revista', article.journal, null], ['Desenho', article.publication_types.join(', '), p.studyDesign], ['Objetivo', null, p.objective],
+    ['População', null, p.population?.description], ['Tamanho amostral', null, p.population?.sampleSize],
+    ...results.map((r, i): [string, unknown, unknown] => [`Resultado ${i + 1}: ${dash(r.outcome)}`, r.evidence_quote, [r.measure, r.estimate_raw, r.ci_raw && `IC ${r.ci_raw}`, r.p_raw && `p ${r.p_raw}`].filter(Boolean).join(' · ')]),
+    ['Limitações', null, p.limitations.join('; ')], ['Conclusão', null, p.clinicalImplications], ['Financiamento', null, p.funding], ['Conflitos de interesse', null, p.conflictsOfInterest],
+    ['Direitos de uso', sources[0]?.license, null],
+  ];
+  const st = (k: string): Check => marks[k] ?? 'none';
+  const n = { all: items.length, diff: items.filter(([k]) => st(k) === 'diff').length, none: items.filter(([k]) => st(k) === 'none').length };
+  const shown = items.filter(([k]) => filter === 'all' || st(k) === filter);
+  const cycle = (k: string) => setMarks({ ...marks, [k]: ({ none: 'ok', ok: 'diff', diff: 'none' } as const)[st(k)] });
+  const seg = (on: boolean) => `rounded-md px-3 py-1.5 text-sm ${on ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`;
   return (
     <div className="grid gap-6">
-      <Link to="/admin/revisao" className="link text-sm">← Voltar à fila</Link>
-      <div>
-        <p className="kicker m-0 text-muted">Versão {s(a.version)} · {s(a.status)} · modelo {s(a.model)} · prompt {s(a.prompt_version)} · escopo {s(a.input_scope)}</p>
-        <h2 className="m-0 font-serif text-2xl font-bold">{p.editorialHeadline ?? s(article.original_title)}</h2>
-        <p className="m-0 text-sm text-muted">{s(article.original_title)} · PMID {s(article.pmid)} · DOI {s(article.doi)} {article.retraction_status !== 'none' && <strong className="text-danger">· {s(article.retraction_status)}</strong>}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="grid gap-1">
+          <Link to="/admin/revisao" className="text-sm text-muted no-underline hover:text-ink">← Revisão médica</Link>
+          <h2 className="m-0 max-w-[760px] font-serif text-[28px] leading-tight font-semibold">{p.editorialHeadline ?? s(article.original_title)}</h2>
+          <p className="m-0 text-sm text-muted">{[p.studyDesign, s(article.journal), `versão ${s(a.version)}`, s(a.status), article.is_demo ? 'artigo fictício' : null].filter(Boolean).join(' · ')}{article.retraction_status !== 'none' && <strong className="text-danger"> · {s(article.retraction_status)}</strong>}</p>
+        </div>
+        <span className="rounded-lg border border-line px-4 py-2 text-sm text-muted" title="Ainda não implementado no servidor">Encaminhar</span>
       </div>
-      {(a.validation.length > 0 || p.reviewFlags.length > 0) && (
-        <div className="border-l-4 border-warning bg-warning-soft px-4 py-3 text-sm">
-          <p className="m-0 font-bold text-warning">Sinalizações: {p.reviewFlags.join(', ') || '—'}</p>
-          <ul className="m-0 mt-1 pl-5">{a.validation.map((v) => <li key={v}>{v}</li>)}</ul>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm">
+        <span aria-hidden>ⓘ</span>
+        <div><strong>Rascunho gerado por IA · modelo {s(a.model)} · prompt {s(a.prompt_version)}</strong><p className="m-0 text-muted">Confira cada item com a fonte. {a.validation.length > 0 && `Validadores: ${a.validation.join('; ')}.`} {p.reviewFlags.length > 0 && `Sinalizações: ${p.reviewFlags.join(', ')}.`}</p></div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">
+          {([['all', 'Todos os itens'], ['diff', 'Divergentes'], ['none', 'Não conferidos']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} type="button" className={seg(filter === k)} onClick={() => setFilter(k)}>{l} <span className="text-muted">{n[k]}</span></button>)}
+        </div>
+        <div className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">
+          <button type="button" className={seg(view === 'tabela')} onClick={() => setView('tabela')}>Tabela</button>
+          <button type="button" className={seg(view === 'texto')} onClick={() => setView('texto')}>Texto lado a lado</button>
+        </div>
+      </div>
+      {view === 'tabela' ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-line text-left text-xs text-muted">{['Item conferido', 'Na fonte original', 'No texto do Index Discovery', 'Conferência'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+            <tbody>{shown.map(([k, src, ours]) => (
+              <tr key={k} className={`border-b border-line align-top ${st(k) === 'diff' ? 'bg-primary-soft/60' : ''}`}>
+                <td className="py-2.5 pr-4 font-semibold">{k}</td><td className="py-2.5 pr-4">{dash(src)}</td>
+                <td className={`py-2.5 pr-4 ${st(k) === 'diff' ? 'font-semibold text-primary' : ''}`}>{dash(ours)}</td>
+                <td className="py-2.5"><button type="button" title="Clique para marcar" onClick={() => cycle(k)} className={`rounded-full px-2 py-0.5 text-xs font-medium ${CHECK[st(k)][1]}`}>{CHECK[st(k)][0]}</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <p className="m-0 mt-2 text-xs text-muted">A conferência é marcada por você e ainda não fica salva no servidor [PENDENTE].</p>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border border-line bg-surface p-5"><h3 className="m-0 mb-2 font-serif text-lg">Fonte original</h3>
+            {sources.length ? sources.map((src) => <div key={s(src.external_id)} className="text-sm"><p className="m-0 text-xs text-muted">ID {s(src.external_id)} · licença {s(src.license)} · obtido {fmtDateTime(src.retrieved_at as string)}</p><p className="mt-2 font-serif text-[15px] leading-relaxed whitespace-pre-wrap">{s(src.abstract_text)}</p></div>) : <p className="text-sm text-muted">Sem material de origem.</p>}
+          </section>
+          <section className="rounded-xl border border-line bg-surface p-5"><h3 className="m-0 mb-2 font-serif text-lg">Texto do Index Discovery</h3>
+            {[p.inShort, p.summary, p.plainResult, p.clinicalImplications].filter(Boolean).map((t, i) => <p key={i} className="mt-0 font-serif text-[15px] leading-relaxed">{t}</p>)}
+          </section>
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="border border-line bg-surface p-4">
-          <h3 className="kicker m-0 mb-2">Material de origem (uso interno)</h3>
-          {sources.map((src) => (
-            <div key={s(src.external_id)} className="text-sm">
-              <p className="m-0 text-xs text-muted">ID {s(src.external_id)} · licença {s(src.license)} · obtido {fmtDateTime(src.retrieved_at as string)}</p>
-              <pre className="mt-2 font-serif text-[0.95rem] leading-relaxed whitespace-pre-wrap">{s(src.abstract_text)}</pre>
-            </div>
-          ))}
+      <div className="grid gap-8 lg:grid-cols-2">
+        <section className="grid content-start gap-3">
+          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Checklist obrigatório</h3><span className="text-xs text-muted">{checks.filter(Boolean).length} de {CHECKLIST.length} itens</span></div>
+          {CHECKLIST.map((c, i) => <label key={c} className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="accent-[#7A1E2C]" checked={checks[i]} onChange={() => setChecks(checks.map((v, j) => (j === i ? !v : v)))} />{c}</label>)}
+          <p className="m-0 text-xs text-muted">Os critérios definitivos da empresa ainda não foram definidos [PENDENTE]. A marcação não fica salva.</p>
         </section>
-        <section className="grid content-start gap-3 text-sm">
-          <h3 className="kicker m-0">Extração</h3>
-          <p className="m-0"><strong>Desenho:</strong> {p.studyDesign} · <strong>População:</strong> {s(p.population?.description)} · <strong>n:</strong> {s(p.population?.sampleSize)}</p>
-          <Table rows={results} cols={[['outcome', 'Desfecho'], ['measure', 'Medida'], ['estimate_raw', 'Estimativa'], ['ci_raw', 'IC'], ['p_raw', 'p'], ['evidence_quote', 'Trecho']]} />
-          <p className="m-0"><strong>Limitações:</strong> {p.limitations.join(' · ') || '—'}</p>
-          <p className="m-0"><strong>Ausentes:</strong> {p.missingFields.map((m) => `${m.field} (${m.reason})`).join(', ') || '—'}</p>
-        </section>
+        {reviewable ? (
+          <form className="grid content-start gap-3" onSubmit={(e) => { e.preventDefault(); if (choice && choice !== 'block') decide.mutate(choice); }}>
+            <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Decisão</h3><span className="text-xs text-muted">fica na auditoria</span></div>
+            {DECISIONS.map(([k, l, d]) => <label key={k} className={`flex gap-2.5 text-sm ${k === 'block' ? 'opacity-50' : ''}`}><input type="radio" name="decisao" className="mt-1 accent-[#7A1E2C]" disabled={k === 'block'} checked={choice === k} onChange={() => setChoice(k)} /><span><strong className="font-medium">{l}</strong><br /><span className="text-xs text-muted">{d}</span></span></label>)}
+            <label className="grid gap-1 text-sm font-semibold">Justificativa *<textarea className="input min-h-20 py-2 font-normal" value={just} onChange={(e) => setJust(e.target.value)} placeholder="Ex.: números conferidos com o abstract; IC e p batem." /></label>
+            <button type="button" className="justify-self-start text-sm font-medium text-primary" onClick={() => setEditing(!editing)}>Editar conteúdo</button>
+            {editing && (['editorialHeadline', 'inShort', 'summary'] as const).map((k) => (
+              <label key={k} className="grid gap-1 text-sm font-semibold">{{ editorialHeadline: 'Manchete', inShort: 'Em poucas palavras', summary: 'Resumo' }[k]}
+                <textarea className="input min-h-16 py-2 font-normal" defaultValue={p[k] ?? ''} onChange={(e) => setEdits({ ...edits, [k]: e.target.value })} />
+              </label>
+            ))}
+            {decide.error && <p role="alert" className="m-0 text-danger">{(decide.error as ApiError).message}</p>}
+            {decide.isSuccess && <p role="status" className="m-0 text-primary">Decisão registrada.</p>}
+            <button type="submit" className="btn btn-primary justify-self-end" disabled={decide.isPending || !choice || choice === 'block' || just.trim().length < 5}>Registrar decisão</button>
+          </form>
+        ) : <p className="text-sm text-muted">Esta versão não está em revisão (análises publicadas são imutáveis; correções geram nova versão).</p>}
       </div>
-      {reviewable ? (
-        <form className="grid gap-3 border-t-2 border-ink pt-4" onSubmit={(e) => e.preventDefault()}>
-          <h3 className="m-0 font-serif text-xl font-bold">Texto editorial</h3>
-          {(['editorialHeadline', 'inShort', 'summary'] as const).map((k) => (
-            <label key={k} className="grid gap-1 text-sm font-semibold">{{ editorialHeadline: 'Manchete', inShort: 'Em poucas palavras', summary: 'Resumo' }[k]}
-              <textarea className="input min-h-16 py-2 font-normal" defaultValue={p[k] ?? ''} onChange={(e) => setEdits({ ...edits, [k]: e.target.value })} />
-            </label>
-          ))}
-          <label className="grid gap-1 text-sm font-semibold">Justificativa da decisão (obrigatória)
-            <textarea className="input min-h-16 py-2 font-normal" value={just} onChange={(e) => setJust(e.target.value)} placeholder="Ex.: números conferidos com o abstract; IC e p batem." />
-          </label>
-          {decide.error && <p role="alert" className="m-0 text-danger">{(decide.error as ApiError).message}</p>}
-          {decide.isSuccess && <p role="status" className="m-0 text-primary">Decisão registrada.</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary" disabled={decide.isPending || just.trim().length < 5} onClick={() => decide.mutate('approve')}>Aprovar e publicar análise</button>
-            <button type="button" className="btn btn-ghost" disabled={decide.isPending || just.trim().length < 5} onClick={() => decide.mutate('request_changes')}>Pedir ajustes</button>
-            <button type="button" className="btn btn-danger" disabled={decide.isPending || just.trim().length < 5} onClick={() => decide.mutate('reject')}>Rejeitar</button>
-          </div>
-        </form>
-      ) : <p className="text-sm text-muted">Esta versão não está em revisão (análises publicadas são imutáveis; correções geram nova versão).</p>}
       {typeof article.slug === 'string' && <ImagemArtigo slug={article.slug} />}
       <section>
         <h3 className="kicker">Histórico de decisões</h3>
@@ -403,7 +447,7 @@ export default function Admin() {
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
   const title = found ? ({ congressos: 'Congressos e eventos' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
-    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
       {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
           {!tab && <AdminOverview />}
@@ -418,7 +462,7 @@ export default function Admin() {
           {tab === 'solicitacoes' && <SupportAdmin id={id} />}
           {tab === 'monitoramento' && <Monitor />}
           {tab === 'avaliacoes' && <Evaluations />}
-          {tab === 'biblioteca' && <Library />}
+          {tab === 'biblioteca' && (id ? <ArticleDetail id={id} /> : <Library />)}
           {tab === 'assinaturas' && <Subscriptions />}
           {tab === 'transacoes' && <Transactions />}
           {tab === 'flags' && <Flags />}
