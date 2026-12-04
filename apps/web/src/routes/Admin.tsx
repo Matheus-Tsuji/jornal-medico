@@ -6,7 +6,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Artic
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -244,7 +244,8 @@ function Jobs() {
   const process = useMutation({ mutationFn: () => api<{ processed: number }>('/admin/jobs/process', { method: 'POST', body: { max: 5 } }), onSuccess: inv });
   const retry = useMutation({ mutationFn: (id: string) => api(`/admin/jobs/${id}/retry`, { method: 'POST' }), onSuccess: inv });
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-6">
+      <PipelineStrip />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-ghost" onClick={() => run.mutate()} disabled={run.isPending}>Enfileirar ingestão PubMed (temas habilitados)</button>
         <button type="button" className="btn btn-primary" onClick={() => process.mutate()} disabled={process.isPending}>{process.isPending ? 'Processando…' : 'Processar fila agora (até 5)'}</button>
@@ -277,7 +278,9 @@ function Costs() {
   if (q.error) return <ErrorState error={q.error} />;
   const d = q.data!;
   return (
-    <div className="grid gap-3 text-sm">
+    <div className="grid gap-8 text-sm">
+      <AiOverview />
+      <h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Custos por dia</h3>
       <p className="m-0">{d.pricing.note} Tabela: <code>{s(d.pricing.version)}</code> (USD).</p>
       <p className="m-0">Artigos processados: {s(d.totals.processed ?? 0)} · aprovados: {s(d.totals.approved ?? 0)} · custo estimado: {d.totals.cost_usd != null ? `US$ ${Number(d.totals.cost_usd).toFixed(4)}` : 'não calculado'} · limites: {s(d.budget.maxArticlesPerDay)} artigos/dia, diário US$ {s(d.budget.dailyUsd)}, mensal US$ {s(d.budget.monthlyUsd)}</p>
       <Table rows={d.byDay} cols={[['day', 'Dia'], ['task', 'Tarefa'], ['model', 'Modelo'], ['calls', 'Chamadas'], ['input_tokens', 'Entrada'], ['cached_tokens', 'Cache'], ['output_tokens', 'Saída'], ['articles', 'Artigos'], ['cost_usd', 'Custo est. (USD)', (r) => (r.cost_usd != null ? Number(r.cost_usd).toFixed(4) : 'sem preço')]]} />
@@ -489,7 +492,7 @@ export default function Admin() {
   }
   const found = findItem(tab);
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
-  const title = found ? ({ congressos: 'Congressos e eventos' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
+  const title = found ? ({ congressos: 'Congressos e eventos', categorias: 'Categorias e especialidades', jobs: 'Ingestão e automações' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
     <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' && !id ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
       {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
@@ -498,7 +501,8 @@ export default function Admin() {
           {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <ReviewQueue />)}
           {tab === 'edicoes' && <Editions />}
           {tab === 'jobs' && <Jobs />}
-          {tab === 'fontes' && <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['enabled', 'Ativa', (r) => (r.enabled ? 'sim' : 'não')], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro'], ['license_notes', 'Licença/termos']]} />}
+          {tab === 'fontes' && <Sources />}
+          {tab === 'categorias' && <Topics />}
           {tab === 'custos' && <Costs />}
           {tab === 'relatos' && <Simple path="/admin/reports" cols={[['original_title', 'Artigo', (r) => <Link className="link" to={`/artigos/${s(r.slug)}`}>{s(r.original_title)}</Link>], ['message', 'Relato'], ['status', 'Situação'], ['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)]]} />}
           {tab === 'comentarios' && <ComentariosAdmin />}

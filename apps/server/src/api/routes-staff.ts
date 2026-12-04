@@ -172,6 +172,57 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
     return { id: noteId };
   });
 
+  // Pipeline do dia (Figma "Automações · Pipeline"): quantos itens passaram por cada etapa desde 00:00 UTC.
+  app.get('/admin/pipeline', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const day = `${nowIso().slice(0, 10)}T00:00:00`;
+    const n = (sql: string) => db.get<{ n: number }>(sql, day)?.n ?? 0;
+    return {
+      stages: [
+        ['Coleta', n('SELECT COUNT(*) AS n FROM articles WHERE created_at >= ?')],
+        ['Deduplicação', n('SELECT COUNT(*) AS n FROM duplicate_candidates WHERE created_at >= ?')],
+        ['Elegibilidade', n("SELECT COUNT(*) AS n FROM articles WHERE triage_status = 'eligible' AND updated_at >= ?")],
+        ['Análise', n('SELECT COUNT(*) AS n FROM analyses WHERE created_at >= ?')],
+        ['Validação científica', n("SELECT COUNT(*) AS n FROM analyses WHERE created_at >= ? AND status <> 'blocked'")],
+        ['Validação jurídica', null],
+        ['Revisão editorial', n('SELECT COUNT(*) AS n FROM editorial_reviews WHERE created_at >= ?')],
+        ['Aprovação', n("SELECT COUNT(*) AS n FROM editorial_reviews WHERE decision = 'approve' AND created_at >= ?")],
+        ['Agendamento', n('SELECT COUNT(*) AS n FROM editions WHERE composed_at >= ?')],
+        ['Publicação', n('SELECT COUNT(*) AS n FROM analyses WHERE published_at >= ?')],
+      ],
+    };
+  });
+
+  // IA · Visão geral (Figma 4539:6569): números vindos de analyses e ai_usage. Custo só se a tabela de preços existir.
+  app.get('/admin/ai-overview', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const day = `${nowIso().slice(0, 10)}T00:00:00`;
+    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const approved = db.get<{ a: number; clean: number }>(
+      `SELECT COUNT(*) AS a, SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM editorial_reviews r2 WHERE r2.analysis_id = r.analysis_id AND r2.decision = 'request_changes') THEN 1 ELSE 0 END) AS clean
+         FROM editorial_reviews r WHERE r.decision = 'approve' AND r.created_at >= ?`, since30)!;
+    return {
+      today: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM analyses WHERE created_at >= ?', day)!.n,
+      blocked: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM analyses WHERE status = 'blocked'")!.n,
+      approvedClean: approved.a ? Math.round(((approved.clean ?? 0) / approved.a) * 100) : null,
+      cost30: db.get<{ c: number | null }>('SELECT SUM(cost_usd) AS c FROM ai_usage WHERE created_at >= ?', since30)!.c,
+      tasks: db.all(
+        `SELECT task, MAX(prompt_version) AS prompt_version, MAX(model) AS model, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS today,
+                SUM(CASE WHEN created_at >= ? AND status <> 'ok' THEN 1 ELSE 0 END) AS invalid_today, MAX(created_at) AS last_at
+           FROM ai_usage GROUP BY task ORDER BY task`, day, day),
+    };
+  });
+
+  // Categorias e especialidades (Figma 4646:16320): leitura. Criar/mesclar/editar ainda não existem.
+  app.get('/admin/topics', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    return { items: db.all(
+      `SELECT t.id, t.label_pt AS label, t.level, t.enabled, p.label_pt AS parent,
+         (SELECT COUNT(*) FROM article_topics at WHERE at.topic_id = t.id) AS studies,
+         (SELECT COUNT(DISTINCT up.user_id) FROM user_preferences up WHERE up.topic_id = t.id AND up.follow = 1) AS followers
+       FROM topics t LEFT JOIN topics p ON p.id = t.parent_id ORDER BY t.level = 'area' DESC, t.sort, t.label_pt`) };
+  });
+
   // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.
   app.get('/admin/review-queue', async (req) => {
     const u = requireRole(req, 'editor', 'admin');

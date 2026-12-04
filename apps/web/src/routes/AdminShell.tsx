@@ -34,7 +34,7 @@ export const DEPTS: Dept[] = [
     { path: 'jobs', label: 'Automações', icon: Workflow, badge: (o) => (o.jobs.failed ?? 0) + (o.jobs.blocked ?? 0) },
     { path: 'custos', label: 'Inteligência artificial', icon: Cpu },
     { path: 'interativo', label: 'Modo Interativo', icon: Layers, soon: true },
-    { path: 'categorias', label: 'Categorias', icon: Tags, soon: true },
+    { path: 'categorias', label: 'Categorias', icon: Tags },
   ] },
   { id: 'comunidade', label: 'Comunidade', items: [
     { path: 'usuarios', label: 'Usuários', icon: Users, role: 'admin' },

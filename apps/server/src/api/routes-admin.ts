@@ -140,7 +140,10 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   // ---------- Fontes, custos, relatos ----------
   app.get('/admin/sources', async (req) => {
     editor(req);
-    return { items: db.all('SELECT slug, name, kind, status, enabled, official_url, license_notes, last_success_at, last_error, rate_limit_per_sec FROM sources ORDER BY enabled DESC, name') };
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    return { items: db.all(`SELECT s.slug, s.name, s.kind, s.status, s.enabled, s.official_url, s.license_notes, s.last_success_at, s.last_error, s.rate_limit_per_sec,
+      (SELECT COUNT(*) FROM articles a WHERE a.source_id = s.id AND a.created_at >= ?) AS month, (SELECT COUNT(*) FROM articles a WHERE a.source_id = s.id) AS total
+      FROM sources s ORDER BY s.enabled DESC, s.name`, since) };
   });
   app.get('/admin/ai-usage', async (req) => {
     editor(req);

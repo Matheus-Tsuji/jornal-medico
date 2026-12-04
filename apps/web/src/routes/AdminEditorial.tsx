@@ -686,3 +686,122 @@ function Versions({ data }: { data: ArticleDto }) {
     </div>
   );
 }
+
+// ---------- 03 · Fontes científicas (Figma 4536:6238) ----------
+type SourceRow = { slug: string; name: string; kind: string; status: string; enabled: number; official_url: string; license_notes: string; last_success_at: string | null; last_error: string | null; month: number; total: number };
+const ago = (iso: string | null, now: number) => { if (!iso) return 'nunca'; const h = Math.round((now - Date.parse(iso)) / 3_600_000); return h < 1 ? 'há menos de 1 h' : h < 48 ? `há ${h} h` : `há ${Math.round(h / 24)} dias`; };
+export function Sources() {
+  const r = useQuery({ queryKey: ['admin', 'sources'], queryFn: () => api<{ items: SourceRow[] }>('/admin/sources') });
+  const [tab, setTab] = useState<'ativas' | 'pausadas' | 'falha'>('ativas');
+  const [now] = useState(() => Date.now());
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const all = r.data.items;
+  const fail = (x: SourceRow) => !!x.enabled && !!x.last_error;
+  const groups = { ativas: all.filter((x) => x.enabled && !x.last_error), pausadas: all.filter((x) => !x.enabled), falha: all.filter(fail) };
+  const failing = groups.falha[0];
+  return (
+    <div className="grid gap-6">
+      {failing && <div className="flex gap-3 rounded-xl bg-primary-soft px-5 py-4 text-sm"><div className="flex-1"><strong className="text-primary">Coleta de {failing.name} com falha</strong><p className="m-0">{failing.last_error}. Os estudos dessa fonte não entram na fila até a coleta voltar.</p></div><Link to="/admin/jobs" className="self-center font-medium text-primary no-underline">Ver execução →</Link></div>}
+      <div role="tablist" className="flex w-fit gap-1 rounded-lg bg-[#EAE3D4] p-1">
+        {([['ativas', 'Ativas'], ['pausadas', 'Pausadas'], ['falha', 'Com falha']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`}>{l} <span className="text-muted">{groups[k].length}</span></button>)}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-line text-left text-xs text-muted">{['Fonte', 'Licença e termos', 'JCR (FI)', 'SJR', 'Última coleta', 'No mês', 'Total', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>
+            {groups[tab].map((x) => (
+              <tr key={x.slug} className="border-b border-line align-top">
+                <td className="py-3 pr-4"><a href={x.official_url} target="_blank" rel="noreferrer" className="font-semibold text-ink no-underline hover:underline">{x.name}</a><p className="m-0 text-xs text-muted">{x.kind}</p></td>
+                <td className="max-w-[260px] py-3 pr-4 text-xs text-muted">{x.license_notes}</td>
+                <td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td><td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td>
+                <td className="py-3 pr-4">{ago(x.last_success_at, now)}</td>
+                <td className="py-3 pr-4 text-right tabular-nums">{int(x.month)}</td><td className="py-3 pr-4 text-right tabular-nums">{int(x.total)}</td>
+                <td className="py-3"><Pill c={fail(x) ? ['Falha', 'bg-primary-soft text-primary'] : x.enabled ? ['Ativa', 'bg-success-soft text-success'] : ['Pausada', 'bg-[#EAE3D4] text-muted']} /></td>
+              </tr>
+            ))}
+            {!groups[tab].length && <tr><td colSpan={8} className="py-12 text-center text-muted">Nenhuma fonte aqui.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><strong>Indicadores bibliométricos não são inventados</strong><p className="m-0 text-muted">JCR e SJR entram só por importação de fonte licenciada ou digitação manual com a data de referência. Enquanto não houver dado, a célula mostra [PENDENTE].</p></div></div>
+    </div>
+  );
+}
+
+// ---------- 03 · Automações: etapas do pipeline (Figma 4536:7660) ----------
+export function PipelineStrip() {
+  const r = useQuery({ queryKey: ['admin', 'pipeline'], queryFn: () => api<{ stages: [string, number | null][] }>('/admin/pipeline') });
+  if (!r.data) return null;
+  return (
+    <section className="grid gap-2">
+      <ol className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-5 xl:grid-cols-10">
+        {r.data.stages.map(([l, n], i) => (
+          <li key={l} className="grid gap-1 rounded-xl border border-line bg-surface p-3" title={n === null ? 'Etapa ainda não existe no fluxo' : undefined}>
+            <span className="flex items-center gap-1.5 text-xs text-muted"><span className={`size-1.5 rounded-full ${n === null ? 'bg-[#AAA192]' : 'bg-success'}`} aria-hidden />{i + 1}</span>
+            <strong className="text-[13px] leading-tight">{l}</strong>
+            <span className="font-serif text-xl tabular-nums">{n === null ? '—' : int(n)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="m-0 text-xs text-muted">Números de hoje (desde 00:00 UTC): itens que entraram em cada etapa. Análise e validação são automáticas; revisão e aprovação exigem pessoa.</p>
+    </section>
+  );
+}
+
+// ---------- 03 · Inteligência artificial · Visão geral (Figma 4539:6569) ----------
+const TASK_PT: Record<string, [string, string]> = { triage: ['Triagem de elegibilidade', 'decide se o estudo entra'], extraction: ['Extração de métricas (IC, p-valor)', 'campos sem fonte ficam null'], editorial: ['Resumo estruturado do estudo', 'gera rascunho; nunca publica'], deepdive: ['Perguntas do Modo Interativo', 'quiz e flashcards'], titles: ['Título em português', 'só tradução do título'] };
+export function AiOverview() {
+  const r = useQuery({ queryKey: ['admin', 'ai-overview'], queryFn: () => api<{ today: number; blocked: number; approvedClean: number | null; cost30: number | null; tasks: { task: string; prompt_version: string; model: string; today: number; invalid_today: number; last_at: string }[] }>('/admin/ai-overview') });
+  if (!r.data) return null;
+  const d = r.data;
+  const kpi: [string, string, string][] = [
+    ['Análises geradas', int(d.today), 'hoje'], ['Aprovadas sem correção', d.approvedClean === null ? 'sem dados' : `${d.approvedClean}%`, '30 dias'],
+    ['Bloqueadas pelos validadores', int(d.blocked), 'aguardando revisão'], ['Custo de IA', d.cost30 === null ? 'sem medição' : `US$ ${d.cost30.toFixed(2)}`, '30 dias · estimado pela tabela de preços'],
+  ];
+  return (
+    <div className="grid gap-8">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([k, v, sub]) => <div key={k} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{k}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      <section className="grid gap-3">
+        <div className="border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Tarefas</h3></div>
+        <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Tarefa', 'Prompt', 'Modelo', 'Chamadas hoje', 'Falhas de validação', 'Última chamada'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{d.tasks.map((t) => <tr key={t.task} className="border-b border-line"><td className="py-3 pr-4"><strong>{TASK_PT[t.task]?.[0] ?? t.task}</strong><p className="m-0 text-xs text-muted">{TASK_PT[t.task]?.[1] ?? ''}</p></td><td className="py-3 pr-4 text-muted">{t.prompt_version}</td><td className="py-3 pr-4 text-muted">{t.model}</td><td className="py-3 pr-4 tabular-nums">{int(t.today)}</td><td className={`py-3 pr-4 tabular-nums ${t.invalid_today ? 'text-[#7C4E06]' : ''}`}>{int(t.invalid_today)}</td><td className="py-3 text-muted">{fmtDateTime(t.last_at)}</td></tr>)}
+            {!d.tasks.length && <tr><td colSpan={6} className="py-10 text-center text-muted">Nenhuma chamada de IA registrada ainda.</td></tr>}</tbody></table>
+      </section>
+    </div>
+  );
+}
+
+// ---------- 03 · Categorias e especialidades (Figma 4646:16320) ----------
+type TopicRow = { id: string; label: string; level: string; enabled: number; parent: string | null; studies: number; followers: number };
+const LEVEL_PT: Record<string, string> = { area: 'Especialidade', subarea: 'Subárea', tema: 'Tema' };
+export function Topics() {
+  const r = useQuery({ queryKey: ['admin', 'topics'], queryFn: () => api<{ items: TopicRow[] }>('/admin/topics') });
+  const [q, setQ] = useState('');
+  const [tree, setTree] = useState(false);
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const all = r.data.items;
+  const shown = all.filter((t) => !q || t.label.toLowerCase().includes(q.toLowerCase()));
+  const areas = shown.filter((t) => t.level === 'area');
+  const Row = (t: TopicRow, indent = false) => (
+    <tr key={t.id} className="border-b border-line">
+      <td className={`py-3 pr-4 ${indent ? 'pl-6' : 'font-medium'}`}>{t.label}</td><td className="py-3 pr-4 text-muted">{tree ? LEVEL_PT[t.level] : t.parent ?? LEVEL_PT[t.level]}</td>
+      <td className="py-3 pr-4 text-right tabular-nums">{int(t.studies)}</td><td className="py-3 pr-4 text-right tabular-nums">{int(t.followers)}</td>
+      <td className="py-3 pr-4"><Pill c={t.enabled ? ['Sim', 'bg-success-soft text-success'] : ['Oculta', 'bg-[#EAE3D4] text-muted']} /></td>
+      <td className="py-3 text-right"><span className="cursor-not-allowed text-sm text-muted" title={NOT_YET}>Editar →</span></td>
+    </tr>
+  );
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex h-10 w-[300px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Buscar especialidade ou tema" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <div className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">{([[true, 'Árvore'], [false, 'Lista']] as const).map(([v, l]) => <button key={l} type="button" onClick={() => setTree(v)} className={`rounded-md px-3 py-1 text-sm ${tree === v ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`}>{l}</button>)}</div>
+      </div>
+      <p className="m-0 text-sm text-muted">{all.filter((t) => t.level === 'area').length} especialidades · {all.filter((t) => t.level !== 'area').length} temas · usados em filtros, newsletter e capa</p>
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Especialidade', 'Grupo', 'Estudos', 'Seguidores', 'Visível', ''].map((h, i) => <th key={i} className={`py-2 pr-4 font-medium ${i === 2 || i === 3 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+        <tbody>{tree ? areas.flatMap((a) => [Row(a), ...shown.filter((t) => t.parent === a.label).map((t) => Row(t, true))]) : shown.map((t) => Row(t))}
+          {!shown.length && <tr><td colSpan={6} className="py-10 text-center text-muted">Nada encontrado.</td></tr>}</tbody></table>
+    </div>
+  );
+}
