@@ -192,6 +192,7 @@ export function AdminShell({ me, tab, crumbs, title, subtitle, actions, children
       <a href="#painel" className="skip-link">Pular para o conteúdo</a>
       <Sidebar me={me} tab={tab} mobileOpen={menu} onSearch={() => setSearch(true)} />
       {menu && <button type="button" aria-label="Fechar menu" className="fixed inset-0 z-30 bg-[#1C1A17]/45 lg:hidden" onClick={() => setMenu(false)} />}
+      <Toasts />
       <main id="painel" tabIndex={-1} className="min-w-0 flex-1 px-5 py-6 outline-none md:px-12 md:py-8">
         <div className="mx-auto grid max-w-[1080px] gap-9">
           <div className="flex items-center justify-between gap-3 lg:hidden">
@@ -548,5 +549,34 @@ export function Transactions() {
       )}
       <p className="m-0 text-xs text-muted">Dados do cartão nunca aparecem aqui. Valores, taxas e reembolsos dependem do gateway real: [PENDENTE].</p>
     </section>
+  );
+}
+
+// ---------- 12 · Avisos rápidos (Figma 4547:9559): canto inferior direito, 4 s, com Desfazer quando dá para desfazer. Erros ficam até fechar. ----------
+type ToastItem = { id: number; text: string; error?: boolean; undo?: () => void };
+let pushToast: ((t: Omit<ToastItem, 'id'>) => void) | null = null;
+export const toast = (text: string, opts: { error?: boolean; undo?: () => void } = {}) => pushToast?.({ text, ...opts });
+function Toasts() {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  useEffect(() => {
+    let n = 0;
+    pushToast = (t) => {
+      const id = ++n;
+      setItems((xs) => [...xs.slice(-2), { ...t, id }]);
+      if (!t.error) setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 4000);
+    };
+    return () => { pushToast = null; };
+  }, []);
+  const close = (id: number) => setItems((xs) => xs.filter((x) => x.id !== id));
+  return (
+    <div aria-live="polite" className="fixed right-4 bottom-4 z-50 grid gap-2">
+      {items.map((t) => (
+        <div key={t.id} role={t.error ? 'alert' : 'status'} className="toast-in flex items-center gap-3 rounded-lg bg-[#1C1A17] px-4 py-2.5 text-sm text-[#F4EFE3] shadow-lg">
+          <span>{t.error ? '⚠' : '✓'}</span><span>{t.text}</span>
+          {t.undo && <button type="button" className="font-semibold underline" onClick={() => { t.undo!(); close(t.id); }}>Desfazer</button>}
+          {t.error && <button type="button" aria-label="Fechar aviso" className="text-[#AAA192]" onClick={() => close(t.id)}>✕</button>}
+        </div>
+      ))}
+    </div>
   );
 }

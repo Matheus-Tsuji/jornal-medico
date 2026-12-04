@@ -415,7 +415,12 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
   const [now] = useState(() => new Date().toISOString().slice(0, 10));
   const open = creating || !!edit;
   useEffect(() => { if (creating) setF(blank); }, [creating]);
-  const close = () => { setEdit(null); onDone(); };
+  const [base, setBase] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { if (open) setBase(JSON.stringify(edit ? f : blank)); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = open && base ? Object.keys(f).filter((k) => JSON.stringify((f as Record<string, unknown>)[k]) !== JSON.stringify((JSON.parse(base) as Record<string, unknown>)[k])).length : 0;
+  const hardClose = () => { setLeaving(false); setEdit(null); onDone(); };
+  const close = () => (changed ? setLeaving(true) : hardClose());
   const save = useMutation({
     mutationFn: () => { const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null }; return edit ? api(`/admin/congresses/${edit.id}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body }); },
     onSuccess: () => { close(); void qc.invalidateQueries(); },
@@ -469,6 +474,8 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
       {open && (
         <Drawer title={edit ? 'Editar congresso' : 'Novo congresso'} onClose={close}>
           <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+            {changed > 0 && <div className="flex items-center gap-3 rounded-lg bg-[#1C1A17] px-4 py-2 text-sm text-[#F4EFE3]"><span className="size-2 rounded-full bg-[#E0B44C]" aria-hidden />{changed} {changed === 1 ? 'alteração não salva' : 'alterações não salvas'}</div>}
+            {leaving && <div role="alertdialog" aria-label="Sair sem salvar?" className="grid gap-3 rounded-xl border border-line bg-white p-4 text-sm"><strong className="font-serif text-lg">Sair sem salvar?</strong><p className="m-0 text-muted">Você mudou {changed} {changed === 1 ? 'campo' : 'campos'} de "{f.name || 'congresso novo'}".</p><div className="flex justify-end gap-2"><button type="button" className="btn" onClick={() => setLeaving(false)}>Continuar editando</button><button type="button" className="btn text-primary" onClick={hardClose}>Sair e descartar</button></div></div>}
             {field('name', 'Nome')}{field('area', 'Especialidade')}
             <div className="grid grid-cols-2 gap-3">{field('startsOn', 'Início', 'date')}{field('endsOn', 'Fim', 'date')}</div>
             {field('location', 'Local (vazio = a confirmar)')}{field('siteUrl', 'Site oficial (https://)')}{field('source', 'Onde a data foi conferida')}
@@ -836,7 +843,7 @@ export function Accounts() {
       <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Pessoa', 'Plano', 'Especialidade', 'Último acesso', 'Papel', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
         <tbody>{items.map((a) => (
           <tr key={a.id} className="border-b border-line">
-            <td className="py-3 pr-4"><Link to={`/admin/usuarios/${a.id}`} className="flex items-center gap-3 text-ink no-underline"><span className="grid size-8 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold text-muted">{initials(a.name ?? a.email)}</span><span><strong className="block">{a.name ?? '—'}</strong><span className="text-xs text-muted">{a.email}</span></span></Link></td>
+            <td className="py-3 pr-4"><Link to={`/admin/usuarios/${a.id}`} className="flex items-center gap-3 text-ink no-underline"><span className="grid size-8 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold text-muted">{initials(a.name ?? a.email)}</span><span>{a.name ? <><strong className="block">{a.name}</strong><span className="text-xs text-muted">{a.email}</span></> : <strong className="block">{a.email}</strong>}</span></Link></td>
             <td className="py-3 pr-4"><Pill c={a.sub && PRO.includes(a.sub) ? ['Pro', 'bg-primary-soft text-primary'] : ['Grátis', 'bg-[#EAE3D4] text-muted']} /></td>
             <td className="py-3 pr-4">{a.area ?? '—'}</td><td className="py-3 pr-4 text-muted">{seen(a.last_seen)}</td>
             <td className="py-3 pr-4 text-muted">{({ reader: 'Leitor', editor: 'Editor', admin: 'Admin' } as Record<string, string>)[a.role]}</td>
@@ -1038,7 +1045,7 @@ export function Analytics() {
       <div className="flex gap-6 border-b border-line text-sm">{['Visão geral', 'Funis', 'Retenção', 'Eventos', 'Páginas'].map((t) => { const ok = t === 'Funis' || t === 'Retenção'; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Sem medição de eventos anônimos ainda'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
       <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
       {tab === 'Funis' && <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Funil: da capa à assinatura<span className="font-sans text-xs font-normal text-muted">30 dias · leitores logados</span></h3>
-        {steps.map(([l, v]) => <div key={l} className="grid grid-cols-[180px_1fr_80px_60px] items-center gap-4 border-b border-line py-3 text-sm"><span>{l}</span><div className="h-2 rounded-full bg-[#EAE3D4]">{v !== null && <div className="h-2 rounded-full bg-[#C9BFAA]" style={{ width: `${(v / top) * 100}%` }} />}</div><strong className="text-right tabular-nums">{v === null ? '—' : v.toLocaleString('pt-BR')}</strong><span className="text-muted tabular-nums">{v === null ? 'sem medição' : pctTxt(v, top)}</span></div>)}
+        {steps.map(([l, v]) => <div key={l} className="grid grid-cols-[140px_1fr_64px_96px] items-center gap-4 border-b border-line py-3 text-sm"><span>{l}</span><div className="h-2 rounded-full bg-[#EAE3D4]">{v !== null && <div className="h-2 rounded-full bg-[#C9BFAA]" style={{ width: `${(v / top) * 100}%` }} />}</div><strong className="text-right tabular-nums">{v === null ? '—' : v.toLocaleString('pt-BR')}</strong><span className="text-muted tabular-nums">{v === null ? 'sem medição' : pctTxt(v, top)}</span></div>)}
         <p className="m-0 text-xs text-muted">A capa não tem contagem de visitas: só medimos leitura de quem entrou na conta.</p></section>}
       {tab === 'Retenção' || tab === 'Funis' ? <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Retenção por coorte de cadastro<span className="font-sans text-xs font-normal text-muted">% que voltou a ler</span></h3>
         {d.cohorts.length === 0 ? <Nada>Sem cadastros nos últimos 6 meses.</Nada> : <table className="text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Coorte</th>{Array.from({ length: 6 }, (_, k) => <th key={k} className="py-2 pr-1 font-medium">Mês {k}</th>)}</tr></thead>

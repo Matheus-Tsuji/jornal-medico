@@ -9,7 +9,7 @@ import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
 import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, Marketing, Newsletter, TeamTabs, SourceDetail, AiTabs, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
-import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
+import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, toast, Transactions } from './AdminShell';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
@@ -294,7 +294,7 @@ function Flags() {
   const q = useAdmin<{ items: Row[] }>('/admin/flags');
   const [pend, setPend] = useState<{ key: string; enabled: boolean } | null>(null);
   const [typed, setTyped] = useState('');
-  const m = useMutation({ mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) => api(`/admin/flags/${key}`, { method: 'PATCH', body: { enabled } }), onSuccess: () => { setPend(null); setTyped(''); qc.invalidateQueries(); } });
+  const m = useMutation({ mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) => api(`/admin/flags/${key}`, { method: 'PATCH', body: { enabled } }), onSuccess: (_d, v) => { setPend(null); setTyped(''); qc.invalidateQueries(); toast(`Flag ${v.key} ${v.enabled ? 'ligada' : 'desligada'}`); } });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorState error={q.error} />;
   return (
@@ -519,7 +519,9 @@ function ComentariosAdmin() {
   const [order, setOrder] = useState<'new' | 'old'>('new');
   const [now] = useState(() => Date.now());
   const q = useAdmin<{ items: Row[]; counts: Record<string, number> }>(`/admin/comments?status=${status}`, [status]);
-  const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/comments/${id}`, { method: 'PATCH', body: { status: st, reason: st === 'hidden' ? 'Moderação da equipe' : null } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/comments/${id}`, { method: 'PATCH', body: { status: st, reason: st === 'hidden' ? 'Moderação da equipe' : null } }),
+    onSuccess: (_d, v) => { qc.invalidateQueries({ queryKey: ['admin'] }); const back = status; if (v.st !== back) toast(v.st === 'hidden' ? 'Comentário ocultado' : v.st === 'visible' ? 'Comentário publicado' : 'Comentário atualizado', { undo: () => m.mutate({ id: v.id, st: back }) }); },
+    onError: (e) => toast(`Falha ao salvar. Nada foi perdido. ${(e as ApiError).message}`, { error: true }) });
   const tabs: [string, string, number | null][] = [['waiting', 'Aguardando', null], ['visible', 'Publicados', q.data?.counts.visible ?? 0], ['hidden', 'Ocultos', q.data?.counts.hidden ?? 0], ['removed', 'Removidos', null]];
   const rows = [...(q.data?.items ?? [])].sort((a, b) => (order === 'new' ? -1 : 1) * String(a.created_at).localeCompare(String(b.created_at)));
   const ago = (iso: string) => { const h = Math.round((now - Date.parse(iso)) / 3_600_000); return h < 1 ? 'agora há pouco' : h < 48 ? `há ${h} h` : `há ${Math.round(h / 24)} dias`; };
