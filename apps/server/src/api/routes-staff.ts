@@ -516,4 +516,20 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     requireRole(req, 'admin');
     return { brand: cfg.BRAND_NAME, timezone: cfg.APP_TIMEZONE, editionHour: cfg.EDITION_HOUR, paywall: !!cfg.PAYWALL_ENABLED, graceDays: cfg.BILLING_GRACE_DAYS, aiMaxPerDay: cfg.AI_MAX_ARTICLES_PER_DAY, emailProvider: cfg.AUTH_EMAIL_PROVIDER, sessionDays: cfg.SESSION_DAYS };
   });
+  // 08 · Marketing (Figma 4544:8195). Campanhas = cupons; origem do cadastro e investimento não são medidos.
+  app.get('/admin/marketing', async (req) => {
+    requireRole(req, 'admin');
+    const coupons = db.all<{ code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }>("SELECT c.code, c.active, c.valid_until, c.created_at, COUNT(s.id) AS subs, COALESCE(SUM(CASE WHEN s.status IN ('active','trialing','past_due') THEN 1 ELSE 0 END), 0) AS activeSubs FROM coupons c LEFT JOIN subscriptions s ON s.coupon_code = c.code GROUP BY c.code ORDER BY c.created_at DESC");
+    const paid = Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM subscriptions WHERE status IN ('active','trialing','past_due')")?.n ?? 0);
+    return { coupons, paid };
+  });
+  // 08 · Newsletter (Figma 4544:8862). Mostra a edição mais recente; envio de e-mail em massa não existe.
+  app.get('/admin/newsletter', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const ed = db.get<{ id: string; edition_date: string; number: number; status: string }>("SELECT id, edition_date, number, status FROM editions WHERE is_demo = 0 AND status IN ('published','draft') ORDER BY edition_date DESC, version DESC LIMIT 1");
+    const items = ed ? db.all<{ slot: string; title: string }>("SELECT ei.slot, a.original_title AS title FROM edition_items ei JOIN articles a ON a.id = ei.article_id WHERE ei.edition_id = ? ORDER BY ei.slot = 'headline' DESC, ei.position LIMIT 4", ed.id) : [];
+    const count = ed ? Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM edition_items WHERE edition_id = ?', ed.id)?.n ?? 0) : 0;
+    const users = Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND is_guest = 0")?.n ?? 0);
+    return { edition: ed ?? null, items, count, users };
+  });
 }

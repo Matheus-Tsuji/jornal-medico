@@ -152,4 +152,13 @@ describe('Usuários do painel', () => {
     expect(a.signups).toBeGreaterThan(0);
     expect(Array.isArray(a.cohorts)).toBe(true);
   });
+  it('marketing só admin; newsletter responde mesmo sem edição', async () => {
+    const { app, db } = await setup();
+    const admin = await login(app, db, 'admin@example.com');
+    const reader = await login(app, db, 'leitor-mkt@example.com');
+    expect((await app.inject({ url: '/api/v1/admin/marketing', cookies: reader })).statusCode).toBe(403);
+    expect(Array.isArray((await app.inject({ url: '/api/v1/admin/marketing', cookies: admin })).json().coupons)).toBe(true);
+    const n = (await app.inject({ url: '/api/v1/admin/newsletter', cookies: admin })).json();
+    expect(n.users).toBeGreaterThan(0);
+  });
 });

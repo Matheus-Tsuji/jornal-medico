@@ -1073,3 +1073,57 @@ export function GeneralSettings() {
     </div>
   );
 }
+
+// ---------- 08 · Marketing (Figma 4544:8195) ----------
+export function Marketing() {
+  const r = useQuery({ queryKey: ['admin', 'marketing'], queryFn: () => api<{ paid: number; coupons: { code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }[] }>('/admin/marketing') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const estado = (c: { active: number; valid_until: string | null }) => (!c.active || (c.valid_until && c.valid_until < new Date().toISOString()) ? ['Encerrada', 'bg-[#EAE3D4]'] : ['Ativa', 'bg-success-soft']);
+  return (
+    <div className="grid gap-8">
+      <div className="grid gap-8 lg:grid-cols-2">
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Origem dos cadastros</h3>
+          <Nada>Sem medição: o cadastro ainda não guarda de onde a pessoa veio (busca, Instagram, newsletter, cupom).</Nada></section>
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Custo de aquisição</h3>
+          <Dl rows={[['Investimento em mídia', '[PENDENTE · informar no parâmetro]'], ['Assinaturas pagas', d.paid.toLocaleString('pt-BR')], ['Custo por assinante', 'não calculado sem investimento']]} />
+          <p className="m-0 text-xs text-muted">Não estimamos gasto. O valor entra quando o marketing registrar o investimento real.</p></section>
+      </div>
+      <section className="grid gap-3"><h3 className="m-0 flex items-center justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Campanhas<button type="button" className="btn btn-primary font-sans text-sm" disabled title="Criar campanha ainda não implementado. Cupons são criados em Planos e cupons">+ Nova campanha</button></h3>
+        {d.coupons.length === 0 ? <Nada>Nenhum cupom criado.</Nada> : <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Campanha', 'Canal', 'Período', 'Assinaturas', 'Ativas', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{d.coupons.map((c) => { const [e, cls] = estado(c); return <tr key={c.code} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{c.code}</strong><span className="text-xs text-muted">cupom {c.code}</span></td><td className="py-3 pr-4 text-muted">—</td><td className="py-3 pr-4">{fmtDateTime(c.created_at).split(' ')[0]}{c.valid_until ? ` – ${fmtDateTime(c.valid_until).split(' ')[0]}` : ''}</td><td className="py-3 pr-4 tabular-nums">{c.subs}</td><td className="py-3 pr-4 tabular-nums">{c.activeSubs}</td><td className="py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${cls}`}>{e}</span></td></tr>; })}</tbody></table>}
+      </section>
+    </div>
+  );
+}
+
+// ---------- 08 · Newsletter e notificações (Figma 4544:8862) ----------
+export function Newsletter() {
+  const [tab, setTab] = useState('Edição do dia');
+  const r = useQuery({ queryKey: ['admin', 'newsletter'], queryFn: () => api<{ edition: { edition_date: string; number: number; status: string } | null; items: { slot: string; title: string }[]; count: number; users: number }>('/admin/newsletter') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const head = d.items[0];
+  const subject = head ? `${head.title.slice(0, 40)}${d.count > 1 ? ` e mais ${d.count - 1} estudos` : ''}` : '';
+  return (
+    <div className="grid gap-8">
+      <div className="flex gap-6 border-b border-line text-sm">{['Edição do dia', 'Modelos', 'Notificações no app', 'Histórico de envios'].map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
+      <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Envio de newsletter ainda não existe</strong><p className="m-0">Não há consentimento de e-mail registrado nem serviço de envio em massa ligado. A prévia abaixo usa a edição real mais recente.</p></div>
+      {tab !== 'Edição do dia' ? <Nada>{tab === 'Histórico de envios' ? 'Nenhum envio feito.' : 'Sem dados: recurso ainda não implementado no servidor.'}</Nada> : !d.edition ? <Nada>Nenhuma edição composta ainda.</Nada> :
+        <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+          <div className="grid content-start gap-6">
+            <label className="grid gap-1 text-sm">Assunto<input className="input" readOnly value={subject} /><span className="text-xs text-muted">{subject.length} de 60 caracteres</span></label>
+            <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Público</h3>
+              {[['Leitores com consentimento de e-mail', 'sem dados · consentimento não registrado'], ['Só assinantes', 'sem dados'], ['Contas ativas (referência)', `${d.users.toLocaleString('pt-BR')} pessoas`]].map(([l, s]) => <label key={l} className="flex items-start gap-2 text-sm text-muted"><input type="radio" disabled name="pub" /><span><span className="block text-ink">{l}</span><span className="text-xs">{s}</span></span></label>)}
+              <p className="m-0 text-xs text-muted">Quem não deu consentimento de e-mail nunca recebe, mesmo se o filtro incluir.</p></section>
+            <div className="flex gap-3"><button type="button" className="btn" disabled title="Envio de e-mail ainda não implementado">Enviar teste para mim</button><button type="button" className="btn btn-primary" disabled title="Envio de e-mail ainda não implementado">Agendar envio</button></div>
+          </div>
+          <aside className="grid content-start gap-3 rounded-xl border border-line bg-white p-5 text-sm"><strong className="font-serif text-lg">Index Discovery</strong><span className="text-xs text-muted">Edição nº {d.edition.number} · {d.edition.edition_date} · {d.count} estudos</span>
+            {head && <p className="m-0 font-serif text-xl font-semibold">{head.title}</p>}
+            {d.items.slice(1).map((i) => <p key={i.title} className="m-0 border-t border-line pt-2 font-medium">{i.title}</p>)}</aside>
+        </div>}
+    </div>
+  );
+}

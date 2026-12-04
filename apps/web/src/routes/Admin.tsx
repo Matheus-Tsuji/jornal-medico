@@ -6,7 +6,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Artic
 import { Messages, StatusChip } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, Marketing, Newsletter, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -599,6 +599,8 @@ export default function Admin() {
           {tab === 'auditoria' && <Audit />}
           {tab === 'seguranca' && <SecurityLgpd />}
           {tab === 'analytics' && <Analytics />}
+          {tab === 'marketing' && <Marketing />}
+          {tab === 'newsletter' && <Newsletter />}
           {tab === 'configuracoes' && <GeneralSettings />}
           {tab === 'integracoes' && <Integrations />}
           {tab && !found && <Empty title="Página não encontrada no painel" />}

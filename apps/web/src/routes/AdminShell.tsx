@@ -51,8 +51,8 @@ export const DEPTS: Dept[] = [
   ] },
   { id: 'crescimento', label: 'Crescimento', items: [
     { path: 'analytics', label: 'Analytics de produto', icon: BarChart3 },
-    { path: 'marketing', label: 'Marketing', icon: Megaphone, soon: true },
-    { path: 'newsletter', label: 'Newsletter e notificações', icon: Mail, soon: true },
+    { path: 'marketing', label: 'Marketing', icon: Megaphone, role: 'admin' },
+    { path: 'newsletter', label: 'Newsletter e notificações', icon: Mail },
   ] },
   { id: 'sistema', label: 'Sistema', role: 'admin', items: [
     { path: 'monitoramento', label: 'Monitoramento', icon: Activity },
