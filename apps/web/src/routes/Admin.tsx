@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
+import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type ArticleCard, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
@@ -166,11 +166,58 @@ function ReviewDetail({ id }: { id: string }) {
   );
 }
 
+const REV: Record<string, [string, string]> = { reviewed: ['Aprovado', 'bg-success-soft text-success'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'], corrected: ['Corrigido', 'bg-[#F6EACD] text-[#7C4E06]'], retracted: ['Retratado', 'bg-primary-soft text-primary'], ai_unreviewed: ['Sem revisão', 'bg-[#F6EACD] text-[#7C4E06]'] };
+const EdItem = ({ c, n }: { c: ArticleCard; n: number }) => (
+  <li className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+    <span className="cursor-not-allowed text-muted" title="Reordenar ainda não implementado no servidor" aria-hidden>⠿</span>
+    <span className="w-5 text-sm text-muted tabular-nums">{n}</span>
+    <span className="grid min-w-0 flex-1"><strong className="truncate text-sm">{c.headline}</strong><span className="text-xs text-muted">{[c.topics[0]?.label, c.publicationType].filter(Boolean).join(' · ')}</span></span>
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${REV[c.reviewStatus]?.[1]}`}>{REV[c.reviewStatus]?.[0]}</span>
+    <span className="cursor-not-allowed text-muted" title="Remover ainda não implementado no servidor" aria-hidden>✕</span>
+  </li>
+);
+// Montar edição (Figma 4530:5666). Reordenar, trocar e remover ainda não existem no servidor: aparecem desativados.
+function MountEdition({ date, status, edition }: { date: string; status: string | null; edition: { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] } | null }) {
+  const [phone, setPhone] = useState(true);
+  if (!edition) return <p className="m-0 rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-muted">Nenhuma edição composta para esta data. Use “Compor rascunho”.</p>;
+  const rest = [...edition.secondary, ...edition.sections.flatMap((x) => x.items)];
+  const blocked = [edition.headline, ...rest].filter((c) => !!c && (c.reviewStatus === 'ai_unreviewed' || c.retractionStatus === 'retracted')).length;
+  const seg = (on: boolean) => `rounded-md px-3 py-1 text-sm ${on ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`;
+  return (
+    <div className="grid gap-6">
+      {blocked > 0 && <div className="rounded-xl bg-primary-soft px-5 py-4 text-sm"><strong className="text-primary">{blocked} bloqueio(s) obrigatório(s)</strong><p className="m-0">Há estudos sem revisão médica ou retratados nesta edição.</p></div>}
+      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+        <div className="grid content-start gap-4">
+          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Manchete</h3><span className="text-sm text-muted" title="Ainda não implementado no servidor">Trocar</span></div>
+          {edition.headline ? <ul className="m-0 grid list-none gap-2 p-0"><EdItem c={edition.headline} n={1} /></ul> : <p className="m-0 text-sm text-muted">Sem manchete.</p>}
+          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Ordem dos estudos</h3><span className="text-xs text-muted">{rest.length} estudo(s)</span></div>
+          {rest.length ? <ul className="m-0 grid list-none gap-2 p-0">{rest.map((c, i) => <EdItem key={c.id} c={c} n={i + 2} />)}</ul> : <p className="m-0 text-sm text-muted">Sem outros estudos.</p>}
+        </div>
+        <div className="grid content-start gap-4">
+          <section className="grid gap-4 rounded-xl border border-line bg-surface p-5">
+            <div className="flex items-center justify-between"><h3 className="m-0 text-[15px] font-semibold">Prévia</h3><div className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1"><button type="button" className={seg(!phone)} onClick={() => setPhone(false)}>Computador</button><button type="button" className={seg(phone)} onClick={() => setPhone(true)}>Celular</button></div></div>
+            <div className={`mx-auto w-full rounded-[28px] border-4 border-ink bg-[#F3EEE3] p-4 ${phone ? 'max-w-[200px]' : ''}`}>
+              <p className="m-0 text-[10px] text-muted">Index Discovery · {date.split('-').reverse().join('/')}</p>
+              <p className="my-2 font-serif text-base leading-snug font-semibold">{edition.headline?.headline ?? '—'}</p>
+              {rest.slice(0, 3).map((c) => <p key={c.id} className="m-0 border-t border-line py-1.5 text-[11px] font-medium">{c.headline}</p>)}
+            </div>
+          </section>
+          <section className="grid gap-2 rounded-xl border border-line bg-surface p-5 text-sm">
+            <h3 className="m-0 text-[15px] font-semibold">Agendamento</h3>
+            <p className="m-0">Data <strong>{date.split('-').reverse().join('/')}</strong> · situação <strong>{status ?? '—'}</strong></p>
+            <p className="m-0 text-xs text-muted">Horário e publicação automática ainda não são configuráveis aqui [PENDENTE]. Use “Publicar rascunho” acima.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Editions() {
   const qc = useQueryClient();
   const [date, setDate] = useState(today());
   const list = useAdmin<{ items: Row[] }>('/admin/editions');
-  const preview = useQuery({ queryKey: ['admin', 'preview', date], queryFn: () => api<{ status: string | null; editionId: string | null; edition: { headline: { headline: string } | null; secondary: unknown[]; sections: unknown[] } | null }>(`/admin/editions/${date}/preview`), retry: false });
+  const preview = useQuery({ queryKey: ['admin', 'preview', date], queryFn: () => api<{ status: string | null; editionId: string | null; edition: { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] } | null }>(`/admin/editions/${date}/preview`), retry: false });
   const act = useMutation({
     mutationFn: (a: 'compose' | 'publish') => api(`/admin/editions/${date}/${a}`, a === 'publish' ? { method: 'POST', body: preview.data?.editionId ? { editionId: preview.data.editionId } : {} } : { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
@@ -184,10 +231,7 @@ function Editions() {
         <button type="button" className="btn btn-primary" onClick={() => act.mutate('publish')} disabled={act.isPending}>Publicar rascunho</button>
       </div>
       {act.error && <p role="alert" className="m-0 text-danger">{(act.error as ApiError).message}</p>}
-      <div className="border border-line bg-surface p-3 text-sm">
-        <p className="kicker m-0 text-muted">Prévia ({preview.data?.status ?? 'sem edição'})</p>
-        {preview.data?.edition ? <p className="m-0">Manchete: <strong>{preview.data.edition.headline?.headline ?? '—'}</strong> · {preview.data.edition.secondary.length} secundárias · {preview.data.edition.sections.length} seções</p> : <p className="m-0 text-muted">Sem rascunho para esta data.</p>}
-      </div>
+      <MountEdition date={date} status={preview.data?.status ?? null} edition={preview.data?.edition ?? null} />
     </div>
   );
 }
