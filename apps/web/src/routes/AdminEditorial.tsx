@@ -1014,3 +1014,62 @@ export function SecurityLgpd() {
     </div>
   );
 }
+
+// ---------- 08 · Analytics de produto (Figma 4641:14695) ----------
+type AnalyticsDto = { users: number; signups: number; opened: number; completed: number; subscribed: number; active7: number; cohorts: { cohort: string; size: number; cells: number[] }[] };
+const pctTxt = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1).replace('.', ',')}%` : '—');
+export function Analytics() {
+  const [tab, setTab] = useState('Funis');
+  const r = useQuery({ queryKey: ['admin', 'analytics'], queryFn: () => api<AnalyticsDto>('/admin/analytics') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const kpi: [string, string, string][] = [['Visitantes únicos', '[PENDENTE]', 'visitante anônimo não é medido'], ['Cadastros', d.signups.toLocaleString('pt-BR'), 'últimos 30 dias'], ['Grátis → Pro', pctTxt(d.subscribed, d.signups), `${d.subscribed} de ${d.signups}`], ['Leitores ativos 7 dias', d.active7.toLocaleString('pt-BR'), `${pctTxt(d.active7, d.users)} da base`]];
+  const steps: [string, number | null][] = [['Visitou a capa', null], ['Criou conta', d.signups], ['Abriu um estudo', d.opened], ['Leu até o fim', d.completed], ['Assinou', d.subscribed]];
+  const top = Math.max(1, ...steps.map(([, v]) => v ?? 0));
+  const mes = (m: string) => new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
+  return (
+    <div className="grid gap-8">
+      <div className="flex gap-6 border-b border-line text-sm">{['Visão geral', 'Funis', 'Retenção', 'Eventos', 'Páginas'].map((t) => { const ok = t === 'Funis' || t === 'Retenção'; return <button key={t} type="button" disabled={!ok} title={ok ? undefined : 'Sem medição de eventos anônimos ainda'} onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'} disabled:opacity-50`}>{t}</button>; })}</div>
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      {tab === 'Funis' && <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Funil: da capa à assinatura<span className="font-sans text-xs font-normal text-muted">30 dias · leitores logados</span></h3>
+        {steps.map(([l, v]) => <div key={l} className="grid grid-cols-[180px_1fr_80px_60px] items-center gap-4 border-b border-line py-3 text-sm"><span>{l}</span><div className="h-2 rounded-full bg-[#EAE3D4]">{v !== null && <div className="h-2 rounded-full bg-[#C9BFAA]" style={{ width: `${(v / top) * 100}%` }} />}</div><strong className="text-right tabular-nums">{v === null ? '—' : v.toLocaleString('pt-BR')}</strong><span className="text-muted tabular-nums">{v === null ? 'sem medição' : pctTxt(v, top)}</span></div>)}
+        <p className="m-0 text-xs text-muted">A capa não tem contagem de visitas: só medimos leitura de quem entrou na conta.</p></section>}
+      {tab === 'Retenção' || tab === 'Funis' ? <section className="grid gap-3"><h3 className="m-0 flex justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Retenção por coorte de cadastro<span className="font-sans text-xs font-normal text-muted">% que voltou a ler</span></h3>
+        {d.cohorts.length === 0 ? <Nada>Sem cadastros nos últimos 6 meses.</Nada> : <table className="text-sm"><thead><tr className="text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Coorte</th>{Array.from({ length: 6 }, (_, k) => <th key={k} className="py-2 pr-1 font-medium">Mês {k}</th>)}</tr></thead>
+          <tbody>{d.cohorts.map((c) => <tr key={c.cohort}><td className="py-1 pr-4 font-medium">{mes(c.cohort)} <span className="text-xs text-muted">({c.size})</span></td>{c.cells.slice(0, 6).map((v, k) => <td key={k} className="py-1 pr-1"><span className="block w-14 rounded px-2 py-1.5 text-xs" style={{ background: `rgba(122,30,44,${0.12 + (v / 100) * 0.78})`, color: v > 50 ? '#fff' : undefined }}>{v}%</span></td>)}</tr>)}</tbody></table>}
+      </section> : null}
+    </div>
+  );
+}
+
+// ---------- 11 · Configurações gerais (Figma 4546:7850) ----------
+type SettingsDto = { brand: string; timezone: string; editionHour: string; paywall: boolean; graceDays: number; aiMaxPerDay: number; emailProvider: string; sessionDays: number };
+const CFG_TABS = ['Geral', 'Marca', 'E-mails', 'Documentos legais', 'Idioma e fuso', 'Limites do plano gratuito'];
+export function GeneralSettings() {
+  const [tab, setTab] = useState('Documentos legais');
+  const r = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api<SettingsDto>('/admin/settings') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const docs: [string, string][] = [['Termos de uso', 'exibido no cadastro'], ['Política de privacidade', 'LGPD'], ['Regras da comunidade', 'comentários'], ['Política de cookies', 'banner do site']];
+  const rows: Record<string, [string, string][]> = {
+    Geral: [['Edição diária', `${d.editionHour} (${d.timezone})`], ['Máximo de análises por dia', String(d.aiMaxPerDay)], ['Duração da sessão', `${d.sessionDays} dias`]],
+    Marca: [['Nome', d.brand], ['Logo e cores', '[PENDENTE]']],
+    'E-mails': [['Envio de e-mail de acesso', d.emailProvider === 'console' ? 'console (sem envio real)' : d.emailProvider], ['Remetente', 'configurado no servidor']],
+    'Idioma e fuso': [['Idioma', 'Português do Brasil'], ['Fuso', d.timezone], ['Datas no banco', 'UTC']],
+    'Limites do plano gratuito': [['Paywall', d.paywall ? 'ligado' : 'desligado'], ['Carência após falha de pagamento', `${d.graceDays} dias`], ['Estudos grátis por mês', '[PENDENTE]']],
+  };
+  return (
+    <div className="grid gap-8">
+      <div className="flex flex-wrap gap-6 border-b border-line text-sm">{CFG_TABS.map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
+      {tab === 'Documentos legais' ? <>
+        <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Versionamento de documentos legais ainda não existe</strong><p className="m-0">Versões, datas e aceites ficam [PENDENTE] até o servidor guardar cada documento. Revisão jurídica: [PENDENTE].</p></div>
+        <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Documento', 'Versão vigente', 'Publicada em', 'Aceites', 'Rascunho', ''].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{docs.map(([n, sub]) => <tr key={n} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{n}</strong><span className="text-xs text-muted">{sub}</span></td><td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td><td className="py-3 pr-4">—</td><td className="py-3 pr-4">sem dados</td><td className="py-3 pr-4">—</td><td className="py-3 text-right"><button type="button" className="btn" disabled title="Edição de documentos legais ainda não implementada">Abrir</button></td></tr>)}</tbody></table>
+        <div className="grid gap-6 lg:grid-cols-[1fr_340px]"><section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Comparação de versões</h3><Nada>Nenhum rascunho em revisão.</Nada></section>
+          <aside className="grid content-start gap-3 rounded-xl border border-line bg-white/60 p-5 text-sm"><strong>Publicar nova versão</strong>{['Revisão do editor-chefe', 'Revisão jurídica', 'Data de vigência definida'].map((c) => <label key={c} className="flex items-center gap-2 text-muted"><input type="checkbox" disabled /> {c}</label>)}<button type="button" className="btn btn-primary" disabled title="Disponível quando houver rascunho e os 3 itens estiverem marcados">Publicar versão</button></aside></div>
+      </> : <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3><Dl rows={rows[tab] ?? []} /><p className="m-0 text-xs text-muted">Valores lidos da configuração do servidor. Alterar exige mudar a variável e publicar de novo.</p></section>}
+    </div>
+  );
+}

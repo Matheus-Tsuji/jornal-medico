@@ -10,7 +10,7 @@ import { requireRole, requireUser, type Ctx } from './app.ts';
 
 type EvalRow = { id: string; anonymous: number; answers_json: string; nps: number | null; has_shot: number; created_at: string; email: string | null; display_name: string | null };
 
-export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
+export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   // ---------- Avaliações e sugestões (respostas do formulário /avaliacao) ----------
   app.get('/admin/evaluations', async (req) => {
     requireRole(req, 'editor', 'admin');
@@ -480,5 +480,40 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
     requireRole(req, 'admin');
     // O payload do gateway não sai do servidor: pode conter dados de pagamento.
     return { items: db.all('SELECT id, provider, type, received_at, processed_at FROM billing_events ORDER BY received_at DESC LIMIT 300') };
+  });
+
+  // 08 · Analytics de produto (Figma 4641:14695). Só eventos de leitores logados (read_events); visitante anônimo não é medido.
+  app.get('/admin/analytics', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const week = new Date(Date.now() - 7 * 864e5).toISOString();
+    const n = (sql: string, ...a: string[]) => Number(db.get<{ n: number }>(sql, ...a)?.n ?? 0);
+    const users = n('SELECT COUNT(*) AS n FROM users');
+    const signups = n('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', since);
+    const opened = n("SELECT COUNT(DISTINCT user_id) AS n FROM read_events WHERE kind = 'open' AND created_at >= ?", since);
+    const completed = n("SELECT COUNT(DISTINCT user_id) AS n FROM read_events WHERE kind = 'complete' AND created_at >= ?", since);
+    const subscribed = n("SELECT COUNT(*) AS n FROM subscriptions WHERE status IN ('active','trialing','past_due') AND created_at >= ?", since);
+    const active7 = n('SELECT COUNT(DISTINCT user_id) AS n FROM read_events WHERE created_at >= ?', week);
+    const rows = db.all<{ cohort: string; uid: string; m: string | null }>("SELECT substr(u.created_at, 1, 7) AS cohort, u.id AS uid, substr(r.created_at, 1, 7) AS m FROM users u LEFT JOIN read_events r ON r.user_id = u.id WHERE u.created_at >= date('now', 'start of month', '-5 months')");
+    const map = new Map<string, { size: Set<string>; byMonth: Map<string, Set<string>> }>();
+    for (const r of rows) {
+      const c = map.get(r.cohort) ?? { size: new Set(), byMonth: new Map() };
+      c.size.add(r.uid);
+      if (r.m) { const s = c.byMonth.get(r.m) ?? new Set(); s.add(r.uid); c.byMonth.set(r.m, s); }
+      map.set(r.cohort, c);
+    }
+    const shift = (m: string, k: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + k); return d.toISOString().slice(0, 7); };
+    const nowM = new Date().toISOString().slice(0, 7);
+    const cohorts = [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([cohort, c]) => {
+      const cells: number[] = [];
+      for (let k = 0; shift(cohort, k) <= nowM; k++) cells.push(Math.round(((c.byMonth.get(shift(cohort, k))?.size ?? 0) / c.size.size) * 100));
+      return { cohort, size: c.size.size, cells };
+    });
+    return { users, signups, opened, completed, subscribed, active7, cohorts };
+  });
+  // 11 · Configurações gerais (Figma 4546:7850). Só valores não secretos da configuração do servidor.
+  app.get('/admin/settings', async (req) => {
+    requireRole(req, 'admin');
+    return { brand: cfg.BRAND_NAME, timezone: cfg.APP_TIMEZONE, editionHour: cfg.EDITION_HOUR, paywall: !!cfg.PAYWALL_ENABLED, graceDays: cfg.BILLING_GRACE_DAYS, aiMaxPerDay: cfg.AI_MAX_ARTICLES_PER_DAY, emailProvider: cfg.AUTH_EMAIL_PROVIDER, sessionDays: cfg.SESSION_DAYS };
   });
 }

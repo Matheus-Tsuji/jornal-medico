@@ -140,4 +140,16 @@ describe('Usuários do painel', () => {
     const d = (await app.inject({ url: `/api/v1/admin/accounts/${r.items[0].id}`, cookies: admin })).json();
     expect(d.user.email).not.toContain('leitor-lista');
   });
+  it('analytics e configurações: sem segredo e com papel certo', async () => {
+    const { app, db } = await setup();
+    const admin = await login(app, db, 'admin@example.com');
+    const reader = await login(app, db, 'leitor-cfg@example.com');
+    expect((await app.inject({ url: '/api/v1/admin/settings', cookies: reader })).statusCode).toBe(403);
+    expect((await app.inject({ url: '/api/v1/admin/analytics', cookies: reader })).statusCode).toBe(403);
+    const s = (await app.inject({ url: '/api/v1/admin/settings', cookies: admin })).json();
+    expect(JSON.stringify(s)).not.toMatch(/key|secret|token/i);
+    const a = (await app.inject({ url: '/api/v1/admin/analytics', cookies: admin })).json();
+    expect(a.signups).toBeGreaterThan(0);
+    expect(Array.isArray(a.cohorts)).toBe(true);
+  });
 });

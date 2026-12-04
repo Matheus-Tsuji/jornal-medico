@@ -50,7 +50,7 @@ export const DEPTS: Dept[] = [
     { path: 'planos', label: 'Planos e cupons', icon: Ticket },
   ] },
   { id: 'crescimento', label: 'Crescimento', items: [
-    { path: 'analytics', label: 'Analytics de produto', icon: BarChart3, soon: true },
+    { path: 'analytics', label: 'Analytics de produto', icon: BarChart3 },
     { path: 'marketing', label: 'Marketing', icon: Megaphone, soon: true },
     { path: 'newsletter', label: 'Newsletter e notificações', icon: Mail, soon: true },
   ] },
@@ -64,7 +64,7 @@ export const DEPTS: Dept[] = [
     { path: 'gestao', label: 'Gestão da equipe', icon: BarChart3 },
     { path: 'seguranca', label: 'Segurança e LGPD', icon: Lock },
     { path: 'auditoria', label: 'Auditoria', icon: ScrollText },
-    { path: 'configuracoes', label: 'Configurações gerais', icon: Settings, soon: true },
+    { path: 'configuracoes', label: 'Configurações gerais', icon: Settings, role: 'admin' },
   ] },
 ];
 
