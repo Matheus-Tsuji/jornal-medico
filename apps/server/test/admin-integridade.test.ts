@@ -128,3 +128,16 @@ describe('Nota pública da investigação', () => {
     expect(d.timeline.some((t: { action: string }) => t.action === 'article.public_note')).toBe(true);
   });
 });
+
+describe('Usuários do painel', () => {
+  it('só admin lista contas, e-mail sai mascarado', async () => {
+    const { app, db } = await setup();
+    const admin = await login(app, db, 'admin@example.com');
+    const reader = await login(app, db, 'leitor-lista@example.com');
+    expect((await app.inject({ url: '/api/v1/admin/accounts', cookies: reader })).statusCode).toBe(403);
+    const r = (await app.inject({ url: '/api/v1/admin/accounts?q=leitor-lista', cookies: admin })).json();
+    expect(r.items[0].email).toBe('leit…@example.com');
+    const d = (await app.inject({ url: `/api/v1/admin/accounts/${r.items[0].id}`, cookies: admin })).json();
+    expect(d.user.email).not.toContain('leitor-lista');
+  });
+});

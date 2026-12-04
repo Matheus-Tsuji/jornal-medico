@@ -6,7 +6,7 @@ import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type Artic
 import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -559,7 +559,7 @@ export default function Admin() {
           {tab === 'transacoes' && <Transactions />}
           {tab === 'flags' && <Flags />}
           {tab === 'planos' && <Plans />}
-          {tab === 'usuarios' && <Users />}
+          {tab === 'usuarios' && (id ? <AccountDetail id={id} /> : <Accounts />)}
           {tab === 'equipe' && <Users />}
           {tab === 'gestao' && <Team />}
           {tab === 'integridade' && (id ? <Investigation id={id} /> : <Integrity />)}

@@ -805,3 +805,93 @@ export function Topics() {
     </div>
   );
 }
+
+// ---------- 05 · Usuários (Figma 4532:5247) e Perfil (4532:6105) ----------
+type Acct = { id: string; email: string; name: string | null; role: string; status: string; verified_at: string | null; created_at: string; sub: string | null; last_seen: string | null; area: string | null };
+const PRO = ['active', 'trialing', 'past_due'];
+const acctState = (a: { status: string; verified_at: string | null; sub: string | null }): [string, string] =>
+  a.status === 'disabled' ? ['Suspensa', 'bg-primary-soft text-primary'] : a.sub === 'past_due' ? ['Pagamento falhou', 'bg-[#F6EACD] text-[#7C4E06]'] : !a.verified_at ? ['E-mail não confirmado', 'bg-[#EAE3D4] text-muted'] : ['Ativa', 'bg-success-soft text-success'];
+const initials = (n: string) => n.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+export function Accounts() {
+  const [q, setQ] = useState('');
+  const [plan, setPlan] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const [now] = useState(() => Date.now());
+  const params = new URLSearchParams({ page: String(page), ...(q && { q }), ...(plan && { plan }), ...(status && { status }) });
+  const r = useQuery({ queryKey: ['admin', 'accounts', String(params)], queryFn: () => api<{ items: Acct[]; total: number; kpis: Record<string, number> }>(`/admin/accounts?${params}`), placeholderData: (p) => p });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const { items, total, kpis } = r.data;
+  const k: [string, number, string][] = [['Total de contas', kpis.total ?? 0, ''], ['Assinantes', kpis.pro ?? 0, ''], ['Grátis', (kpis.total ?? 0) - (kpis.pro ?? 0), kpis.total ? `${Math.round((((kpis.total ?? 0) - (kpis.pro ?? 0)) / kpis.total) * 1000) / 10}% das contas` : ''], ['Ativos em 7 dias', kpis.active7 ?? 0, kpis.total ? `${Math.round(((kpis.active7 ?? 0) / kpis.total) * 100)}% da base` : ''], ['Suspensos', kpis.disabled ?? 0, '']];
+  const seen = (iso: string | null) => { if (!iso) return 'nunca'; const d = Math.floor((now - Date.parse(iso)) / 86_400_000); return d < 1 ? `Hoje, ${fmtDateTime(iso).slice(-5)}` : d < 2 ? 'Ontem' : `há ${d} dias`; };
+  return (
+    <div className="grid gap-6">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-5">{k.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{int(v)}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex h-10 w-[300px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Buscar por nome, e-mail ou ID" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
+        <Select label="Plano" value={plan} onChange={(v) => { setPlan(v); setPage(1); }} options={[['pro', 'Pro'], ['free', 'Grátis']]} />
+        <Select label="Estado" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={[['active', 'Ativas'], ['disabled', 'Suspensas'], ['unverified', 'E-mail não confirmado']]} />
+      </div>
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Pessoa', 'Plano', 'Especialidade', 'Último acesso', 'Papel', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{items.map((a) => (
+          <tr key={a.id} className="border-b border-line">
+            <td className="py-3 pr-4"><Link to={`/admin/usuarios/${a.id}`} className="flex items-center gap-3 text-ink no-underline"><span className="grid size-8 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold text-muted">{initials(a.name ?? a.email)}</span><span><strong className="block">{a.name ?? '—'}</strong><span className="text-xs text-muted">{a.email}</span></span></Link></td>
+            <td className="py-3 pr-4"><Pill c={a.sub && PRO.includes(a.sub) ? ['Pro', 'bg-primary-soft text-primary'] : ['Grátis', 'bg-[#EAE3D4] text-muted']} /></td>
+            <td className="py-3 pr-4">{a.area ?? '—'}</td><td className="py-3 pr-4 text-muted">{seen(a.last_seen)}</td>
+            <td className="py-3 pr-4 text-muted">{({ reader: 'Leitor', editor: 'Editor', admin: 'Admin' } as Record<string, string>)[a.role]}</td>
+            <td className="py-3"><Pill c={acctState(a)} /></td>
+          </tr>))}
+          {!items.length && <tr><td colSpan={6} className="py-12 text-center text-muted">Nenhuma conta encontrada.</td></tr>}</tbody></table>
+      <div className="flex items-center justify-between text-sm text-muted"><span>Mostrando {items.length ? (page - 1) * 10 + 1 : 0}–{(page - 1) * 10 + items.length} de {int(total)} · e-mails mascarados na lista</span>
+        <div className="flex gap-2"><button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button><button type="button" className="btn btn-ghost" disabled={page * 10 >= total} onClick={() => setPage(page + 1)}>Próxima</button></div></div>
+    </div>
+  );
+}
+
+type AcctDetail = { user: AnyRec & { id: string; email: string; name: string | null; status: string; verified_at: string | null; created_at: string; has_password: number }; subscription: AnyRec | null; areas: string[]; usage: Record<string, number>; timeline: { action: string; created_at: string; actor: string }[] };
+const AUDIT_PT: Record<string, string> = { 'user.role': 'Papel alterado', 'user.status': 'Situação da conta alterada', 'auth.login': 'Entrou', 'auth.promoted': 'Promovido a admin' };
+export function AccountDetail({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const r = useQuery({ queryKey: ['admin', 'account', id], queryFn: () => api<AcctDetail>(`/admin/accounts/${id}`) });
+  const m = useMutation({ mutationFn: (status: 'active' | 'disabled') => api(`/admin/users/${id}`, { method: 'PATCH', body: { status } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const { user: u, subscription: sub, areas, usage, timeline } = r.data;
+  const name = u.name ?? u.email;
+  const state = acctState({ status: u.status, verified_at: u.verified_at, sub: sub ? String(sub.status) : null });
+  const btn = 'flex h-9 items-center justify-center rounded-lg border px-3 text-sm';
+  const suspended = u.status === 'disabled';
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1"><Link to="/admin/usuarios" className="text-sm text-muted no-underline hover:text-ink">← Usuários</Link><h2 className="m-0 font-serif text-[28px] font-semibold">{name}</h2><p className="m-0 text-sm text-muted">{sub && PRO.includes(String(sub.status)) ? `Assinante ${txt(sub.plan)} desde ${ddmm(String(sub.created_at))}` : 'Plano grátis'} · ID {u.id}</p></div>
+      {sub?.status === 'past_due' && <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Pagamento recusado</strong><p className="m-0">O gateway (modo de teste) recusou a renovação. Veja em Transações.</p></div>}
+      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+        <div className="grid content-start gap-8">
+          <section className="grid gap-3"><div className="border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Dados da conta</h3></div>
+            <Dl rows={[['Nome', u.name], ['E-mail', `${u.email} · ${u.verified_at ? 'confirmado' : 'não confirmado'}`], ['Perfil', u.profile ?? u.signup_profile], ['Especialidades', areas.length ? areas.join(', ') : null], ['Criada em', fmtDateTime(u.created_at)], ['Login', u.has_password ? 'E-mail e senha' : 'Código por e-mail']]} /></section>
+          <section className="grid gap-3"><div className="border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Uso nos últimos 30 dias</h3></div>
+            <div className="grid grid-cols-3 gap-6">{([['Estudos lidos', usage.read30], ['Sessões', usage.sessions30], ['Salvos', usage.bookmarks], ['Comentários', usage.comments], ['Chamados de suporte', usage.tickets], ['Sessões ativas', usage.activeSessions]] as const).map(([l, v]) => <div key={l} className="grid gap-1 border-t border-line pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[28px] leading-none font-medium">{int(v ?? 0)}</strong></div>)}</div></section>
+          <section className="grid gap-3"><div className="border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Linha do tempo</h3></div>
+            <ol className="m-0 grid list-none p-0">{timeline.map((t, i) => <li key={i} className="flex gap-4 border-b border-line py-3 text-sm"><span className="w-28 shrink-0 text-muted">{fmtDateTime(t.created_at)}</span><span>{AUDIT_PT[t.action] ?? t.action} <span className="text-muted">· {t.actor}</span></span></li>)}
+              {!timeline.length && <li className="py-6 text-center text-sm text-muted">Nenhum registro na auditoria.</li>}</ol></section>
+        </div>
+        <div className="grid content-start gap-4">
+          <section className="grid gap-3 rounded-xl border border-line bg-surface p-5">
+            <div className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-full bg-[#EAE3D4] font-semibold text-muted">{initials(name)}</span><div><strong>{name}</strong><p className="m-0 text-xs text-muted">{areas[0] ?? 'Sem especialidade'}</p></div></div>
+            <div className="flex gap-2"><Pill c={sub && PRO.includes(String(sub.status)) ? ['Pro', 'bg-primary-soft text-primary'] : ['Grátis', 'bg-[#EAE3D4] text-muted']} /><Pill c={state} /></div>
+            <Dl rows={[['Próxima cobrança', sub?.current_period_end ? ddmm(String(sub.current_period_end)) : null], ['Renovação', sub ? (sub.cancel_at_period_end ? 'cancelamento agendado' : 'automática') : null]]} />
+          </section>
+          <section className="grid gap-2 rounded-xl border border-line bg-surface p-5">
+            <h3 className="m-0 text-[15px] font-semibold">Ações da conta</h3>
+            {['Alterar plano', 'Redefinir senha por e-mail', 'Encerrar sessões ativas'].map((x) => <span key={x} title={NOT_YET} className={`${btn} cursor-not-allowed border-line text-muted`}>{x}</span>)}
+            <button type="button" disabled={m.isPending} className={`${btn} border-primary text-primary hover:bg-primary-soft`} onClick={() => { if (confirm(suspended ? `Reativar a conta de ${name}?` : `Suspender a conta de ${name}? A pessoa perde o acesso. Fica na auditoria.`)) m.mutate(suspended ? 'active' : 'disabled'); }}>{suspended ? 'Reativar conta' : 'Suspender conta'}</button>
+            <span title={NOT_YET} className={`${btn} cursor-not-allowed border-line text-muted`}>Excluir ou anonimizar dados</span>
+            {m.error && <p role="alert" className="m-0 text-sm text-danger">{(m.error as Error).message}</p>}
+            <p className="m-0 text-xs text-muted">Toda ação fica na auditoria com seu nome.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -223,6 +223,60 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
        FROM topics t LEFT JOIN topics p ON p.id = t.parent_id ORDER BY t.level = 'area' DESC, t.sort, t.label_pt`) };
   });
 
+  // 05 · Usuários (Figma 4532:5247): lista paginada com plano, último acesso e KPIs. E-mail sai mascarado na lista.
+  const mask = (e: string) => { const [u = '', d = ''] = e.split('@'); return `${u.slice(0, 4)}…@${d}`; };
+  const SUB = `(SELECT s.status FROM subscriptions s WHERE s.user_id = u.id ORDER BY s.created_at DESC LIMIT 1)`;
+  app.get('/admin/accounts', async (req) => {
+    requireRole(req, 'admin');
+    const q = z.object({ q: z.string().trim().max(120).optional(), plan: z.enum(['pro', 'free']).optional(), status: z.enum(['active', 'disabled', 'unverified']).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) }).parse(req.query);
+    const where = ['u.is_guest = 0'];
+    const args: string[] = [];
+    if (q.q) { where.push('(u.email LIKE ? OR u.display_name LIKE ? OR u.id = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, q.q); }
+    if (q.plan === 'pro') where.push(`${SUB} IN ('active','trialing','past_due')`);
+    if (q.plan === 'free') where.push(`COALESCE(${SUB}, 'none') NOT IN ('active','trialing','past_due')`);
+    if (q.status === 'unverified') where.push('u.verified_at IS NULL'); else if (q.status) { where.push('u.status = ?'); args.push(q.status); }
+    const w = `WHERE ${where.join(' AND ')}`;
+    const total = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM users u ${w}`, ...args)!.n;
+    const items = db.all<{ id: string; email: string; name: string | null; role: string; status: string; verified_at: string | null; created_at: string; sub: string | null; last_seen: string | null; area: string | null }>(
+      `SELECT u.id, u.email, u.display_name AS name, u.role, u.status, u.verified_at, u.created_at, ${SUB} AS sub,
+         (SELECT MAX(COALESCE(x.last_seen_at, x.created_at)) FROM sessions x WHERE x.user_id = u.id) AS last_seen,
+         (SELECT t.label_pt FROM user_preferences up JOIN topics t ON t.id = up.topic_id WHERE up.user_id = u.id AND up.follow = 1 ORDER BY up.weight DESC LIMIT 1) AS area
+       FROM users u ${w} ORDER BY u.created_at DESC LIMIT 10 OFFSET ?`, ...args, (q.page - 1) * 10).map((r) => ({ ...r, email: mask(r.email) }));
+    const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const k = (sql: string, ...a: string[]) => db.get<{ n: number }>(sql, ...a)!.n;
+    return {
+      items, total, page: q.page,
+      kpis: {
+        total: k('SELECT COUNT(*) AS n FROM users WHERE is_guest = 0'),
+        pro: k("SELECT COUNT(DISTINCT user_id) AS n FROM subscriptions WHERE status IN ('active','trialing','past_due')"),
+        active7: k('SELECT COUNT(DISTINCT user_id) AS n FROM sessions WHERE COALESCE(last_seen_at, created_at) >= ?', since7),
+        disabled: k("SELECT COUNT(*) AS n FROM users WHERE status = 'disabled'"),
+      },
+    };
+  });
+  app.get('/admin/accounts/:id', async (req) => {
+    requireRole(req, 'admin');
+    const { id: uid } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
+    const u = db.get('SELECT id, email, display_name AS name, role, status, profile, signup_profile, verified_at, created_at, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?', uid);
+    if (!u) throw new AppError(404, 'not_found', 'Conta não encontrada.');
+    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const c = (sql: string, ...a: string[]) => db.get<{ n: number }>(sql, ...a)!.n;
+    return {
+      user: { ...u, email: mask(String(u.email)) },
+      subscription: db.get('SELECT s.status, s.current_period_end, s.cancel_at_period_end, s.created_at, p.name AS plan, p.price_cents FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT 1', uid) ?? null,
+      areas: db.all<{ l: string }>('SELECT t.label_pt AS l FROM user_preferences up JOIN topics t ON t.id = up.topic_id WHERE up.user_id = ? AND up.follow = 1', uid).map((r) => r.l),
+      usage: {
+        read30: c("SELECT COUNT(DISTINCT article_id) AS n FROM read_events WHERE user_id = ? AND day >= ?", uid, since30.slice(0, 10)),
+        sessions30: c('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND created_at >= ?', uid, since30),
+        activeSessions: c('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?', uid, nowIso()),
+        bookmarks: c('SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ?', uid),
+        comments: c('SELECT COUNT(*) AS n FROM article_comments WHERE user_id = ?', uid),
+        tickets: c('SELECT COUNT(*) AS n FROM support_tickets WHERE user_id = ?', uid),
+      },
+      timeline: db.all(`SELECT e.action, e.created_at, COALESCE(a.email, 'Sistema') AS actor FROM audit_events e LEFT JOIN users a ON a.id = e.actor_id WHERE e.target_id = ? OR e.actor_id = ? ORDER BY e.created_at DESC LIMIT 20`, uid, uid),
+    };
+  });
+
   // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.
   app.get('/admin/review-queue', async (req) => {
     const u = requireRole(req, 'editor', 'admin');
