@@ -1,6 +1,7 @@
 // Painel editorial interno. A UI esconde o que não cabe ao papel, mas quem decide é o servidor.
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Lock } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type ArticleCard, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip } from '../components/SupportThread';
@@ -291,18 +292,27 @@ function Costs() {
 function Flags() {
   const qc = useQueryClient();
   const q = useAdmin<{ items: Row[] }>('/admin/flags');
-  const m = useMutation({ mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) => api(`/admin/flags/${key}`, { method: 'PATCH', body: { enabled } }), onSuccess: () => qc.invalidateQueries() });
+  const [pend, setPend] = useState<{ key: string; enabled: boolean } | null>(null);
+  const [typed, setTyped] = useState('');
+  const m = useMutation({ mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) => api(`/admin/flags/${key}`, { method: 'PATCH', body: { enabled } }), onSuccess: () => { setPend(null); setTyped(''); qc.invalidateQueries(); } });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorState error={q.error} />;
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-4">
       {m.error && <p role="alert" className="m-0 text-danger">{(m.error as ApiError).message}</p>}
-      {q.data!.items.map((f) => (
-        <label key={s(f.key)} className="flex min-h-11 items-center gap-3 border-b border-line">
-          <input type="checkbox" className="size-5" checked={f.enabled === 1} onChange={(e) => m.mutate({ key: f.key as string, enabled: e.target.checked })} />
-          <code>{s(f.key)}</code><span className="text-sm text-muted">{s(f.description)}</span>
-        </label>
-      ))}
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2 pr-4 font-medium">Flag</th><th className="py-2 pr-4 font-medium">Leitores com acesso</th><th className="py-2 font-medium">Ligada</th></tr></thead>
+        <tbody>{q.data!.items.map((f) => { const on = f.enabled === 1; return (
+          <tr key={s(f.key)} className="border-b border-line"><td className="py-3 pr-4"><code className="font-medium">{s(f.key)}</code><p className="m-0 text-xs text-muted">{s(f.description)}</p></td>
+            <td className="py-3 pr-4 text-muted">{on ? '100%' : 'ninguém'} <span className="text-xs">(liberação parcial: [PENDENTE])</span></td>
+            <td className="py-3"><button type="button" role="switch" aria-checked={on} aria-label={`${on ? 'Desligar' : 'Ligar'} ${s(f.key)}`} onClick={() => { setTyped(''); setPend({ key: f.key as string, enabled: !on }); }} className={`relative h-6 w-11 rounded-full transition-colors ${on ? 'bg-[#2F6B4F]' : 'bg-[#C8BEAA]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} /></button></td></tr>); })}</tbody></table>
+      <div className="rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><strong>Flags sem implementação ficam travadas</strong><p className="m-0 text-muted">O servidor recusa ligar uma flag cujo código não existe. Toda mudança fica na auditoria.</p></div>
+      {pend && <div role="dialog" aria-modal="true" aria-label="Confirmar mudança de flag" className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4">
+        <div className="grid w-full max-w-lg gap-4 rounded-2xl bg-surface p-6 shadow-xl">
+          <h3 className="m-0 font-serif text-2xl font-semibold">{pend.enabled ? 'Ligar' : 'Desligar'} "{pend.key}" em produção?</h3>
+          <p className="m-0 text-sm text-muted">{pend.enabled ? 'Todos os leitores passam a ver o recurso.' : 'O recurso some para todos os leitores.'} A mudança vale em até 1 minuto e pode ser revertida.</p>
+          <label className="grid gap-1 text-sm">Digite o nome da flag para confirmar<input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus /></label>
+          <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={() => setPend(null)}>Cancelar</button><button type="button" className="btn btn-primary" disabled={typed !== pend.key || m.isPending} onClick={() => m.mutate(pend)}>{pend.enabled ? 'Ligar' : 'Desligar'}</button></div>
+        </div></div>}
     </div>
   );
 }
@@ -571,7 +581,7 @@ export default function Admin() {
   const title = found ? ({ congressos: 'Congressos e eventos', categorias: 'Categorias e especialidades', jobs: 'Ingestão e automações' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
     <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' && !id ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
-      {denied ? <Empty title="Sem permissão para esta área" /> : found?.item.soon ? <Soon label={found.item.label} /> : (
+      {denied ? <NoAccess area={found!.item.label} /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
           {!tab && <AdminOverview />}
           {tab === 'revisao' && (id ? <ReviewDetail id={id} /> : <ReviewQueue />)}
@@ -618,5 +628,18 @@ function Monitor() {
       {o.data && <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{['queued', 'running', 'failed', 'blocked'].map((k) => <div key={k} className="border-t border-ink pt-3"><p className="m-0 text-[13px] text-muted">Jobs {({ queued: 'na fila', running: 'rodando', failed: 'com falha', blocked: 'bloqueados' } as Record<string, string>)[k]}</p><p className="tnum m-0 font-serif text-3xl font-semibold">{o.data.jobs[k] ?? 0}</p></div>)}</div>}
       <Simple path="/admin/sources" cols={[['name', 'Fonte'], ['status', 'Situação'], ['last_success_at', 'Último sucesso', (r) => (r.last_success_at ? fmtDateTime(r.last_success_at as string) : '—')], ['last_error', 'Último erro']]} />
     </>
+  );
+}
+
+function NoAccess({ area }: { area: string }) {
+  return (
+    <div className="grid min-h-[50vh] place-items-center">
+      <div className="grid max-w-md justify-items-center gap-3 text-center">
+        <Lock size={22} aria-hidden className="text-muted" />
+        <h3 className="m-0 font-serif text-2xl font-semibold">Esta área é do administrador</h3>
+        <p className="m-0 text-sm text-muted">Seu papel (editor) não inclui {area}. Se precisa dela, peça a um administrador: a mudança de papel fica na auditoria.</p>
+        <Link to="/admin" className="btn no-underline">‹ Voltar à visão geral</Link>
+      </div>
+    </div>
   );
 }
