@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type ArticleCard, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
-import { Messages, StatusChip, TicketTable } from '../components/SupportThread';
+import { Messages, StatusChip } from '../components/SupportThread';
 import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
-import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
+import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, LibraryActions, ReviewActions, ReviewQueue } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
 import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, Transactions } from './AdminShell';
 
@@ -348,9 +348,33 @@ function Users() {
 type StaffTicket = SupportTicketDto & { name?: string; email?: string; errorCode?: string | null; page?: string | null; techInfo?: { browser: string; page: string; at: string } | null };
 
 /** Solicitações da central de ajuda: fila, conversa e resposta da equipe (o leitor é avisado por e-mail). */
+function SupportStats() {
+  const q = useAdmin<{ open: number; firstResponseHours: number | null; resolved30: number; rating: number | null; ratings: number; byDay: { day: string; n: number }[]; byCategory: { category: keyof typeof supportCategoryLabels; n: number }[] }>('/admin/support-stats');
+  if (!q.data) return null;
+  const d = q.data;
+  const hm = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+  const max = Math.max(4, ...d.byDay.map((x) => x.n));
+  const catMax = Math.max(1, ...d.byCategory.map((x) => x.n));
+  const kpi: [string, string, string][] = [['Abertos', String(d.open), 'aguardando a equipe ou o leitor'], ['Primeira resposta', d.firstResponseHours === null ? 'sem dados' : hm(d.firstResponseHours), 'média em 30 dias · meta 8 h'], ['Resolvidos em 30 dias', String(d.resolved30), 'respondidos ou encerrados'], ['Satisfação', d.rating === null ? 'sem dados' : `${d.rating.toFixed(1).replace('.', ',')} de 5`, `${d.ratings} avaliações`]];
+  return (
+    <div className="grid gap-8">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
+        <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Volume por dia</h3>
+          {d.byDay.length ? <div className="flex h-36 items-end gap-1">{d.byDay.map((x) => <div key={x.day} title={`${x.day.split('-').reverse().join('/')}: ${x.n}`} className="grow-bar flex-1 rounded-t bg-[#7A1E2C]/70" style={{ height: `${(x.n / max) * 100}%` }} />)}</div> : <p className="m-0 py-10 text-center text-sm text-muted">Nenhum chamado nos últimos 30 dias.</p>}
+          <p className="m-0 text-xs text-muted">Chamados abertos por dia, últimos 30 dias</p></section>
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Assuntos</h3>
+          {d.byCategory.map((c) => <div key={c.category} className="grid grid-cols-[1fr_90px_28px] items-center gap-3 text-sm"><span>{supportCategoryLabels[c.category]}</span><span className="h-1.5 rounded bg-[#EAE3D4]"><span className="block h-full rounded bg-[#7A1E2C]" style={{ width: `${(c.n / catMax) * 100}%` }} /></span><span className="text-right tabular-nums">{c.n}</span></div>)}
+          {!d.byCategory.length && <p className="m-0 text-sm text-muted">Sem dados.</p>}</section>
+      </div>
+    </div>
+  );
+}
+
 function SupportAdmin({ id }: { id?: string }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState('');
+  const [find, setFind] = useState('');
   const [body, setBody] = useState('');
   const [next, setNext] = useState<SupportStatus>('aguardando_voce');
   const list = useAdmin<{ items: SupportTicketDto[] }>(`/admin/support${status ? `?status=${status}` : ''}`, [status]);
@@ -360,46 +384,54 @@ function SupportAdmin({ id }: { id?: string }) {
   const setSt = useMutation({ mutationFn: (st: SupportStatus) => api(`/admin/support/${id}`, { method: 'PATCH', body: { status: st } }), onSuccess: refresh });
   const nav = useNavigate();
   const t = one.data;
+  const items = (list.data?.items ?? []).filter((x) => !find || `${x.protocol} ${x.subject}`.toLowerCase().includes(find.toLowerCase()));
   return (
-    <div className="grid gap-6">
-      <label className="flex items-center gap-2 text-sm">Situação
-        <select className="input !min-h-9 !w-auto" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Todas em aberto</option>
-          {Object.entries(supportStatusLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-      </label>
-      {list.isLoading ? <Loading /> : list.error ? <ErrorState error={list.error} /> : list.data!.items.length ? <TicketTable items={list.data!.items} selected={id} onOpen={(tid) => nav(`/admin/solicitacoes/${tid}`)} /> : <p className="text-muted">Nenhuma solicitação.</p>}
-      {id && (one.isLoading ? <Loading /> : one.error ? <ErrorState error={one.error} /> : t && (
-        <section className="grid max-w-3xl gap-4 rounded-lg border border-line bg-surface p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div><p className="kicker m-0 text-muted tnum">{t.protocol} · {supportCategoryLabels[t.category]}{t.lgpdKind ? ' · LGPD' : ''}</p><h2 className="mt-1 mb-0 font-serif text-xl font-semibold">{t.subject}</h2></div>
-            <StatusChip s={t.status} />
+    <div className="grid gap-8">
+      {!id && <SupportStats />}
+      <h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Caixa de entrada</h3>
+      <div className="grid min-h-[560px] overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-[300px_1fr_240px]">
+        <div className="grid content-start border-line lg:border-r">
+          <div className="grid gap-2 border-b border-line p-3">
+            <label className="flex h-9 items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><input type="search" aria-label="Buscar chamados" placeholder="Buscar chamados" className="w-full bg-transparent text-sm outline-none" value={find} onChange={(e) => setFind(e.target.value)} /></label>
+            <select aria-label="Situação" className="h-9 rounded-lg border border-[#C8BEAA] bg-surface px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos em aberto</option>{Object.entries(supportStatusLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </div>
-          <dl className="m-0 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
-            <dt className="text-muted">Leitor</dt><dd className="m-0">{s(t.name)} · {s(t.email)}</dd>
-            <dt className="text-muted">Erro / página</dt><dd className="m-0">{s(t.errorCode)} · {s(t.page)}</dd>
-            {t.techInfo && <><dt className="text-muted">Técnico</dt><dd className="m-0 break-all text-xs">{t.techInfo.browser} · {t.techInfo.page} · {t.techInfo.at}</dd></>}
-          </dl>
-          <Messages t={t} readerLabel={t.name ?? 'Leitor'} />
-          {t.attachments && t.attachments.length > 0 && (
-            <ul className="m-0 grid list-none gap-1 p-0 text-sm" aria-label="Anexos">
-              {t.attachments.map((a) => <li key={a.id}><a className="link" href={`/api/v1/support/attachments/${a.id}`} download>{a.filename}</a> <span className="text-xs text-muted">· {a.author} · {fmtDateTime(a.createdAt)}</span></li>)}
-            </ul>
+          {list.isLoading ? <Loading /> : list.error ? <ErrorState error={list.error} /> : (
+            <ul className="m-0 grid list-none p-0">{items.map((x) => (
+              <li key={x.id}><button type="button" onClick={() => nav(`/admin/solicitacoes/${x.id}`)} className={`grid w-full gap-1 border-b border-line px-4 py-3 text-left text-sm ${x.id === id ? 'bg-primary-soft' : 'hover:bg-[#EFE8DA]'}`}>
+                <span className="flex justify-between gap-2"><strong className="truncate">{x.protocol}</strong><span className="shrink-0 text-xs text-muted">{fmtDateTime(x.updatedAt)}</span></span>
+                <span className="truncate">{x.subject}</span>
+                <span className="w-fit rounded bg-[#EAE3D4] px-2 py-0.5 text-xs text-muted">{supportCategoryLabels[x.category]}</span>
+              </button></li>))}
+              {!items.length && <li className="px-4 py-10 text-center text-sm text-muted">Nenhum chamado.</li>}</ul>
           )}
-          <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) reply.mutate(); }}>
-            <label htmlFor="resp-equipe" className="text-sm font-semibold">Resposta da equipe</label>
-            <textarea id="resp-equipe" rows={4} className="input py-2" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
-            <div className="flex flex-wrap items-center gap-2">
-              <select className="input !min-h-10 !w-auto" value={next} onChange={(e) => setNext(e.target.value as SupportStatus)} aria-label="Situação depois da resposta">
-                {(['aguardando_voce', 'respondida', 'em_andamento', 'encerrada'] as const).map((k) => <option key={k} value={k}>{supportStatusLabels[k]}</option>)}
-              </select>
-              <button className="btn btn-primary" disabled={reply.isPending || !body.trim()}>Responder</button>
-              {t.status !== 'encerrada' && <button type="button" className="btn btn-ghost" onClick={() => setSt.mutate('encerrada')}>Encerrar sem responder</button>}
+        </div>
+        <div className="grid grid-rows-[auto_1fr_auto] border-line lg:border-r">
+          {!id ? <p className="row-span-3 m-0 self-center p-10 text-center text-sm text-muted">Escolha um chamado na lista.</p> : one.isLoading ? <Loading /> : one.error ? <ErrorState error={one.error} /> : t && (<>
+            <div className="border-b border-line px-5 py-4"><h2 className="m-0 font-serif text-xl font-semibold">{t.subject}</h2><p className="m-0 text-xs text-muted">{t.protocol} · aberto em {fmtDateTime(t.createdAt)} · {supportCategoryLabels[t.category]}{t.lgpdKind ? ' · LGPD' : ''}</p></div>
+            <div className="grid content-start gap-3 overflow-y-auto p-5">
+              <Messages t={t} readerLabel={t.name ?? 'Leitor'} />
+              {t.attachments && t.attachments.length > 0 && <ul className="m-0 grid list-none gap-1 p-0 text-sm" aria-label="Anexos">{t.attachments.map((a) => <li key={a.id}><a className="link" href={`/api/v1/support/attachments/${a.id}`} download>{a.filename}</a> <span className="text-xs text-muted">· {a.author} · {fmtDateTime(a.createdAt)}</span></li>)}</ul>}
             </div>
-            {(reply.error || setSt.error) && <p role="alert" className="m-0 text-sm text-danger">{(reply.error || setSt.error)?.message}</p>}
-          </form>
-        </section>
-      ))}
+            <form className="grid gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); if (body.trim()) reply.mutate(); }}>
+              <label htmlFor="resp-equipe" className="text-sm font-semibold">Responder</label>
+              <textarea id="resp-equipe" rows={3} className="input py-2" placeholder="Escreva a resposta" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <select className="h-9 rounded-lg border border-[#C8BEAA] bg-surface px-2 text-sm" value={next} onChange={(e) => setNext(e.target.value as SupportStatus)} aria-label="Situação depois da resposta">{(['aguardando_voce', 'respondida', 'em_andamento', 'encerrada'] as const).map((k) => <option key={k} value={k}>Ao enviar: {supportStatusLabels[k].toLowerCase()}</option>)}</select>
+                <button className="btn btn-primary" disabled={reply.isPending || !body.trim()}>Enviar</button>
+              </div>
+              {(reply.error || setSt.error) && <p role="alert" className="m-0 text-sm text-danger">{(reply.error || setSt.error)?.message}</p>}
+            </form>
+          </>)}
+        </div>
+        <aside className="grid content-start gap-3 p-5 text-sm">
+          {t && id ? (<>
+            <strong>{s(t.name)}</strong><span className="text-xs text-muted">{s(t.email)}</span>
+            <dl className="m-0 grid grid-cols-[80px_1fr] gap-y-2"><dt className="text-muted">Estado</dt><dd className="m-0"><StatusChip s={t.status} /></dd><dt className="text-muted">Erro</dt><dd className="m-0">{s(t.errorCode) || '—'}</dd><dt className="text-muted">Página</dt><dd className="m-0 break-all">{s(t.page) || '—'}</dd></dl>
+            {t.techInfo && <p className="m-0 text-xs break-all text-muted">{t.techInfo.browser} · {t.techInfo.at}</p>}
+            {t.status !== 'encerrada' && <button type="button" className="btn btn-ghost" onClick={() => setSt.mutate('encerrada')}>Encerrar sem responder</button>}
+          </>) : <p className="m-0 text-muted">Dados do leitor aparecem aqui.</p>}
+        </aside>
+      </div>
     </div>
   );
 }
@@ -555,6 +587,7 @@ export default function Admin() {
           {tab === 'monitoramento' && <Monitor />}
           {tab === 'avaliacoes' && <Evaluations />}
           {tab === 'biblioteca' && (id ? <ArticleDetail id={id} /> : <Library />)}
+          {tab === 'financeiro' && <Finance />}
           {tab === 'assinaturas' && <Subscriptions />}
           {tab === 'transacoes' && <Transactions />}
           {tab === 'flags' && <Flags />}
@@ -563,7 +596,9 @@ export default function Admin() {
           {tab === 'equipe' && <Users />}
           {tab === 'gestao' && <Team />}
           {tab === 'integridade' && (id ? <Investigation id={id} /> : <Integrity />)}
-          {tab === 'auditoria' && <Simple path="/admin/audit" cols={[['created_at', 'Data', (r) => fmtDateTime(r.created_at as string)], ['actor', 'Ator'], ['action', 'Ação'], ['target_type', 'Alvo'], ['detail', 'Detalhe']]} />}
+          {tab === 'auditoria' && <Audit />}
+          {tab === 'seguranca' && <SecurityLgpd />}
+          {tab === 'integracoes' && <Integrations />}
           {tab && !found && <Empty title="Página não encontrada no painel" />}
         </div>
       )}

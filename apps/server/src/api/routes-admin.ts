@@ -227,7 +227,32 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   app.get('/admin/audit', async (req) => {
     admin(req);
-    return { items: db.all('SELECT a.action, a.target_type, a.target_id, a.detail, a.created_at, u.email AS actor FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.created_at DESC LIMIT 200') };
+    const q = z.object({ q: z.string().trim().max(120).optional(), area: z.string().max(40).optional(), days: z.coerce.number().int().min(1).max(3650).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) }).parse(req.query);
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (q.q) { where.push('(a.action LIKE ? OR u.email LIKE ? OR a.target_id = ?)'); args.push(`%${q.q}%`, `%${q.q}%`, q.q); }
+    if (q.area) { where.push('a.action LIKE ?'); args.push(`${q.area}.%`); }
+    if (q.days) { where.push('a.created_at >= ?'); args.push(new Date(Date.now() - q.days * 86_400_000).toISOString()); }
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const from = `FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id ${w}`;
+    return {
+      items: db.all(`SELECT a.action, a.target_type, a.target_id, a.detail, a.created_at, u.email AS actor ${from} ORDER BY a.created_at DESC LIMIT 20 OFFSET ?`, ...args, (q.page - 1) * 20),
+      total: db.get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, ...args)!.n,
+      areas: db.all<{ a: string }>("SELECT DISTINCT substr(action, 1, instr(action, '.') - 1) AS a FROM audit_events WHERE instr(action, '.') > 0 ORDER BY a").map((r) => r.a),
+    };
+  });
+  // 09 · Integrações (Figma 4545:9246): só diz se está configurada. Nenhum pedaço de chave sai do servidor.
+  app.get('/admin/integrations', async (req) => {
+    admin(req);
+    return { items: [
+      { name: 'Gateway de pagamento', use: 'Cobranças e reembolsos', state: cfg.PAYMENT_PROVIDER === 'sandbox' ? 'test' : 'on', key: !!cfg.PAYMENT_WEBHOOK_SECRET },
+      { name: 'E-mail transacional', use: 'Código de login e avisos', state: cfg.AUTH_EMAIL_PROVIDER === 'resend' ? 'on' : 'console', key: !!cfg.AUTH_EMAIL_API_KEY },
+      { name: 'PubMed (NCBI)', use: 'Coleta de estudos', state: 'on', key: !!cfg.NCBI_API_KEY },
+      { name: 'Crossref', use: 'Conferência de DOI e retratações', state: 'on', key: null },
+      { name: 'OpenAI', use: 'Análise, títulos e Modo Interativo', state: cfg.OPENAI_API_KEY ? 'on' : 'off', key: !!cfg.OPENAI_API_KEY },
+      { name: 'Recomendador', use: 'Ordem dos estudos por leitor', state: cfg.RECOMMENDER_URL ? 'on' : 'off', key: !!cfg.RECOMMENDER_TOKEN },
+      { name: 'Armazenamento de arquivos', use: 'Imagens e PDFs', state: 'none', key: null },
+    ] };
   });
 
   // ---------- Solicitações da central de ajuda ----------

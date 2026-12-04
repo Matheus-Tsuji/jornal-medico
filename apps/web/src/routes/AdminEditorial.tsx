@@ -895,3 +895,122 @@ export function AccountDetail({ id }: { id: string }) {
     </div>
   );
 }
+
+// ---------- 07 · Visão financeira (Figma 4542:7156) ----------
+const brlK = (c: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: c >= 100_000 ? 0 : 2 }).format(c / 100);
+export function Finance() {
+  const r = useQuery({ queryKey: ['admin', 'finance'], queryFn: () => api<{ mrrCents: number; active: number; canceled30: number; churn: number | null; series: { month: string; cents: number }[] }>('/admin/finance') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const max = Math.max(100, ...d.series.map((x) => x.cents));
+  const pts = d.series.map((x, i) => `${(i / (d.series.length - 1)) * 600},${200 - (x.cents / max) * 180}`).join(' ');
+  const kpi: [string, string, string][] = [['MRR', brlK(d.mrrCents), `${d.active} assinaturas ativas`], ['Receita bruta', 'sem medição', 'o valor cobrado fica no gateway'], ['Receita líquida', '[PENDENTE]', 'depende de taxas e impostos'], ['Churn', d.churn === null ? 'sem dados' : `${(d.churn * 100).toFixed(1).replace('.', ',')}%`, `${d.canceled30} cancelamentos em 30 dias`]];
+  const mes = (m: string) => new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
+  return (
+    <div className="grid gap-8">
+      <div className="rounded-xl bg-[#F6EACD] px-5 py-4 text-sm"><strong className="text-[#7C4E06]">Gateway em modo de teste</strong><p className="m-0">Nenhuma cobrança real acontece. Os números servem para validar telas e relatórios.</p></div>
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
+        <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">MRR em 12 meses</h3>
+          <svg viewBox="0 0 600 210" className="chart-draw h-52 w-full" role="img" aria-label="MRR estimado por mês"><polygon points={`0,200 ${pts} 600,200`} fill="#7A1E2C" opacity="0.08" /><polyline points={pts} fill="none" stroke="#7A1E2C" strokeWidth="2" /></svg>
+          <div className="flex justify-between text-xs text-muted"><span>{mes(d.series[0]!.month)}</span><span>{mes(d.series.at(-1)!.month)}</span></div>
+          <p className="m-0 text-xs text-muted">Estimado pelas datas de criação e cancelamento das assinaturas.</p></section>
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Da bruta à líquida</h3>
+          <Dl rows={[['Receita bruta', 'sem medição'], ['Taxas do gateway', '[PENDENTE]'], ['Impostos', '[PENDENTE · contador]'], ['Reembolsos', 'sem medição'], ['Receita líquida', '[PENDENTE]']]} />
+          <p className="m-0 text-xs text-muted">Taxas e impostos saem dos parâmetros abaixo quando forem definidos.</p></section>
+      </div>
+      <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Parâmetros configuráveis</h3>
+        <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Parâmetro', 'Valor atual', 'Vigente desde', 'Alterado por'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{['Taxa do gateway', 'Alíquota de impostos', 'Divisão entre sócios', 'Prazo de reembolso sem análise'].map((p) => <tr key={p} className="border-b border-line"><td className="py-3 pr-4 font-medium">{p}</td><td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td><td className="py-3 pr-4">—</td><td className="py-3">—</td></tr>)}</tbody></table>
+        <p className="m-0 text-xs text-muted">Edição dos parâmetros ainda não implementada no servidor.</p></section>
+    </div>
+  );
+}
+
+// ---------- 10 · Auditoria (Figma 4534:8267) ----------
+const CRITICAL = /approve|role|status|public_note|promoted|publish|delete|refund/;
+const AREA_PT: Record<string, string> = { review: 'Revisão', user: 'Usuários', auth: 'Acesso', edition: 'Edições', article: 'Integridade', support: 'Suporte', congress: 'Congressos', flag: 'Sistema', plan: 'Financeiro', coupon: 'Financeiro', comment: 'Comunidade' };
+export function Audit() {
+  const [q, setQ] = useState('');
+  const [area, setArea] = useState('');
+  const [days, setDays] = useState('7');
+  const [crit, setCrit] = useState(false);
+  const [page, setPage] = useState(1);
+  const params = new URLSearchParams({ page: String(page), ...(q && { q }), ...(area && { area }), ...(days && { days }) });
+  const r = useQuery({ queryKey: ['admin', 'audit', String(params)], queryFn: () => api<{ items: { action: string; target_type: string | null; target_id: string | null; detail: string; created_at: string; actor: string | null }[]; total: number; areas: string[] }>(`/admin/audit?${params}`), placeholderData: (p) => p });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const rows = r.data.items.filter((x) => !crit || CRITICAL.test(x.action));
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex h-10 w-[300px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Buscar por pessoa, ação ou ID" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
+        <Select label="Área" value={area} onChange={(v) => { setArea(v); setPage(1); }} options={r.data.areas.map((a) => [a, AREA_PT[a] ?? a])} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-[#7A1E2C]" checked={crit} onChange={(e) => setCrit(e.target.checked)} />Só ações críticas</label>
+        <span className="ml-auto"><Select label="Período" value={days} onChange={(v) => { setDays(v); setPage(1); }} options={[['1', 'Últimas 24 h'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['365', 'Último ano']]} /></span>
+      </div>
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Quando', 'Pessoa', 'Ação', 'Alvo', 'Área', 'Tipo'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{rows.map((x, i) => { const a = x.action.split('.')[0] ?? ''; return (
+          <tr key={i} className="border-b border-line align-top">
+            <td className="py-3 pr-4 whitespace-nowrap text-muted">{fmtDateTime(x.created_at)}</td><td className="py-3 pr-4 font-medium">{x.actor ?? 'Sistema'}</td>
+            <td className="py-3 pr-4">{x.action}</td><td className="max-w-[220px] truncate py-3 pr-4 text-xs text-muted" title={x.detail}>{[x.target_type, x.target_id].filter(Boolean).join(' · ') || '—'}</td>
+            <td className="py-3 pr-4 text-muted">{AREA_PT[a] ?? a}</td>
+            <td className="py-3"><Pill c={CRITICAL.test(x.action) ? ['Crítica', 'bg-primary-soft text-primary'] : ['Normal', 'bg-[#EAE3D4] text-muted']} /></td>
+          </tr>); })}
+          {!rows.length && <tr><td colSpan={6} className="py-12 text-center text-muted">Nenhum registro no período.</td></tr>}</tbody></table>
+      <div className="flex items-center justify-between text-sm text-muted"><span>Mostrando {rows.length ? (page - 1) * 20 + 1 : 0}–{(page - 1) * 20 + r.data.items.length} de {int(r.data.total)} registros · registro imutável</span>
+        <div className="flex gap-2"><button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button><button type="button" className="btn btn-ghost" disabled={page * 20 >= r.data.total} onClick={() => setPage(page + 1)}>Próxima</button></div></div>
+    </div>
+  );
+}
+
+// ---------- 09 · Integrações (Figma 4545:9246) ----------
+const INT_STATE: Record<string, [string, string]> = { on: ['Conectada', 'bg-success-soft text-success'], test: ['Modo de teste', 'bg-[#F6EACD] text-[#7C4E06]'], console: ['Só no console', 'bg-[#F6EACD] text-[#7C4E06]'], off: ['Desligada', 'bg-[#EAE3D4] text-muted'], none: ['Não implementada', 'bg-[#EAE3D4] text-muted'] };
+export function Integrations() {
+  const r = useQuery({ queryKey: ['admin', 'integrations'], queryFn: () => api<{ items: { name: string; use: string; state: string; key: boolean | null }[] }>('/admin/integrations') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  return (
+    <div className="grid gap-6">
+      <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Integração', 'Estado', 'Chave', ''].map((h, i) => <th key={i} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{r.data.items.map((x) => (
+          <tr key={x.name} className="border-b border-line">
+            <td className="py-3 pr-4"><strong>{x.name}</strong><p className="m-0 text-xs text-muted">{x.use}</p></td>
+            <td className="py-3 pr-4"><Pill c={INT_STATE[x.state] ?? INT_STATE.off!} /></td>
+            <td className="py-3 pr-4 text-muted">{x.key === null ? 'sem chave' : x.key ? 'configurada no servidor' : 'não configurada'}</td>
+            <td className="py-3 text-right"><span className="text-sm text-muted" title="Chaves só mudam nas variáveis do servidor">{x.state === 'none' ? 'Ligar indisponível' : 'Gerenciar no servidor'}</span></td>
+          </tr>))}</tbody></table>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><Info size={18} aria-hidden className="mt-0.5 shrink-0 text-muted" /><div><strong>Nenhuma chave aparece aqui</strong><p className="m-0 text-muted">As chaves ficam só nas variáveis do servidor. Esta tela mostra apenas se cada uma está configurada.</p></div></div>
+    </div>
+  );
+}
+
+// ---------- 10 · Segurança e LGPD (Figma 4534:7562) ----------
+const LGPD_PT: Record<string, string> = { acesso: 'Cópia dos dados', correcao: 'Correção', exclusao: 'Exclusão ou anonimização', portabilidade: 'Portabilidade', revogacao: 'Revogação de consentimento', compartilhamento: 'Com quem compartilhamos' };
+export function SecurityLgpd() {
+  const r = useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<{ requests: { id: string; protocol: string; name: string; kind: string; status: string; created_at: string; has_account: number }[]; loginFailures7: number; team: number; events: { action: string; created_at: string; actor: string | null }[] }>('/admin/security') });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const d = r.data;
+  const due = (iso: string) => new Date(Date.parse(iso) + 15 * 86_400_000).toISOString();
+  const open = d.requests.filter((x) => !['respondida', 'encerrada'].includes(x.status));
+  const soonest = open.map((x) => due(x.created_at)).sort()[0];
+  const kpi: [string, string, string][] = [['Pedidos LGPD abertos', String(open.length), soonest ? `prazo mais curto: ${ddmm(soonest)}` : 'nenhum em aberto'], ['Logins com falha', int(d.loginFailures7), 'últimos 7 dias'], ['Equipe com 2 fatores', `0 de ${d.team}`, '2 fatores ainda não existe'], ['Último backup verificado', '[PENDENTE]', 'depende do banco gerenciado']];
+  return (
+    <div className="grid gap-8">
+      <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">{kpi.map(([l, v, sub]) => <div key={l} className="grid gap-1 border-t border-ink pt-3"><span className="text-sm text-muted">{l}</span><strong className="font-serif text-[32px] leading-none font-medium">{v}</strong><span className="text-xs text-muted">{sub}</span></div>)}</div>
+      <section className="grid gap-3"><div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Pedidos de titulares</h3><span className="text-xs text-muted">LGPD art. 18 · prazo de referência 15 dias</span></div>
+        <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Protocolo', 'Titular', 'Pedido', 'Recebido', 'Prazo', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{d.requests.map((x) => <tr key={x.id} className="border-b border-line"><td className="py-3 pr-4"><Link to={`/admin/solicitacoes/${x.id}`} className="text-ink">{x.protocol}</Link></td><td className="py-3 pr-4"><strong>{x.name}</strong><p className="m-0 text-xs text-muted">{x.has_account ? 'com conta' : 'sem conta'}</p></td><td className="py-3 pr-4">{LGPD_PT[x.kind] ?? x.kind}</td><td className="py-3 pr-4 text-muted">{ddmm(x.created_at)}</td><td className="py-3 pr-4">{ddmm(due(x.created_at))}</td><td className="py-3 text-muted">{x.status.replace('_', ' ')}</td></tr>)}
+            {!d.requests.length && <tr><td colSpan={6} className="py-10 text-center text-muted">Nenhum pedido de titular.</td></tr>}</tbody></table></section>
+      <div className="grid gap-8 lg:grid-cols-2">
+        <section className="grid content-start gap-3"><div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Eventos de segurança</h3><Link to="/admin/auditoria" className="text-sm font-medium text-primary no-underline">Ver auditoria →</Link></div>
+          <ol className="m-0 grid list-none p-0">{d.events.map((e, i) => <li key={i} className="flex gap-4 border-b border-line py-3 text-sm"><span className="w-28 shrink-0 text-muted">{fmtDateTime(e.created_at)}</span><span>{e.action} <span className="text-muted">· {e.actor ?? 'Sistema'}</span></span></li>)}
+            {!d.events.length && <li className="py-6 text-center text-sm text-muted">Sem eventos.</li>}</ol></section>
+        <section className="grid content-start gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">Políticas</h3>
+          {([['2 fatores obrigatório para a equipe', 'Ainda não implementado', false], ['Sessão expira', 'Configurado no servidor (SESSION_DAYS)', true], ['Restringir painel a IPs aprovados', 'Ainda não implementado', false], ['Mascarar e-mail em listas', 'Ligado na lista de usuários', true]] as const).map(([t, sub, on]) => <div key={t} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm"><div><strong>{t}</strong><p className="m-0 text-xs text-muted">{sub}</p></div><span aria-label={on ? 'ligado' : 'desligado'} className={`h-5 w-9 rounded-full p-0.5 ${on ? 'bg-success' : 'bg-[#C8BEAA]'}`}><span className={`block size-4 rounded-full bg-white ${on ? 'translate-x-4' : ''}`} /></span></div>)}</section>
+      </div>
+    </div>
+  );
+}

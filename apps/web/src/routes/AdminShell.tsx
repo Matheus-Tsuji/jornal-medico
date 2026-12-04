@@ -44,7 +44,7 @@ export const DEPTS: Dept[] = [
     { path: 'avaliacoes', label: 'Avaliações', icon: Star },
   ] },
   { id: 'financeiro', label: 'Financeiro', role: 'admin', items: [
-    { path: 'financeiro', label: 'Visão financeira', icon: Wallet, soon: true },
+    { path: 'financeiro', label: 'Visão financeira', icon: Wallet },
     { path: 'assinaturas', label: 'Assinaturas', icon: Repeat },
     { path: 'transacoes', label: 'Transações', icon: ArrowLeftRight },
     { path: 'planos', label: 'Planos e cupons', icon: Ticket },
@@ -57,12 +57,12 @@ export const DEPTS: Dept[] = [
   { id: 'sistema', label: 'Sistema', role: 'admin', items: [
     { path: 'monitoramento', label: 'Monitoramento', icon: Activity },
     { path: 'flags', label: 'Feature flags', icon: ToggleRight },
-    { path: 'integracoes', label: 'Integrações', icon: Plug, soon: true },
+    { path: 'integracoes', label: 'Integrações', icon: Plug },
   ] },
   { id: 'administracao', label: 'Administração', role: 'admin', items: [
     { path: 'equipe', label: 'Equipe e permissões', icon: UsersRound },
     { path: 'gestao', label: 'Gestão da equipe', icon: BarChart3 },
-    { path: 'seguranca', label: 'Segurança e LGPD', icon: Lock, soon: true },
+    { path: 'seguranca', label: 'Segurança e LGPD', icon: Lock },
     { path: 'auditoria', label: 'Auditoria', icon: ScrollText },
     { path: 'configuracoes', label: 'Configurações gerais', icon: Settings, soon: true },
   ] },

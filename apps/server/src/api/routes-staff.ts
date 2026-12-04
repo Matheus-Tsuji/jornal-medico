@@ -277,6 +277,39 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
     };
   });
 
+  // 06 · Central de suporte (Figma 4533:5756): números calculados dos chamados reais.
+  app.get('/admin/support-stats', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const first = db.get<{ h: number | null }>(
+      `SELECT AVG((julianday(m.first) - julianday(t.created_at)) * 24) AS h FROM support_tickets t
+         JOIN (SELECT ticket_id, MIN(created_at) AS first FROM support_messages WHERE author = 'equipe' GROUP BY ticket_id) m ON m.ticket_id = t.id WHERE t.created_at >= ?`, since30)!.h;
+    const rating = db.get<{ a: number | null; n: number }>('SELECT AVG(rating) AS a, COUNT(rating) AS n FROM support_tickets WHERE rating IS NOT NULL')!;
+    return {
+      open: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM support_tickets WHERE status IN ('aberta','em_andamento','aguardando_voce')")!.n,
+      firstResponseHours: first,
+      resolved30: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM support_tickets WHERE status IN ('respondida','encerrada') AND updated_at >= ?", since30)!.n,
+      rating: rating.a, ratings: rating.n,
+      byDay: db.all("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM support_tickets WHERE created_at >= ? GROUP BY day ORDER BY day", since30),
+      byCategory: db.all('SELECT category, COUNT(*) AS n FROM support_tickets WHERE created_at >= ? GROUP BY category ORDER BY n DESC', since30),
+    };
+  });
+
+  // 10 · Segurança e LGPD (Figma 4534:7562). Prazo de referência dos pedidos: 15 dias (LGPD art. 19, II).
+  app.get('/admin/security', async (req) => {
+    requireRole(req, 'admin');
+    const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    return {
+      requests: db.all(
+        `SELECT t.id, t.protocol, t.name, t.lgpd_kind AS kind, t.status, t.created_at, t.user_id IS NOT NULL AS has_account
+           FROM support_tickets t WHERE t.lgpd_kind IS NOT NULL ORDER BY t.created_at DESC LIMIT 50`),
+      loginFailures7: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM login_failures WHERE created_at >= ?', since7)!.n,
+      team: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role IN ('editor','admin')")!.n,
+      events: db.all(`SELECT a.action, a.created_at, u.email AS actor FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id
+        WHERE a.action LIKE 'auth.%' OR a.action LIKE 'user.%' ORDER BY a.created_at DESC LIMIT 8`),
+    };
+  });
+
   // Fila da revisão médica (Figma "Desktop · Revisão médica · Fila"). Segunda revisão e Jurídico ainda não existem no fluxo: voltam vazias.
   app.get('/admin/review-queue', async (req) => {
     const u = requireRole(req, 'editor', 'admin');
@@ -421,6 +454,27 @@ export async function staffRoutes(app: FastifyInstance, { db }: Ctx) {
     );
     const by = db.all<{ status: string; n: number; mrr: number }>("SELECT status, COUNT(*) AS n, COALESCE(SUM(CASE WHEN status = 'active' THEN amount_cents ELSE 0 END), 0) AS mrr FROM subscriptions GROUP BY status");
     return { items, byStatus: by, mrrCents: by.reduce((a, r) => a + Number(r.mrr), 0) };
+  });
+  // 07 · Visão financeira (Figma 4542:7156). MRR vem das assinaturas; a série é estimada pela data de criação e de cancelamento.
+  // Receita bruta/líquida não é calculada: o valor cobrado está no payload do gateway, que não lemos aqui.
+  app.get('/admin/finance', async (req) => {
+    requireRole(req, 'admin');
+    const subs = db.all<{ status: string; amount_cents: number | null; created_at: string; updated_at: string }>('SELECT status, amount_cents, created_at, updated_at FROM subscriptions');
+    const now = new Date();
+    const series = Array.from({ length: 12 }, (_, i) => {
+      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 10 + i, 1)).toISOString();
+      const cents = subs.filter((x) => x.created_at < end && ['active', 'past_due', 'canceled'].includes(x.status) && !(x.status === 'canceled' && x.updated_at < end)).reduce((a, x) => a + (x.amount_cents ?? 0), 0);
+      return { month: end.slice(0, 7), cents };
+    });
+    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const active = subs.filter((x) => x.status === 'active');
+    const canceled30 = subs.filter((x) => x.status === 'canceled' && x.updated_at >= since30).length;
+    return {
+      mrrCents: active.reduce((a, x) => a + (x.amount_cents ?? 0), 0),
+      active: active.length, canceled30,
+      churn: active.length + canceled30 ? canceled30 / (active.length + canceled30) : null,
+      series,
+    };
   });
   app.get('/admin/transactions', async (req) => {
     requireRole(req, 'admin');
