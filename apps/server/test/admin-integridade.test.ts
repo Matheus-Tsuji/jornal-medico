@@ -161,4 +161,14 @@ describe('Usuários do painel', () => {
     const n = (await app.inject({ url: '/api/v1/admin/newsletter', cookies: admin })).json();
     expect(n.users).toBeGreaterThan(0);
   });
+  it('detalhe de fonte e detalhe de IA', async () => {
+    const { app, db } = await setup();
+    const admin = await login(app, db, 'admin@example.com');
+    const reader = await login(app, db, 'leitor-ia@example.com');
+    expect((await app.inject({ url: '/api/v1/admin/ai-detail', cookies: reader })).statusCode).toBe(403);
+    expect(Array.isArray((await app.inject({ url: '/api/v1/admin/ai-detail', cookies: admin })).json().prompts)).toBe(true);
+    const slug = db.get<{ slug: string }>('SELECT slug FROM sources LIMIT 1')?.slug;
+    if (slug) expect((await app.inject({ url: `/api/v1/admin/sources/${slug}`, cookies: admin })).json().source.slug).toBe(slug);
+    expect((await app.inject({ url: '/api/v1/admin/sources/nao-existe', cookies: admin })).statusCode).toBe(404);
+  });
 });

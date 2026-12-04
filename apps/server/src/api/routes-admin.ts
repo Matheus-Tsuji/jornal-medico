@@ -145,6 +145,30 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       (SELECT COUNT(*) FROM articles a WHERE a.source_id = s.id AND a.created_at >= ?) AS month, (SELECT COUNT(*) FROM articles a WHERE a.source_id = s.id) AS total
       FROM sources s ORDER BY s.enabled DESC, s.name`, since) };
   });
+  app.get('/admin/sources/:slug', async (req) => {
+    editor(req);
+    const { slug } = z.object({ slug: z.string().min(1).max(80) }).parse(req.params);
+    const source = db.get<{ id: string }>('SELECT id, slug, name, kind, status, enabled, official_url, license_notes, last_success_at, last_error, rate_limit_per_sec FROM sources WHERE slug = ?', slug);
+    if (!source) throw new AppError(404, 'not_found', 'Fonte não encontrada.');
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const n = (sql: string, ...a: string[]) => Number(db.get<{ n: number }>(sql, ...a)?.n ?? 0);
+    const { id: sid, ...rest } = source;
+    return {
+      source: rest,
+      month: n('SELECT COUNT(*) AS n FROM articles WHERE source_id = ? AND created_at >= ?', sid, since),
+      total: n('SELECT COUNT(*) AS n FROM articles WHERE source_id = ?', sid),
+      runs: db.all("SELECT type, status, created_at, updated_at, last_error FROM jobs WHERE idempotency_key LIKE ? OR idempotency_key LIKE ? ORDER BY created_at DESC LIMIT 100", `monitor:${slug}:%`, `discover:${slug}:%`),
+      history: db.all("SELECT e.action, e.created_at, COALESCE(u.email, 'Sistema') AS actor FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id WHERE e.target_id = ? OR e.detail LIKE ? ORDER BY e.created_at DESC LIMIT 30", sid, `%"source":"${slug}"%`),
+    };
+  });
+  app.get('/admin/ai-detail', async (req) => {
+    editor(req);
+    return {
+      prompts: db.all('SELECT task, prompt_version, COUNT(*) AS calls, MAX(created_at) AS last, SUM(cost_usd) AS cost_usd FROM ai_usage GROUP BY task, prompt_version ORDER BY task, last DESC'),
+      history: db.all('SELECT u.created_at, u.task, u.model, u.prompt_version, u.input_tokens, u.output_tokens, u.cost_usd, u.status, a.original_title AS title FROM ai_usage u LEFT JOIN articles a ON a.id = u.article_id ORDER BY u.created_at DESC LIMIT 50'),
+      quality: db.all("SELECT status, COUNT(*) AS n FROM analyses GROUP BY status"),
+    };
+  });
   app.get('/admin/ai-usage', async (req) => {
     editor(req);
     const p = loadPricing();

@@ -712,7 +712,7 @@ export function Sources() {
           <tbody>
             {groups[tab].map((x) => (
               <tr key={x.slug} className="border-b border-line align-top">
-                <td className="py-3 pr-4"><a href={x.official_url} target="_blank" rel="noreferrer" className="font-semibold text-ink no-underline hover:underline">{x.name}</a><p className="m-0 text-xs text-muted">{x.kind}</p></td>
+                <td className="py-3 pr-4"><Link to={`/admin/fontes/${x.slug}`} className="font-semibold text-ink no-underline hover:underline">{x.name}</Link><p className="m-0 text-xs text-muted">{x.kind}</p></td>
                 <td className="max-w-[260px] py-3 pr-4 text-xs text-muted">{x.license_notes}</td>
                 <td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td><td className="py-3 pr-4 text-[#7C4E06]">[PENDENTE]</td>
                 <td className="py-3 pr-4">{ago(x.last_success_at, now)}</td>
@@ -1194,4 +1194,56 @@ function AcctTab({ tab, d }: { tab: string; d: AcctDetail }) {
     : tab === 'Privacidade e LGPD' ? <Dl rows={[['Pedidos LGPD', d.tickets.filter((t) => t.category === 'privacidade').length || 'nenhum'], ['Consentimento de e-mail', '[PENDENTE] · não registrado'], ['Anonimizar dados', 'ainda não implementado no servidor']]} />
     : <Nada>Notas internas ainda não implementadas no servidor.</Nada>;
   return <section className="grid gap-3"><h3 className="m-0 border-b border-ink pb-2 font-serif text-[22px] font-semibold">{tab}</h3>{body}{tab === 'Atividade' && <p className="m-0 text-xs text-muted">Não registramos IP nem localização.</p>}</section>;
+}
+
+// ---------- 03 · Detalhe da fonte (Figma 4536:6980, 4638:14081 a 4638:14863) ----------
+type SourceDetailDto = { source: { slug: string; name: string; kind: string; status: string; enabled: number; official_url: string; license_notes: string | null; last_success_at: string | null; last_error: string | null; rate_limit_per_sec: number | null }; month: number; total: number; runs: { created_at: string; updated_at: string; status: string; type: string; last_error: string | null }[]; history: { action: string; created_at: string; actor: string }[] };
+export function SourceDetail({ slug }: { slug: string }) {
+  const [tab, setTab] = useState('Visão geral');
+  const [only, setOnly] = useState(false);
+  const r = useQuery({ queryKey: ['admin', 'source', slug], queryFn: () => api<SourceDetailDto>(`/admin/sources/${slug}`) });
+  if (r.isLoading) return <Loading />;
+  if (r.error || !r.data) return <ErrorState error={r.error} />;
+  const { source: s, runs } = r.data;
+  const failed = runs.filter((x) => x.status === 'failed' || x.status === 'blocked');
+  const shown = only ? failed : runs;
+  const dur = (a: string, b: string) => { const sec = Math.round((Date.parse(b) - Date.parse(a)) / 1000); return sec > 0 && sec < 3600 ? `${sec} s` : '—'; };
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-1"><Link to="/admin/fontes" className="text-sm text-muted no-underline hover:text-ink">← Fontes</Link><h2 className="m-0 font-serif text-[28px] font-semibold">{s.name}</h2><p className="m-0 text-sm text-muted">{s.kind} · {r.data.month} estudos neste mês · {s.enabled ? 'coleta ativa' : 'pausada'}</p></div>
+      <div className="flex flex-wrap gap-6 border-b border-line text-sm">{['Visão geral', 'Indicadores e classificação', 'Regras de elegibilidade', 'Execuções', 'Histórico'].map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}{t === 'Execuções' && <span className="ml-1 text-xs text-primary">{runs.length}</span>}</button>)}</div>
+      {tab === 'Visão geral' && <Dl rows={[['Endereço oficial', s.official_url], ['Situação', s.status], ['Último sucesso', s.last_success_at ? fmtDateTime(s.last_success_at) : null], ['Último erro', s.last_error], ['Limite de requisições', s.rate_limit_per_sec ? `${s.rate_limit_per_sec}/s` : null], ['Estudos no total', r.data.total], ['Licença e uso', s.license_notes]]} />}
+      {tab === 'Indicadores e classificação' && <Dl rows={[['JCR', '[PENDENTE]'], ['SJR', '[PENDENTE]'], ['Qualis', 'por revista, no detalhe de cada artigo']]} />}
+      {tab === 'Regras de elegibilidade' && <><Dl rows={[['Idade máxima para análise', 'definida no servidor (ANALYZE_MAX_AGE_DAYS)'], ['Tipos de estudo priorizados', 'ensaios e revisões sistemáticas primeiro'], ['Regras por fonte', '[PENDENTE] · não editáveis por aqui']]} /><p className="m-0 text-xs text-muted">As regras valem para todas as fontes e ficam no código do servidor.</p></>}
+      {tab === 'Execuções' && <section className="grid gap-3"><h3 className="m-0 flex items-center justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Execuções<span className="flex gap-1 font-sans text-xs font-normal"><button type="button" className={`rounded px-2 py-1 ${!only ? 'bg-white font-medium' : 'text-muted'}`} onClick={() => setOnly(false)}>Todas {runs.length}</button><button type="button" className={`rounded px-2 py-1 ${only ? 'bg-white font-medium' : 'text-muted'}`} onClick={() => setOnly(true)}>Com falha {failed.length}</button></span></h3>
+        {shown.length ? <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Início', 'Tipo', 'Duração', 'Resultado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+          <tbody>{shown.map((x, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4">{fmtDateTime(x.created_at)}</td><td className="py-2 pr-4 text-muted">{x.type}</td><td className="py-2 pr-4 tabular-nums">{x.status === 'completed' ? dur(x.created_at, x.updated_at) : '—'}</td><td className="py-2" title={x.last_error ?? undefined}><span className={`rounded-full px-2 py-0.5 text-xs ${x.status === 'completed' ? 'bg-success-soft' : x.status === 'failed' || x.status === 'blocked' ? 'bg-primary-soft text-primary' : 'bg-[#EAE3D4]'}`}>{x.status === 'completed' ? 'Ok' : x.status}</span></td></tr>)}</tbody></table> : <Nada>Nenhuma execução registrada.</Nada>}
+        <p className="m-0 text-xs text-muted">Encontrados, novos e duplicados por execução ainda não são guardados: [PENDENTE].</p></section>}
+      {tab === 'Histórico' && (r.data.history.length ? <ol className="m-0 grid list-none p-0">{r.data.history.map((h, i) => <li key={i} className="flex gap-4 border-b border-line py-3 text-sm"><span className="w-32 shrink-0 text-muted">{fmtDateTime(h.created_at)}</span><span>{h.action} <span className="text-muted">· {h.actor}</span></span></li>)}</ol> : <Nada>Nenhuma mudança registrada na auditoria.</Nada>)}
+    </div>
+  );
+}
+
+// ---------- 03 · IA: Prompts, Histórico e Qualidade (Figma 4638:15080 a 4638:15845) ----------
+type AiDetailDto = { prompts: { task: string; prompt_version: string | null; calls: number; last: string; cost_usd: number | null }[]; history: { created_at: string; task: string; model: string; prompt_version: string | null; input_tokens: number; output_tokens: number; cost_usd: number | null; status: string; title: string | null }[]; quality: { status: string; n: number }[] };
+const usd = (v: number | null) => (v == null ? '—' : `US$ ${v.toFixed(4).replace('.', ',')}`);
+export function AiTabs({ costs }: { costs: React.ReactNode }) {
+  const [tab, setTab] = useState('Custos');
+  const r = useQuery({ queryKey: ['admin', 'ai-detail'], queryFn: () => api<AiDetailDto>('/admin/ai-detail'), enabled: tab !== 'Custos' });
+  const th = (h: string[]) => <thead><tr className="border-b border-line text-left text-xs text-muted">{h.map((x) => <th key={x} className="py-2 pr-4 font-medium">{x}</th>)}</tr></thead>;
+  const body = () => {
+    if (r.isLoading) return <Loading />;
+    if (r.error || !r.data) return <ErrorState error={r.error} />;
+    const d = r.data;
+    if (tab === 'Prompts') return d.prompts.length ? <><table className="w-full text-sm">{th(['Tarefa', 'Versão', 'Chamadas', 'Último uso', 'Custo estimado'])}<tbody>{d.prompts.map((p, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4 font-medium">{p.task}</td><td className="py-2 pr-4 font-mono text-xs">{p.prompt_version ?? '—'}</td><td className="py-2 pr-4 tabular-nums">{p.calls}</td><td className="py-2 pr-4">{fmtDateTime(p.last)}</td><td className="py-2 tabular-nums">{usd(p.cost_usd)}</td></tr>)}</tbody></table><p className="m-0 text-xs text-muted">Prompts ficam versionados no código do servidor; mudar um exige nova versão. Edição por aqui não existe.</p></> : <Nada>Nenhuma chamada de IA registrada.</Nada>;
+    if (tab === 'Histórico') return d.history.length ? <table className="w-full text-sm">{th(['Quando', 'Tarefa', 'Estudo', 'Modelo', 'Tokens', 'Custo', 'Resultado'])}<tbody>{d.history.map((h, i) => <tr key={i} className="border-b border-line"><td className="py-2 pr-4 whitespace-nowrap">{fmtDateTime(h.created_at)}</td><td className="py-2 pr-4">{h.task}</td><td className="max-w-[260px] truncate py-2 pr-4" title={h.title ?? undefined}>{h.title ?? '—'}</td><td className="py-2 pr-4 text-xs text-muted">{h.model}</td><td className="py-2 pr-4 tabular-nums">{(h.input_tokens + h.output_tokens).toLocaleString('pt-BR')}</td><td className="py-2 pr-4 tabular-nums">{usd(h.cost_usd)}</td><td className="py-2">{h.status}</td></tr>)}</tbody></table> : <Nada>Nenhuma chamada registrada.</Nada>;
+    const tot = d.quality.reduce((a, x) => a + x.n, 0);
+    return <><Dl rows={d.quality.map((q) => [STATUS_PT[q.status] ?? q.status, `${q.n} (${tot ? Math.round((q.n / tot) * 100) : 0}%)`])} /><p className="m-0 text-xs text-muted">Situação das análises geradas. Nota de qualidade por revisor ainda não é registrada: [PENDENTE].</p></>;
+  };
+  return (
+    <div className="grid gap-6">
+      <div className="flex gap-6 border-b border-line text-sm">{['Custos', 'Prompts', 'Histórico', 'Qualidade'].map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`-mb-px border-b-2 pb-2 ${tab === t ? 'border-[#7A1E2C] font-medium' : 'border-transparent text-muted'}`}>{t}</button>)}</div>
+      {tab === 'Custos' ? costs : body()}
+    </div>
+  );
 }
