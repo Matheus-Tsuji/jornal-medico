@@ -606,4 +606,25 @@ select.input { max-width: min(100%, calc(100vw - 2rem)); min-width: 0; }
   .sheet[open] { animation-name: sheet-up; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
-@media (prefers-reduced-motion: reduce) { .sheet[open] { animation: none; } }
+/* Alça arrastável (Figma): barra vertical à esquerda no computador; barrinha no topo no celular. */
+.sheet { overflow: hidden; display: none; }
+.sheet[open] { display: grid; grid-template-columns: 20px minmax(0, 1fr); }
+.sheet > .sheet-body { overflow-y: auto; min-height: 0; }
+.sheet-grip { display: grid; place-items: center; cursor: grab; touch-action: none; }
+.sheet-grip::before { content: ''; width: 4px; height: 44px; border-radius: 999px; background: var(--color-muted); opacity: .45; transition: opacity .2s; }
+.sheet-grip:hover::before, .sheet-grip:active::before { opacity: .9; }
+.sheet-grip:active { cursor: grabbing; }
+@media (max-width: 767px) {
+  .sheet[open] { grid-template-columns: none; grid-template-rows: 22px minmax(0, 1fr); }
+  .sheet-grip::before { width: 44px; height: 4px; }
+}
+/* Saída: o contrário da entrada, um pouco mais rápida. */
+.modal-pop.is-closing { animation: jm-pop-out .18s ease-in both; }
+.modal-pop.is-closing::backdrop, .sheet.is-closing::backdrop { animation: jm-fade-out .2s ease-in both; }
+.sheet.is-closing { animation: sheet-right-out .24s cubic-bezier(0.4, 0, 1, 1) both; }
+@media (max-width: 767px) { .sheet.is-closing { animation-name: sheet-down-out; } }
+@keyframes jm-pop-out { to { opacity: 0; transform: scale(.96) translateY(4px); } }
+@keyframes jm-fade-out { to { opacity: 0; } }
+@keyframes sheet-right-out { to { transform: translateX(100%); } }
+@keyframes sheet-down-out { to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .sheet[open], .sheet.is-closing, .modal-pop.is-closing { animation: none; } }

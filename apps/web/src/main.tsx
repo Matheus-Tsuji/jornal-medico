@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './styles/app.css';
+import { installDialogMotion } from './lib/dialogMotion';
+
+installDialogMotion();
 import Layout from './components/Layout';
 import Entrar from './routes/Entrar';
 import BoasVindas from './routes/BoasVindas';

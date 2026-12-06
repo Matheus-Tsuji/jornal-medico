@@ -199,7 +199,8 @@ export function BiblioProfile({ a, compact = false, bar = false }: { a: BiblioSo
       </button>}
       {/* Painel: entra pela direita no computador e sobe de baixo no celular. */}
       <dialog ref={ref} aria-labelledby={`biblio-${a.doi ?? a.pmid ?? 'x'}`} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }} className="sheet border-0 bg-paper p-0 text-ink backdrop:bg-black/50">
-        <div className="grid gap-5 p-6">
+        <div className="sheet-grip" aria-hidden title="Arraste para fechar" />
+        <div className="sheet-body grid content-start gap-5 p-6 pl-3 max-md:pl-6">
           <div className="flex items-start justify-between gap-3">
             <div><h2 id={`biblio-${a.doi ?? a.pmid ?? 'x'}`} className="m-0 font-serif text-2xl font-semibold">Perfil bibliográfico</h2><p className="m-0 text-sm text-muted">Periódico, indicadores e acesso à publicação</p></div>
             <button type="button" aria-label="Fechar" className="grid size-9 shrink-0 place-items-center rounded-md bg-transparent text-muted hover:text-ink" onClick={() => ref.current?.close()}><X size={18} aria-hidden /></button>
