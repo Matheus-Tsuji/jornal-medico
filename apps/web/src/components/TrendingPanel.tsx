@@ -24,8 +24,19 @@ export default function TrendingPanel({ items }: { items: ArticleCard[] }) {
 
   return (
     <aside aria-labelledby="em-alta" className="trending grid content-start gap-1">
-      <h2 id="em-alta" className="kicker m-0 mb-2 border-b border-ink pb-1 text-ink">Em alta</h2>
-      <ol className="m-0 grid list-none p-0">
+      <h2 id="em-alta" className="m-0 mb-2 max-lg:font-serif max-lg:text-2xl max-lg:font-semibold lg:kicker lg:border-b lg:border-ink lg:pb-1 lg:text-ink">Em alta</h2>
+      {/* Celular (Figma): número grande, tema e título. */}
+      <ol className="m-0 grid list-none gap-5 p-0 lg:hidden">
+        {trends.slice(0, 5).map((t, i) => (
+          <li key={t.topic.slug}>
+            <Link to={`/artigos/${t.top.slug}`} className="grid grid-cols-[1.75rem_1fr] gap-2 text-ink no-underline">
+              <span className="font-serif text-2xl leading-none text-primary">{i + 1}</span>
+              <span className="grid gap-1"><span className="kicker text-[#7a5e33]">{t.topic.label}</span><span className="font-semibold leading-snug">{t.top.headline}</span></span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <ol className="m-0 grid list-none p-0 max-lg:hidden">
         {trends.map((t, i) => (
           <li key={t.topic.slug}>
             <Link to={`/artigos/${t.top.slug}`} className="trend-row">

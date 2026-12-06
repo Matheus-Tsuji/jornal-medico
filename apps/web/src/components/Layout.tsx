@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Bookmark, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
+import { Bookmark, CalendarDays, LayoutGrid, Newspaper, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { IndiLogo, IndiMark } from './Brand';
 import { useQuery } from '@tanstack/react-query';
 import type { EditionDto, SubscriptionDto } from '@jm/contracts';
@@ -275,6 +275,20 @@ function Footer() {
   );
 }
 
+/** Celular (Figma 14.2 · Capa · Celular): barra de abas fixa embaixo. */
+function BottomTabs() {
+  const tabs = [['/jornal', 'Hoje', Newspaper], ['/areas/clinica-medica', 'Seções', LayoutGrid], ['/busca', 'Buscar', Search], ['/congressos', 'Congressos', CalendarDays], ['/perfil', 'Perfil', UserRound]] as const;
+  return (
+    <nav aria-label="Atalhos" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+      {tabs.map(([to, label, Icon]) => (
+        <NavLink key={to} to={to} className={({ isActive }) => `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] no-underline ${isActive ? 'text-primary' : 'text-muted'}`}>
+          <Icon size={18} aria-hidden />{label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 export default function Layout() {
   const prefs = useReadingPrefs();
   const cfg = useConfig();
@@ -297,6 +311,8 @@ export default function Layout() {
         <div key={loc.pathname} className="page-enter"><Outlet context={prefs} /></div>
       </main>
       <Footer />
+      <div className="h-16 md:hidden" aria-hidden />
+      <BottomTabs />
       <EvaluationReminder />
       <SiteSignals />
     </>

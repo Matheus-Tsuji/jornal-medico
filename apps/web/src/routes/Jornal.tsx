@@ -54,16 +54,20 @@ export default function Jornal() {
         {/* Figma 14.2 · Capa: artigo em destaque + grade 2×2 (esquerda); foto e Em alta (direita). */}
         <section className="grid gap-8 py-6 lg:grid-cols-[minmax(0,1.62fr)_minmax(0,1fr)]">
           <section aria-labelledby="destaque" className="lg:border-r lg:border-line lg:pr-8">
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-ink pb-1">
-              <h2 id="destaque" className="kicker m-0 text-ink">Artigo em destaque</h2>
-              <p className="m-0 text-xs text-muted">
+            {(!me.data || me.data.isGuest) && (
+              <p className="-mx-4 mb-4 flex justify-between border-y border-line px-4 py-3 text-xs text-muted md:hidden">Entre para personalizar sua capa <Link to="/entrar" className="font-semibold text-primary no-underline">Entrar</Link></p>
+            )}
+            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 max-lg:border-0 lg:border-b lg:border-ink lg:pb-1">
+              <h2 id="destaque" className="kicker m-0 max-lg:text-primary lg:text-ink">Artigo em destaque<span className="lg:hidden"> · {me.data && !me.data.isGuest ? 'Para você' : 'Seleção geral'}</span></h2>
+              <p className="m-0 text-xs text-muted max-lg:hidden">
                 {me.data && !me.data.isGuest ? <>Pelos seus interesses · <Link to="/configuracoes" className="link">Ajustar</Link></> : <>Seleção geral · <Link to="/entrar" className="link">Entre para personalizar</Link></>}
               </p>
             </div>
+            <img src="/img/capa-pressao-arterial.webp" alt="" className="mb-4 aspect-[3/2] w-full rounded-lg object-cover lg:hidden" />
             {forYouLead ? <CapaLead a={forYouLead} reasons={forYouLead.reasons} /> : <p className="text-muted">Sem estudos nesta edição.</p>}
             {forYouRest.length > 0 && (
               <div className="mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2">
-                {forYouRest.map((a) => <div key={a.id} className="border-t border-line pt-4"><CapaCard a={a} reasons={a.reasons} /></div>)}
+                {forYouRest.map((a) => <div key={a.id} className="border-t border-line pt-4 max-sm:border-[#e2d9c6]"><CapaCard a={a} reasons={a.reasons} /></div>)}
               </div>
             )}
           </section>

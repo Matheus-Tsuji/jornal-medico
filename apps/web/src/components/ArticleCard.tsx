@@ -85,7 +85,8 @@ export function CapaLead({ a, reasons }: { a: Card; reasons?: string[] }) {
       {a.inShort && <p className="m-0 max-w-[32rem] font-serif text-lg leading-relaxed text-ink/90">{a.inShort}</p>}
       <StatusChips a={a} />
       <Meta a={a} />
-      <Link to={`/artigos/${a.slug}`} className="w-fit text-sm font-semibold text-primary no-underline hover:underline">Explorar publicação →</Link>
+      <Link to={`/artigos/${a.slug}`} className="w-fit text-sm font-semibold text-primary no-underline hover:underline max-sm:hidden">Explorar publicação →</Link>
+      <span className="sm:hidden"><Link to={`/artigos/${a.slug}`} className="btn btn-primary w-full no-underline" aria-hidden tabIndex={-1}>Explorar publicação →</Link></span>
     </article>
   );
 }
@@ -98,7 +99,7 @@ export function CapaCard({ a, reasons, summary = false }: { a: Card; reasons?: s
       <Link to={`/artigos/${a.slug}`} className="headline-link">
         <h3 id={`h-${a.id}`} className="m-0 font-serif text-lg leading-snug font-semibold text-balance">{a.headline}</h3>
       </Link>
-      {summary ? (a.inShort && <p className="m-0 text-sm leading-relaxed text-muted">{a.inShort}</p>) : a.keyResult && <ResultLine k={a.keyResult} />}
+      {summary ? (a.inShort && <p className="m-0 text-sm leading-relaxed text-muted">{a.inShort}</p>) : a.keyResult && <div className="max-sm:rounded-md max-sm:bg-[#ece5d6] max-sm:p-3"><ResultLine k={a.keyResult} /></div>}
       <StatusChips a={a} />
       <Reasons r={reasons} />
       <Meta a={a} />
