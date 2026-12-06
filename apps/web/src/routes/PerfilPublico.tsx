@@ -1,11 +1,34 @@
 // Perfil de outro leitor (tela "17 · Perfil público" do Figma). Só existe para quem tornou o perfil público.
 import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
 import { Link, useParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import type { ProfileListItem, PublicProfile } from '@jm/contracts';
-import { api } from '../lib/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { FollowStats, ProfileListItem, PublicProfile } from '@jm/contracts';
+import { api, useMe } from '../lib/api';
 import { Loading } from '../components/ui';
 
+
+/** Seguidores, seguindo e "Seguir" (Figma 17 · Perfil público). Só para perfil público de outra pessoa. */
+function FollowBox({ p }: { p: PublicProfile }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: () => api<FollowStats>(`/profiles/${encodeURIComponent(p.id)}/follow`, { method: p.follow.iFollow ? 'DELETE' : 'PUT' }),
+    onSuccess: (follow) => qc.setQueryData(['/profiles', p.id], { ...p, follow }),
+  });
+  if (!p.isPublic) return null;
+  const self = me.data?.id === p.id;
+  const canFollow = !!me.data && !me.data.isGuest && !self;
+  return (
+    <div className="grid gap-2 max-sm:w-full">
+      <dl className="tnum m-0 grid grid-cols-2 gap-6 text-center">
+        <div><dd className="m-0 text-xl font-semibold text-primary">{p.follow.followers}</dd><dt className="text-xs text-primary">Seguidores</dt></div>
+        <div><dd className="m-0 text-xl font-semibold text-primary">{p.follow.following}</dd><dt className="text-xs text-primary">Seguindo</dt></div>
+      </dl>
+      {canFollow && <button type="button" className={`btn ${p.follow.iFollow ? 'btn-ghost' : 'btn-primary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{p.follow.iFollow ? 'Seguindo' : 'Seguir'}</button>}
+      {!me.data || me.data.isGuest ? <Link to="/entrar" className="btn btn-primary no-underline">Seguir</Link> : null}
+    </div>
+  );
+}
 
 export default function PerfilPublico() {
   const { id = '' } = useParams();
@@ -38,6 +61,7 @@ export default function PerfilPublico() {
                 <SocialLinks socials={p.socials} nofollow />
               )}
             </div>
+            <FollowBox p={p} />
           </header>
           {p.about && <section className="pf-block pf-block-soft"><h2 className="pf-block-title">Sobre {first}</h2><p className="m-0 whitespace-pre-line text-sm text-muted">{p.about}</p></section>}
           {p.education.length > 0 && <section className="pf-block"><h2 className="pf-block-title">Formação e especializações</h2><p className="m-0 text-sm font-medium">{p.education.join(' · ')}</p></section>}

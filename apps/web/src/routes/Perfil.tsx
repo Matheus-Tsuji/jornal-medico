@@ -4,8 +4,8 @@ import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link2, LogOut, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
-import { emptyProfileDetails, type ArticleCard, type Me, type ProfileDetails, type Source } from '@jm/contracts';
+import { Link2, LogOut, Share, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
+import { emptyProfileDetails, type ArticleCard, type FollowStats, type Me, type ProfileComment, type ProfileDetails, type Source } from '@jm/contracts';
 import { api } from '../lib/api';
 import { useMe, useTopics } from '../lib/api';
 import { Loading } from '../components/ui';
@@ -56,6 +56,11 @@ export default function Perfil() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [editing, setEditing] = useState<Editing>(null);
+  const [tab, setTab] = useState<'sobre' | 'publicacoes' | 'comentarios'>('sobre');
+  const [copied, setCopied] = useState(false);
+  const real = !!me.data && !me.data.isGuest;
+  const follow = useQuery({ queryKey: ['/me/follow', me.data?.id], enabled: real, queryFn: () => api<FollowStats>('/me/follow') });
+  const comments = useQuery({ queryKey: ['/me/comments', me.data?.id], enabled: real && tab === 'comentarios', queryFn: () => api<{ items: ProfileComment[] }>('/me/comments') });
   const saved = useQuery({ queryKey: ['/bookmarks', me.data?.id], enabled: !!me.data, queryFn: () => api<{ items: ArticleCard[] }>('/bookmarks') });
   const history = useQuery({ queryKey: ['/history', me.data?.id], enabled: !!me.data, queryFn: () => api<{ items: ArticleCard[] }>('/history') });
   const sources = useQuery({ queryKey: ['/sources'], queryFn: () => api<Source[]>('/sources') });
@@ -77,58 +82,86 @@ export default function Perfil() {
   const mySources = (sources.data ?? []).filter((s) => u.preferences.sources.includes(s.slug));
   const socials = Object.entries(d.socials).filter(([, v]) => v) as [string, string][];
   const logout = async () => { await api('/auth/logout', { method: 'POST' }); qc.clear(); nav('/'); };
+  const share = async () => {
+    const url = `${location.origin}/perfil/${u.id}`;
+    try { if (navigator.share) await navigator.share({ title: name, url }); else { await navigator.clipboard.writeText(url); setCopied(true); } } catch { /* cancelado */ }
+  };
   const err = save.error instanceof Error ? save.error.message : null;
 
   return (
     <div className="mx-auto grid max-w-6xl gap-5 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start">
       <div className="grid min-w-0 gap-5">
-      {/* Identidade + perfil profissional */}
+      {/* Identidade (Figma 17.1 · Perfil · Sobre): nome, redes, seguidores e números de leitura */}
       <div className="pf-card">
-        <header className="pf-head">
+        <header className="flex flex-wrap items-start gap-4">
           <Avatar name={name} url={u.avatarUrl} editable={canEdit} />
           <div className="grid min-w-0 flex-1 gap-0.5">
             <h1 className="m-0 font-serif text-3xl font-bold">{name}</h1>
-            {d.headline && <p className="m-0 text-sm text-primary">{d.headline}</p>}
-            <p className="m-0 text-sm text-muted">{u.isGuest ? 'Sessão de visitante, sem e-mail' : u.email}</p>
-            <p className="m-0 text-xs text-primary">{role} · {u.entitled ? 'Assinante' : 'Plano gratuito'}</p>
-            {socials.length > 0 && (
-              <SocialLinks socials={d.socials} />
-            )}
+            <p className="m-0 text-xs text-muted">{u.isGuest ? 'Sessão de visitante, sem e-mail' : u.email}</p>
+            <p className="m-0 text-xs text-primary">{[d.headline, role, u.entitled ? 'Assinante' : 'Plano gratuito'].filter(Boolean).join(' · ')}</p>
+            {socials.length > 0 && <div className="mt-2"><SocialLinks socials={d.socials} /></div>}
             {canEdit && editing !== 'socials' && (
-              <button type="button" className="pf-add inline-flex items-center gap-1" onClick={() => setEditing('socials')}><Link2 size={13} aria-hidden /> {socials.length ? 'Editar redes e especialidade' : 'Adicionar redes sociais'}</button>
+              <button type="button" className="pf-add mt-1 inline-flex w-fit items-center gap-1" onClick={() => setEditing('socials')}><Link2 size={13} aria-hidden /> {socials.length ? 'Editar redes e especialidade' : 'Adicionar redes sociais'}</button>
             )}
           </div>
-          <dl className="pf-stats tnum">
-            <div><dt>Salvos</dt><dd>{saved.data?.items.length ?? 0}</dd></div>
-            <div><dt>Lidos</dt><dd>{history.data?.items.length ?? 0}</dd></div>
-            <div><dt>Interesses</dt><dd>{interests.length}</dd></div>
-          </dl>
+          {canEdit && (
+            <div className="grid gap-2 max-sm:w-full">
+              <dl className="tnum m-0 grid grid-cols-2 gap-6 text-center">
+                <div><dd className="m-0 text-xl font-semibold text-primary">{follow.data?.followers ?? 0}</dd><dt className="text-xs text-primary">Seguidores</dt></div>
+                <div><dd className="m-0 text-xl font-semibold text-primary">{follow.data?.following ?? 0}</dd><dt className="text-xs text-primary">Seguindo</dt></div>
+              </dl>
+              {d.isPublic && <button type="button" className="btn btn-ghost !min-h-10 text-sm" onClick={share}><Share size={15} aria-hidden /> {copied ? 'Link copiado' : 'Compartilhar perfil'}</button>}
+            </div>
+          )}
         </header>
-
         {editing === 'socials' && <SocialsEditor d={d} saving={save.isPending} onCancel={() => setEditing(null)} onSave={(p) => put(p)} />}
-
+        <p className="tnum m-0 mt-4 flex gap-5 border-t border-line pt-3 text-xs text-muted">
+          <span><strong className="text-sm text-ink">{saved.data?.items.length ?? 0}</strong> Salvos</span>
+          <span><strong className="text-sm text-ink">{history.data?.items.length ?? 0}</strong> Lidos</span>
+          <span><strong className="text-sm text-ink">{interests.length}</strong> Interesses</span>
+        </p>
         {u.isGuest && (
           <p className="pf-callout">Você está como visitante. <Link to="/entrar" className="link font-semibold">Crie sua conta</Link> para montar seu perfil e guardar salvos e interesses em qualquer aparelho.</p>
         )}
+      </div>
 
-        <Block title="Sobre mim" editLabel="Editar descrição" hint="Descrição profissional e áreas de interesse." filled={!!d.about} canEdit={canEdit && editing !== 'about'} onEdit={() => setEditing('about')} highlight>
+      <div role="tablist" aria-label="Perfil" className="grid grid-cols-3 border-b border-line">
+        {(['sobre', 'publicacoes', 'comentarios'] as const).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+            className={`min-h-11 border-b-2 bg-transparent text-sm ${tab === t ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted'}`}>
+            {t === 'sobre' ? 'Sobre' : t === 'publicacoes' ? 'Publicações' : 'Comentários'}
+          </button>
+        ))}
+      </div>
+      {err && <p className="m-0 px-1 text-sm text-danger" role="alert">{err}</p>}
+
+      {tab === 'sobre' && <>
+      <div className="pf-card">
+        <Block title="Sobre mim" editLabel="Editar descrição" hint="Descrição profissional e áreas de interesse." filled={!!d.about} canEdit={canEdit && editing !== 'about'} onEdit={() => setEditing('about')}>
           <p className="m-0 whitespace-pre-line text-sm">{d.about}</p>
         </Block>
         {editing === 'about' && <AboutEditor value={d.about ?? ''} saving={save.isPending} onCancel={() => setEditing(null)} onSave={(about) => put({ about: about || null })} />}
-
+      </div>
+      <div className="pf-card">
         <Block title="Formação e especializações" editLabel="Editar formação" hint="Formação, especialidades e áreas de atuação." filled={d.education.length > 0} canEdit={canEdit && editing !== 'education'} onEdit={() => setEditing('education')}>
           <p className="m-0 text-sm">{d.education.join(' · ')}</p>
         </Block>
         {editing === 'education' && <ListEditor value={d.education} placeholder={'Graduação em Medicina\nResidência em Clínica Médica'} saving={save.isPending} onCancel={() => setEditing(null)} onSave={(education) => put({ education })} />}
-
+      </div>
+      <div className="pf-card">
         <Block title="Certificados" editLabel="Editar certificados" hint="Cursos e certificados profissionais." filled={d.certificates.length > 0} canEdit={canEdit && editing !== 'certificates'} onEdit={() => setEditing('certificates')}>
-          <ul className="pf-inline-list">{d.certificates.map((c) => <li key={c}>{c}</li>)}</ul>
+          <ul className="m-0 grid list-none gap-0.5 p-0 text-sm">{d.certificates.map((c) => <li key={c}>{c}</li>)}</ul>
         </Block>
         {editing === 'certificates' && <ListEditor value={d.certificates} placeholder="ACLS — 2025" saving={save.isPending} onCancel={() => setEditing(null)} onSave={(certificates) => put({ certificates })} />}
-        {err && <p className="m-0 px-1 text-sm text-danger" role="alert">{err}</p>}
       </div>
+      <div className="pf-card">
+        <Block title="Fontes preferidas" editLabel="Editar fontes" hint="Escolha periódicos e fontes para acompanhar." filled={mySources.length > 0} canEdit={canEdit} onEdit={() => nav('/configuracoes')}>
+          <p className="m-0 text-sm">{mySources.map((s) => s.name).join(' · ')}</p>
+        </Block>
+      </div>
+      </>}
 
-      {/* Publicações externas */}
+      {tab === 'publicacoes' && (
       <div className="pf-card">
         <Block title="Publicações externas" editLabel="Editar publicações" hint="Artigos em outras fontes, como ORCID e PubMed." filled={d.publications.length > 0} canEdit={canEdit && editing !== 'publications'} onEdit={() => setEditing('publications')}>
           <ul className="m-0 grid list-none gap-3 p-0">
@@ -142,13 +175,26 @@ export default function Perfil() {
         </Block>
         {editing === 'publications' && <PublicationsEditor value={d.publications} saving={save.isPending} onCancel={() => setEditing(null)} onSave={(publications) => put({ publications })} />}
       </div>
+      )}
 
-      {/* Fontes preferidas */}
+      {tab === 'comentarios' && (
       <div className="pf-card">
-        <Block title="Fontes preferidas" editLabel="Editar fontes" hint="Escolha periódicos e fontes para acompanhar." filled={mySources.length > 0} canEdit={canEdit} onEdit={() => nav('/configuracoes')}>
-          <p className="m-0 text-sm">{mySources.map((s) => s.name).join(' · ')}</p>
-        </Block>
+        <section className="pf-block">
+          <h2 className="pf-block-title">Comentários</h2>
+          {comments.data?.items.length ? (
+            <ul className="m-0 grid list-none gap-4 p-0">
+              {comments.data.items.map((c) => (
+                <li key={c.id} className="grid gap-1 border-b border-line pb-3 last:border-0">
+                  <Link to={`/artigos/${c.article.slug}#comentarios`} className="font-serif text-base font-semibold text-ink no-underline hover:underline">{c.article.headline}</Link>
+                  <p className="m-0 text-sm">{c.body}</p>
+                  <span className="text-xs text-muted">{new Date(c.createdAt).toLocaleDateString('pt-BR')}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="pf-block-hint">Seus comentários nos artigos aparecem aqui.</p>}
+        </section>
       </div>
+      )}
 
       {/* Perfil público */}
       {canEdit && (

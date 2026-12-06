@@ -1,7 +1,7 @@
 // Rotas do leitor autenticado: perfil, preferências, acervo pessoal, eventos, privacidade.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, avatarInput, AVATAR_MAX_BYTES, type Me, type ProfileListItem, type PublicProfile } from '@jm/contracts';
+import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, avatarInput, AVATAR_MAX_BYTES, type Me, type ProfileListItem, type PublicProfile, type FollowStats, type ProfileComment } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { revokeAllSessions } from '../modules/auth.ts';
@@ -101,6 +101,45 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
 
   // Perfil na Comunidade: qualquer conta com e-mail abre. Quem não tornou o perfil público aparece só com o nome
   // (sem foto, especialidade, redes nem interesses). Nunca expõe e-mail nem atividade de leitura.
+  // ---------- Seguidores (Figma 17) ----------
+  const followStats = (uid: string, viewer: string | null): FollowStats => ({
+    followers: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM user_follows WHERE followed_id = ?', uid)!.n,
+    following: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM user_follows WHERE follower_id = ?', uid)!.n,
+    iFollow: !!viewer && !!db.get('SELECT 1 AS x FROM user_follows WHERE follower_id = ? AND followed_id = ?', viewer, uid),
+  });
+  const followTarget = (raw: unknown) => {
+    const { id: pid } = z.object({ id: z.string().max(64) }).parse(raw);
+    const t = db.get<{ id: string }>("SELECT id FROM users WHERE id = ? AND is_guest = 0 AND status = 'active' AND profile_public = 1", pid);
+    if (!t) throw new AppError(404, 'not_found', 'Perfil não encontrado.');
+    return t.id;
+  };
+  app.get('/me/follow', async (req) => followStats(requireUser(req).id, null));
+  app.put('/profiles/:id/follow', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para seguir leitores, entre com sua conta.');
+    const t = followTarget(req.params);
+    if (t === u.id) throw new AppError(400, 'self_follow', 'Você não pode seguir o próprio perfil.');
+    db.run('INSERT OR IGNORE INTO user_follows (follower_id, followed_id, created_at) VALUES (?,?,?)', u.id, t, nowIso());
+    return followStats(t, u.id);
+  });
+  app.delete('/profiles/:id/follow', async (req) => {
+    const u = requireUser(req);
+    const t = followTarget(req.params);
+    db.run('DELETE FROM user_follows WHERE follower_id = ? AND followed_id = ?', u.id, t);
+    return followStats(t, u.id);
+  });
+  // Comentários principais do leitor (aba "Comentários"): os próprios sempre; de outro, só com perfil público.
+  const commentsOf = (uid: string): ProfileComment[] => {
+    const rows = db.all<{ id: string; body: string; created_at: string; article_id: string; slug: string }>(
+      "SELECT c.id, c.body, c.created_at, c.article_id, a.slug FROM article_comments c JOIN articles a ON a.id = c.article_id WHERE c.user_id = ? AND c.status = 'visible' ORDER BY c.created_at DESC LIMIT 50", uid);
+    const vis = visibleAnalysisIdsForArticles(db, [...new Set(rows.map((r) => r.article_id))]);
+    const m = cardMap(db, [...vis.values()]);
+    const bySlug = new Map([...m.values()].map((c) => [c.slug, c.headline]));
+    return rows.filter((r) => bySlug.has(r.slug)).map((r) => ({ id: r.id, body: r.body, createdAt: r.created_at, article: { slug: r.slug, headline: bySlug.get(r.slug)! } }));
+  };
+  app.get('/me/comments', async (req) => ({ items: commentsOf(requireUser(req).id) }));
+  app.get('/profiles/:id/comments', async (req) => ({ items: commentsOf(followTarget(req.params)) }));
+
   app.get('/profiles/:id', async (req): Promise<PublicProfile> => {
     const { id: pid } = z.object({ id: z.string().max(64) }).parse(req.params);
     const u = db.get<{ id: string; display_name: string | null; profile_details: string | null; avatar_updated_at: string | null; profile_public: number }>(
@@ -109,11 +148,11 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     if (!u) throw new AppError(404, 'not_found', 'Perfil não encontrado.');
     const name = u.display_name ?? 'Leitor do Indi';
     if (u.profile_public !== 1) {
-      return { id: u.id, displayName: name, avatarUrl: null, isPublic: false, headline: null, about: null, education: [], certificates: [], publications: [], socials: emptyProfileDetails.socials, interests: [] };
+      return { follow: followStats(u.id, null), id: u.id, displayName: name, avatarUrl: null, isPublic: false, headline: null, about: null, education: [], certificates: [], publications: [], socials: emptyProfileDetails.socials, interests: [] };
     }
     const d = detailsOf(u.profile_details);
     return {
-      id: u.id, displayName: name, avatarUrl: avatarUrlOf(u.id, u.avatar_updated_at), isPublic: true, headline: d.headline, about: d.about, education: d.education,
+      follow: followStats(u.id, req.user?.id ?? null), id: u.id, displayName: name, avatarUrl: avatarUrlOf(u.id, u.avatar_updated_at), isPublic: true, headline: d.headline, about: d.about, education: d.education,
       certificates: d.certificates, publications: d.publications, socials: d.socials,
       interests: db.all<{ slug: string; label_pt: string }>('SELECT t.slug, t.label_pt FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ? AND p.follow = 1 ORDER BY t.sort', u.id)
         .map((t) => ({ slug: t.slug, label: t.label_pt })),

@@ -63,7 +63,12 @@ export const emptyProfileDetails: ProfileDetails = {
 };
 
 /** O que outro usuário vê de um perfil público (sem e-mail, sem atividade de leitura). */
+export interface FollowStats { followers: number; following: number; iFollow: boolean }
+export interface ProfileComment { id: string; body: string; createdAt: string; article: { slug: string; headline: string } }
+
 export interface PublicProfile {
+  /** Seguidores e seguindo (só contagens; a lista não é exposta). */
+  follow: FollowStats;
   id: string;
   displayName: string;
   avatarUrl: string | null;
