@@ -89,9 +89,15 @@ export function Assinatura() {
       {plans.data && (
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <section className="flex flex-col rounded-lg border border-line bg-surface p-5">
-            <h2 className="m-0 text-xl font-semibold">Gratuito</h2>
-            <p className="mt-1 text-sm text-muted">Para conhecer o jornal e ler os destaques do dia.</p>
-            <p className="mt-auto mb-3 pt-6 font-serif text-3xl font-semibold tnum">R$ 0 <span className="font-sans text-sm font-normal text-muted">para sempre</span></p>
+            {/* Mesma estrutura do Pro (faixa, preço riscado e cupom invisíveis) para preço e botão ficarem na mesma altura. */}
+            <h2 className="m-0 mt-4 text-xl font-semibold">Gratuito</h2>
+            <p className="mt-1 min-h-10 text-sm text-muted">Para conhecer o jornal e ler os destaques do dia.</p>
+            <div className="pt-6">
+              {c && <p aria-hidden className="invisible m-0 text-xs">—</p>}
+              <p className="m-0 font-serif text-3xl font-semibold tnum">R$ 0 <span className="font-sans text-sm font-normal text-muted">para sempre</span></p>
+              {c && <span aria-hidden className="chip invisible mt-1">—</span>}
+            </div>
+            <div className="mt-3" />
             {me.data && !me.data.isGuest ? <span className="btn btn-ghost w-full" aria-disabled>Incluído na sua conta</span> : <Link to="/entrar" className="btn btn-ghost w-full no-underline">Criar conta grátis</Link>}
             <ul className="mt-4 mb-0 grid list-none gap-2 p-0 text-sm">{FEATURES.gratis!.map((f) => <li key={f} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0 text-primary" />{f}</li>)}</ul>
           </section>
@@ -103,8 +109,8 @@ export function Assinatura() {
               <section key={slug} className={`relative flex flex-col rounded-lg border p-5 ${hot ? 'border-primary bg-primary text-on-primary' : 'border-line bg-surface'}`}>
                 {hot && <p className="kicker absolute inset-x-0 -top-px m-0 rounded-t-lg bg-primary-soft py-1 text-center text-[0.65rem] text-primary">Mais escolhido</p>}
                 <h2 className={`m-0 text-xl font-semibold ${hot ? 'mt-4' : ''}`}>{p.name}</h2>
-                <p className={`mt-1 text-sm ${hot ? 'opacity-85' : 'text-muted'}`}>Análise completa, Modo Interativo e tudo o que o jornal oferece.</p>
-                <div className="mt-auto pt-6">
+                <p className={`mt-1 min-h-10 text-sm ${hot ? 'opacity-85' : 'text-muted'}`}>Análise completa, Modo Interativo e tudo o que o jornal oferece.</p>
+                <div className="pt-6">
                   {c && <p className={`m-0 text-xs line-through ${hot ? 'opacity-75' : 'text-muted'}`}>{fmtBRL(p.priceCents)} por mês</p>}
                   <p className="m-0 font-serif text-3xl font-semibold tnum">{fmtBRL(priceAfter(p, c))} <span className="font-sans text-sm font-normal opacity-80">por mês</span></p>
                   {c && <span className={`chip mt-1 ${hot ? '!border-on-primary/40 !text-on-primary' : ''}`}><Tag size={11} aria-hidden /> Cupom {c.code}{c.duration === 'forever' ? ' · para sempre' : ''}</span>}
@@ -216,7 +222,7 @@ export function Checkout() {
     <div className="min-h-dvh bg-surface lg:bg-[linear-gradient(to_right,var(--color-paper)_50%,var(--color-surface)_50%)]">
      <div className="mx-auto grid max-w-[1152px] lg:min-h-dvh lg:grid-cols-2">
       <section className="bg-paper px-4 py-8 lg:py-12 lg:pr-14">
-        <div className="grid max-w-[484px] gap-6 max-lg:mx-auto">
+        <div className="grid max-w-[484px] gap-6 max-lg:mx-auto lg:sticky lg:top-12">
           <Link to="/assinatura" className="inline-flex w-fit items-center gap-2 text-ink no-underline" aria-label="Voltar para os planos"><ChevronLeft size={18} aria-hidden /><IndiLogo height={34} /></Link>
           <div className="grid gap-1.5">
             <p className="m-0 text-[15px] text-muted">Assinar o plano {plan.name}</p>
