@@ -37,13 +37,13 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
 
   await expect(page).toHaveURL(/\/jornal$/);
   await expect(page.getByText('Edição de demonstração.')).toBeVisible();
-  const forYou = page.locator('section[aria-labelledby="para-voce"]');
+  const forYou = page.locator('section[aria-labelledby="destaque"]');
   await expect(forYou.getByText('Você segue Diabetes').first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/jornal-desktop.png`, fullPage: true });
 
   // Detalhe científico
   // A capa abre com a seleção pessoal (Para você); a manchete editorial é o demo-001.
-  await expect(page.locator('#conteudo').getByRole('link', { name: 'Ler a análise completa' }).first()).toBeVisible();
+  await expect(page.locator('#conteudo').getByRole('link', { name: 'Explorar publicação →' }).first()).toBeVisible();
   await page.goto('/artigos/demo-001');
   await expect(page.getByRole('heading', { name: 'Leitura rápida' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Nesta análise' })).toHaveCount(0); // índice removido a pedido (2026-11-19)

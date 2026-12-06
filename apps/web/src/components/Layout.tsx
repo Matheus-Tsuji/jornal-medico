@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Bookmark, Star, ChevronRight, Clock, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
-import { DISCLAIMER, IndiLogo, IndiMark } from './Brand';
+import { Bookmark, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
+import { IndiLogo, IndiMark } from './Brand';
 import { useQuery } from '@tanstack/react-query';
 import type { EditionDto, SubscriptionDto } from '@jm/contracts';
 import { api, fmtLongDate, useConfig, useMe, useTopics } from '../lib/api';
@@ -237,24 +237,40 @@ function AreaNav() {
   );
 }
 
+// Contatos do rodapé (Figma "Rodapé · Institucional e contato"). [PENDENTE] endereços reais: só aparece o que estiver preenchido.
+const CONTACT: { email: string | null; instagram: string | null; facebook: string | null; x: string | null } = { email: null, instagram: null, facebook: null, x: null };
+
 function Footer() {
   const cfg = useConfig();
+  const socials = ([['Instagram', CONTACT.instagram, 'https://instagram.com/'], ['Facebook', CONTACT.facebook, 'https://facebook.com/'], ['X (Twitter)', CONTACT.x, 'https://x.com/']] as const).filter(([, v]) => v);
   return (
-    <footer className="mt-16 border-t-2 border-ink">
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 text-sm text-muted sm:grid-cols-3">
-        <div>
-          <IndiLogo height={56} />
-          <p className="mt-2">{DISCLAIMER}</p>
+    <footer className="mt-16 border-t-2 border-primary">
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 pt-8 text-sm sm:grid-cols-[1.4fr_1fr_1.2fr]">
+        <div className="grid content-start gap-3">
+          <IndiLogo height={40} />
+          <p className="m-0 text-xs leading-relaxed text-muted">O Index Discovery (INDI) possui finalidade exclusivamente informativa, científica e educacional. Não substitui avaliação clínica individual.</p>
         </div>
-        <nav aria-label="Rodapé" className="grid content-start gap-1.5">
-          <Link to="/metodologia" className="link">Metodologia e fontes</Link>
-          <Link to="/congressos" className="link">Congressos</Link>
-          <Link to="/assinatura" className="link">Assinatura</Link>
-          <Link to="/privacidade" className="link">Privacidade e termos</Link>
-          <Link to="/ajuda" className="link">Suporte</Link>
+        <nav aria-label="Institucional" className="grid content-start gap-2.5">
+          <p className="kicker m-0 text-primary">Institucional</p>
+          <Link to="/metodologia" className="text-xs text-primary no-underline hover:underline">Metodologia e fontes</Link>
+          <Link to="/congressos" className="text-xs text-primary no-underline hover:underline">Congressos</Link>
+          <Link to="/assinatura" className="text-xs text-primary no-underline hover:underline">Assinatura</Link>
+          <Link to="/privacidade" className="text-xs text-primary no-underline hover:underline">Privacidade e termos</Link>
+          <Link to="/ajuda" className="text-xs text-primary no-underline hover:underline">Suporte</Link>
         </nav>
-        <p className="m-0">Sem anúncios. Edição diária às {cfg.data?.editionHour ?? '06:00'} (horário de Brasília).</p>
+        <div className="grid content-start gap-3">
+          <p className="kicker m-0 text-primary">Contato</p>
+          {CONTACT.email
+            ? <a href={`mailto:${CONTACT.email}`} className="flex items-center gap-3 text-xs text-primary no-underline"><Mail size={18} aria-hidden className="text-ink" /><span>E-mail<br /><span className="text-ink">{CONTACT.email}</span></span></a>
+            : <Link to="/ajuda" className="flex items-center gap-3 text-xs text-primary no-underline"><Mail size={18} aria-hidden className="text-ink" /><span>Fale com a equipe<br /><span className="text-muted">pela central de suporte</span></span></Link>}
+          {socials.length > 0 && (
+            <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0 text-center text-[10px] text-primary">
+              {socials.map(([name, handle, base]) => <li key={name}><a href={`${base}${handle}`} target="_blank" rel="noopener noreferrer" className="no-underline">{name}<br />@{handle}</a></li>)}
+            </ul>
+          )}
+        </div>
       </div>
+      <p className="mx-auto mt-8 max-w-6xl border-t border-line px-4 py-4 text-[11px] text-muted">Edição diária às {cfg.data?.editionHour ?? '06:00'} (horário de Brasília)</p>
     </footer>
   );
 }

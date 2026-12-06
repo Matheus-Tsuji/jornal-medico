@@ -68,6 +68,44 @@ export function CompactStory({ a, reasons }: { a: Card; reasons?: string[] }) {
   );
 }
 
+// ---------- Capa (Figma 14.2 · Capa · Artigo em destaque) ----------
+function Reasons({ r }: { r?: string[] }) {
+  return r && r.length > 0 ? <p className="m-0 text-xs text-[#7a5e33]">{r.join(' · ')}</p> : null;
+}
+
+/** Destaque da capa: título grande, resumo, selo, referência e "Explorar publicação". */
+export function CapaLead({ a, reasons }: { a: Card; reasons?: string[] }) {
+  return (
+    <article className="grid gap-3.5" aria-labelledby={`h-${a.id}`}>
+      <TopicKicker topics={a.topics} extra={designLabels[a.studyDesign]} />
+      <Reasons r={reasons} />
+      <Link to={`/artigos/${a.slug}`} className="headline-link">
+        <h2 id={`h-${a.id}`} className="m-0 font-serif text-[2rem] leading-[1.17] font-semibold tracking-[-0.01em] text-balance sm:text-[2.7rem]">{a.headline}</h2>
+      </Link>
+      {a.inShort && <p className="m-0 max-w-[32rem] font-serif text-lg leading-relaxed text-ink/90">{a.inShort}</p>}
+      <StatusChips a={a} />
+      <Meta a={a} />
+      <Link to={`/artigos/${a.slug}`} className="w-fit text-sm font-semibold text-primary no-underline hover:underline">Explorar publicação →</Link>
+    </article>
+  );
+}
+
+/** Cartão da grade da capa e das seções: assunto, título, resultado ou resumo, selo e referência. */
+export function CapaCard({ a, reasons, summary = false }: { a: Card; reasons?: string[]; summary?: boolean }) {
+  return (
+    <article className="grid content-start gap-2" aria-labelledby={`h-${a.id}`}>
+      <TopicKicker topics={a.topics} extra={summary ? designLabels[a.studyDesign] : undefined} />
+      <Link to={`/artigos/${a.slug}`} className="headline-link">
+        <h3 id={`h-${a.id}`} className="m-0 font-serif text-lg leading-snug font-semibold text-balance">{a.headline}</h3>
+      </Link>
+      {summary ? (a.inShort && <p className="m-0 text-sm leading-relaxed text-muted">{a.inShort}</p>) : a.keyResult && <ResultLine k={a.keyResult} />}
+      <StatusChips a={a} />
+      <Reasons r={reasons} />
+      <Meta a={a} />
+    </article>
+  );
+}
+
 /** Linha de lista (acervo, salvos, histórico). */
 export function ListRow({ a }: { a: Card }) {
   return (
