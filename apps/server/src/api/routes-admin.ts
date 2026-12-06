@@ -12,6 +12,8 @@ import { composeEdition, decide, publishEdition, reviewDetail, reviewQueue } fro
 import { automaticSources, importOfficial, officialInput } from '../modules/monitor.ts';
 import { enqueue, requeue } from '../modules/jobs.ts';
 import { defaultDeps, workOnce } from '../worker/runner.ts';
+import { upsertRecord } from '../worker/ingestion.ts';
+import { pubmedAdapter } from '../sources/pubmed.ts';
 import { requireRole, type Ctx } from './app.ts';
 
 const dateParam = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
@@ -78,6 +80,20 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const jobs = topics.map((t) => enqueue(db, 'discover', `discover:pubmed:${t.slug}:manual:${stamp}`, { topic: t.slug }));
     audit(db, u.id, 'ingestion.requested', 'topic', topic ?? '*', { jobs: jobs.length });
     return { jobs, note: 'Jobs enfileirados. O worker (npm run worker) processa; ou use "Processar fila agora".' };
+  });
+  // Novo artigo: importa um estudo pelo PMID (só o PubMed, host da allowlist) e manda para a fila de análise como os da coleta.
+  app.post('/admin/articles/import', async (req) => {
+    const u = editor(req);
+    const { pmid, topic } = z.strictObject({ pmid: z.string().trim().regex(/^\d{1,9}$/, 'PMID são só números.'), topic: z.string().max(80) }).parse(req.body);
+    const t = db.get<{ id: string }>('SELECT id FROM topics WHERE slug = ? AND enabled = 1', topic);
+    if (!t) throw new AppError(404, 'topic_not_found', 'Tema não encontrado.');
+    const src = db.get<{ id: string }>("SELECT id FROM sources WHERE slug = 'pubmed' AND enabled = 1");
+    if (!src) throw new AppError(409, 'source_disabled', 'A fonte PubMed está desligada.');
+    const [rec] = await pubmedAdapter(cfg).fetchDetails([pmid]);
+    if (!rec) throw new AppError(404, 'pmid_not_found', 'Esse PMID não foi encontrado no PubMed.');
+    const r = upsertRecord(db, src.id, t.id, rec);
+    audit(db, u.id, 'article.imported', 'article', r.articleId, { pmid, topic, inserted: r.inserted, queued: r.queued });
+    return { ...r, title: rec.title };
   });
   app.post('/admin/jobs/process', async (req) => {
     const u = editor(req);
@@ -232,7 +248,11 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   app.get('/admin/users', async (req) => {
     admin(req);
-    return { items: db.all('SELECT id, email, role, status, staff_function, created_at FROM users ORDER BY created_at DESC LIMIT 200') };
+    // Contas cadastradas (sem visitantes). q procura por nome ou e-mail, para achar quem promover à equipe.
+    const { q } = z.object({ q: z.string().trim().max(120).optional() }).parse(req.query);
+    const like = q ? `%${q.replace(/[%_]/g, '')}%` : null;
+    return { items: db.all(`SELECT id, email, display_name, role, status, staff_function, verified_at, created_at FROM users
+      WHERE is_guest = 0 ${like ? 'AND (email LIKE ? OR display_name LIKE ?)' : ''} ORDER BY created_at DESC LIMIT 200`, ...(like ? [like, like] : [])) };
   });
   app.patch('/admin/users/:id', async (req) => {
     const u = admin(req);

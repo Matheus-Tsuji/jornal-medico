@@ -1,7 +1,8 @@
 // Painel editorial interno. A UI esconde o que não cabe ao papel, mas quem decide é o servidor.
 import { useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Lock } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type ArticleCard, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
 import { Messages, StatusChip } from '../components/SupportThread';
@@ -348,19 +349,114 @@ function Plans() {
   );
 }
 
+// Equipe e permissões · Pessoas (Figma 4534:5869): só quem é da equipe. Toda conta nasce leitor; aqui se procura um perfil e se promove.
+type TeamRow = { id: string; email: string; display_name: string | null; role: string; status: string; verified_at: string | null; staff_function: string | null; last_seen_at: string | null };
+const FN: Record<string, [string, string]> = { 'editor-chefe': ['Editor-chefe', 'Editorial, Integridade'], revisor: ['Revisor médico', 'Revisão médica'], suporte: ['Suporte', 'Comunidade'], financeiro: ['Financeiro', 'Financeiro'], marketing: ['Marketing', 'Crescimento'] };
+const initials = (n: string) => n.split(/[\s@.]+/).filter((w) => w && !/^(dr|dra)$/i.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+function since(iso: string | null, now: number) {
+  if (!iso) return 'nunca';
+  const min = Math.round((now - new Date(iso).getTime()) / 60_000);
+  if (min < 5) return 'Agora';
+  if (min < 60) return `há ${min} min`;
+  if (min < 1440) return `há ${Math.round(min / 60)} h`;
+  const d = Math.round(min / 1440);
+  return d === 1 ? 'ontem' : `há ${d} dias`;
+}
 function Users() {
+  const me = useMe();
   const qc = useQueryClient();
-  const m = useMutation({ mutationFn: ({ id, role }: { id: string; role: string }) => api(`/admin/users/${id}`, { method: 'PATCH', body: { role } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  const q = useAdmin<{ items: TeamRow[] }>('/admin/team');
+  const [menu, setMenu] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const inviting = params.has('convidar');
+  const [now] = useState(() => Date.now());
+  const m = useMutation({
+    mutationFn: ({ id, ...body }: { id: string; role?: string; status?: string }) => api(`/admin/users/${id}`, { method: 'PATCH', body }),
+    onSuccess: () => { setMenu(null); toast('Alteração salva e registrada na auditoria.'); return qc.invalidateQueries({ queryKey: ['admin'] }); },
+  });
+  if (q.isLoading) return <Loading />;
+  if (q.error) return <ErrorState error={q.error} />;
+  const rows = q.data!.items;
+  const unverified = rows.filter((r) => !r.verified_at);
+  const stale = (r: TeamRow) => !r.last_seen_at || now - new Date(r.last_seen_at).getTime() > 30 * 86_400_000;
+  const chip = (txt: string, tone: 'ok' | 'bad' | 'warn' | 'muted') => <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tone === 'ok' ? 'bg-[#E3EFE2] text-[#2F6F43]' : tone === 'bad' ? 'bg-[#F6E3E3] text-[#7A1E2C]' : tone === 'warn' ? 'bg-[#F6EBCB] text-[#7A5A12]' : 'bg-[#EAE3D4] text-ink'}`}>{txt}</span>;
+  const change = (r: TeamRow, body: { role?: string; status?: string }, msg: string) => { if (confirm(msg)) m.mutate({ id: r.id, ...body }); };
   return (
-    <>
-      {m.error && <p role="alert" className="text-danger">{(m.error as ApiError).message}</p>}
-      <Simple path="/admin/users" cols={[['email', 'E-mail'], ['status', 'Situação'], ['created_at', 'Criado', (r) => fmtDateTime(r.created_at as string)],
-        ['role', 'Papel', (r) => (
-          <select className="input !min-h-9 !w-auto" value={r.role as string} onChange={(e) => { if (confirm(`Mudar o papel de ${s(r.email)} para ${e.target.value}? Fica registrado na auditoria.`)) m.mutate({ id: r.id as string, role: e.target.value }); }} aria-label={`Papel de ${s(r.email)}`}>
-            <option value="reader">leitor</option><option value="editor">editor</option><option value="admin">admin</option>
-          </select>
-        )]]} />
-    </>
+    <div className="grid gap-6">
+      {m.error && <p role="alert" className="m-0 text-danger">{(m.error as ApiError).message}</p>}
+      <table className="tnum w-full border-collapse text-left text-sm">
+        <thead><tr className="border-b border-line text-xs text-muted">{['Pessoa', 'Papel', 'Áreas', 'Último acesso', 'E-mail', 'Estado', ''].map((h, k) => <th key={k} scope="col" className="pr-4 pb-2 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => {
+          const name = r.display_name || r.email;
+          const self = r.id === me.data?.id;
+          return (
+            <tr key={r.id} className="border-b border-line">
+              <td className="py-3 pr-4"><span className="flex items-center gap-3"><span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold">{initials(name)}</span><span className="grid"><span className="font-semibold">{name}</span>{r.display_name && <span className="text-xs text-muted">{r.email}</span>}</span></span></td>
+              <td className="py-3 pr-4">{r.staff_function ? FN[r.staff_function]?.[0] : r.role === 'admin' ? 'Administrador' : 'Editor'}{r.staff_function && <span className="block text-xs text-muted">{r.role === 'admin' ? 'administrador' : 'editor'}</span>}</td>
+              <td className="py-3 pr-4 text-muted">{r.role === 'admin' && !r.staff_function ? 'Todos' : r.staff_function ? FN[r.staff_function]?.[1] : 'Editorial'}</td>
+              <td className="py-3 pr-4 text-muted">{since(r.last_seen_at, now)}</td>
+              <td className="py-3 pr-4">{r.verified_at ? chip('Comprovado', 'ok') : chip('Não comprovado', 'bad')}</td>
+              <td className="py-3 pr-4">{r.status === 'disabled' ? chip('Desativado', 'bad') : stale(r) ? chip('Sem acesso há 30+ dias', 'warn') : chip('Ativo', 'muted')}</td>
+              <td className="relative py-3 text-right">
+                {!self && <button type="button" aria-label={`Ações para ${name}`} aria-expanded={menu === r.id} onClick={() => setMenu(menu === r.id ? null : r.id)} className="grid size-8 place-items-center rounded-md bg-transparent text-lg leading-none hover:bg-[#EAE3D4]">⋮</button>}
+                {menu === r.id && (
+                  <div role="menu" className="absolute top-11 right-0 z-20 grid w-56 rounded-lg border border-line bg-surface p-1 text-left shadow-lg">
+                    {r.role !== 'admin' && <button role="menuitem" type="button" className="rounded-md bg-transparent px-3 py-2 text-left hover:bg-[#EAE3D4]" onClick={() => change(r, { role: 'admin' }, `Tornar ${name} administrador? A pessoa precisa entrar de novo.`)}>Tornar administrador</button>}
+                    {r.role !== 'editor' && <button role="menuitem" type="button" className="rounded-md bg-transparent px-3 py-2 text-left hover:bg-[#EAE3D4]" onClick={() => change(r, { role: 'editor' }, `Mudar ${name} para editor?`)}>Mudar para editor</button>}
+                    <button role="menuitem" type="button" className="rounded-md bg-transparent px-3 py-2 text-left hover:bg-[#EAE3D4]" onClick={() => change(r, { status: r.status === 'disabled' ? 'active' : 'disabled' }, r.status === 'disabled' ? `Reativar ${name}?` : `Desativar ${name}? A sessão é encerrada na hora.`)}>{r.status === 'disabled' ? 'Reativar acesso' : 'Desativar acesso'}</button>
+                    <button role="menuitem" type="button" className="rounded-md bg-transparent px-3 py-2 text-left text-[#7A1E2C] hover:bg-[#EAE3D4]" onClick={() => change(r, { role: 'reader' }, `Tirar ${name} da equipe? A conta continua como leitor.`)}>Tirar da equipe</button>
+                  </div>
+                )}
+              </td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      {unverified.length > 0 && (
+        <div className="flex items-start gap-3 rounded-xl bg-[#F6EBCB] px-5 py-4 text-sm"><span aria-hidden>⚠</span>
+          <div><p className="m-0 font-semibold text-[#7A5A12]">{unverified.length} {unverified.length === 1 ? 'pessoa' : 'pessoas'} sem e-mail comprovado</p><p className="m-0 text-muted">{unverified.map((r) => r.display_name || r.email).join(', ')}. Quem não comprova o e-mail não deveria ter acesso ao painel: peça para entrar uma vez com o código enviado por e-mail.</p></div>
+        </div>
+      )}
+      <p className="m-0 text-xs text-muted">Verificação em 2 fatores ainda não existe no login; a coluna E-mail mostra se a pessoa já comprovou o e-mail.</p>
+      {inviting && <InvitePerson onClose={() => setParams({}, { replace: true })} />}
+    </div>
+  );
+}
+
+/** Convidar pessoa: procura entre as contas cadastradas (nome ou e-mail) e dá o papel de editor ou administrador. */
+function InvitePerson({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [term, setTerm] = useState('');
+  const [role, setRole] = useState<'editor' | 'admin'>('editor');
+  const list = useQuery({ queryKey: ['admin', 'users-search', term.trim()], queryFn: () => api<{ items: TeamRow[] }>(`/admin/users${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ''}`) });
+  const m = useMutation({
+    mutationFn: (id: string) => api(`/admin/users/${id}`, { method: 'PATCH', body: { role } }),
+    onSuccess: () => { toast('Pessoa adicionada à equipe. Ela precisa entrar de novo para ver o painel.'); void qc.invalidateQueries({ queryKey: ['admin'] }); onClose(); },
+  });
+  const readers = (list.data?.items ?? []).filter((r) => r.role === 'reader');
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-labelledby="convidar-t" className="admin-light text-ink fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="grid max-h-[85dvh] w-[min(560px,100%)] grid-rows-[auto_auto_1fr_auto] gap-4 rounded-xl bg-[#F8F4EA] p-6 shadow-xl">
+        <div><h2 id="convidar-t" className="m-0 font-serif text-2xl font-semibold">Convidar pessoa</h2><p className="m-0 mt-1 text-sm text-muted">A pessoa cria a conta no site e aparece aqui. Procure pelo nome ou e-mail e escolha o papel.</p></div>
+        <div className="flex gap-2">
+          <input autoFocus type="search" aria-label="Nome ou e-mail" placeholder="Nome ou e-mail" value={term} onChange={(e) => setTerm(e.target.value)} className="input flex-1" />
+          <select aria-label="Papel" className="input !w-auto" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'admin')}><option value="editor">Editor</option><option value="admin">Administrador</option></select>
+        </div>
+        <ul className="m-0 grid min-h-0 list-none content-start gap-1 overflow-y-auto p-0">
+          {list.isLoading ? <li><Loading lines={3} /></li> : !readers.length ? <li className="py-6 text-center text-sm text-muted">{term ? 'Nenhuma conta com esse nome ou e-mail.' : 'Nenhuma conta de leitor ainda.'}</li> : readers.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2">
+              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold">{initials(r.display_name || r.email)}</span>
+              <span className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{r.display_name || r.email}</span><span className="truncate text-xs text-muted">{r.email}{!r.verified_at && ' · e-mail não comprovado'}</span></span>
+              <button type="button" className="btn btn-ghost !min-h-9 text-sm" disabled={m.isPending || !r.verified_at} title={r.verified_at ? undefined : 'A pessoa precisa comprovar o e-mail antes'} onClick={() => m.mutate(r.id)}>Adicionar</button>
+            </li>
+          ))}
+        </ul>
+        {m.error && <p role="alert" className="m-0 text-sm text-danger">{(m.error as ApiError).message}</p>}
+        <div className="flex justify-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Fechar</button></div>
+      </div>
+    </div>,
+    document.body,
+
   );
 }
 
@@ -592,7 +688,7 @@ export default function Admin() {
   const denied = found && (found.dept.role === 'admin' || found.item.role === 'admin') && !isAdmin;
   const title = found ? ({ congressos: 'Congressos e eventos', categorias: 'Categorias e especialidades', jobs: 'Ingestão e automações' } as Record<string, string>)[tab] ?? found.item.label : 'Visão geral';
   return (
-    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' && !id ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : undefined}>
+    <AdminShell me={me.data} tab={tab} crumbs={found ? [found.dept.label, found.item.label] : ['Visão geral']} title={title} subtitle={found ? SUB[tab] : `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()).replace(/^./, (c) => c.toUpperCase())} · dados reais do banco`} actions={!tab ? <OverviewHeaderActions /> : tab === 'biblioteca' && !id ? <LibraryActions /> : tab === 'revisao' && !id ? <ReviewActions /> : tab === 'integridade' && !id ? <IntegrityActions /> : tab === 'congressos' ? <CongressActions onNew={() => setCreating(true)} /> : tab === 'equipe' ? <Link to="/admin/equipe?convidar=1" className="btn btn-primary no-underline">+ Convidar pessoa</Link> : undefined}>
       {denied ? <NoAccess area={found!.item.label} /> : found?.item.soon ? <Soon label={found.item.label} /> : (
         <div className="grid gap-6">
           {!tab && <AdminOverview />}

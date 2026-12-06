@@ -1,9 +1,9 @@
 // Visão geral do painel, copiada do Figma "Desktop · Visão geral · v2" (página Dashboard, nó 4522:3905).
 // Layout fixo; só os dados mudam. O que o sistema ainda não mede aparece como "sem dados", nunca inventado.
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, LifeBuoy, Newspaper, Plus, UserRound } from 'lucide-react';
 import { api, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
 import { CsvButton, H2 } from './AdminShell';
@@ -36,10 +36,49 @@ const ACTIONS: Record<string, string> = {
 
 const TARGETS: Record<string, string> = { user: 'conta', analysis: 'análise', edition: 'edição', session: 'sessão', article: 'artigo', comment: 'comentário', ticket: 'solicitação', plan: 'plano', coupon: 'cupom', flag: 'recurso' };
 
+// Ações rápidas (Figma 4546:10367): menu com os atalhos mais usados; letras de atalho funcionam com o menu aberto.
+const QUICK: [string, string, typeof Plus, string, boolean?][] = [
+  ['Novo artigo', '/admin/biblioteca?novo=1', Plus, 'N'],
+  ['Montar edição', '/admin/edicoes', Newspaper, 'E'],
+  ['Responder chamado', '/admin/solicitacoes', LifeBuoy, 'R'],
+  ['Convidar pessoa', '/admin/equipe?convidar=1', UserRound, 'C'],
+  ['Registrar incidente', '/admin/integridade', AlertTriangle, 'I', true],
+];
+function QuickActions() {
+  const [open, setOpen] = useState(false);
+  const nav = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+      const hit = QUICK.find(([, , , k]) => k.toLowerCase() === e.key.toLowerCase());
+      if (hit && !(e.target instanceof HTMLInputElement)) { setOpen(false); nav(hit[1]); }
+    };
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', key); };
+  }, [open, nav]);
+  return (
+    <div ref={box} className="relative">
+      <button type="button" className="btn btn-ghost" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>Ações rápidas</button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-30 mt-2 grid w-72 rounded-xl border border-line bg-[#F8F4EA] p-1.5 shadow-lg">
+          {QUICK.map(([label, to, Icon, k, danger]) => (
+            <Link key={label} role="menuitem" to={to} onClick={() => setOpen(false)} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] no-underline hover:bg-[#EAE3D4] ${danger ? 'mt-1 border-t border-line text-[#7A1E2C]' : 'text-ink'}`}>
+              <Icon size={17} aria-hidden /><span className="flex-1">{label}</span><kbd className="font-sans text-xs text-muted">{k}</kbd>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OverviewHeaderActions() {
   return (
     <>
-      <Link to="/admin/jobs" className="btn btn-ghost">Ações rápidas</Link>
+      <QuickActions />
       <Link to="/admin/jobs" className="btn btn-primary">Rodar ingestão</Link>
     </>
   );

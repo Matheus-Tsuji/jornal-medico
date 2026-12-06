@@ -56,7 +56,7 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     requireRole(req, 'admin');
     const monthStart = `${nowIso().slice(0, 7)}-01`;
     const items = db.all<Record<string, unknown>>(
-      `SELECT u.id, u.email, u.display_name, u.role, u.status, u.verified_at, u.created_at,
+      `SELECT u.id, u.email, u.display_name, u.role, u.status, u.verified_at, u.created_at, u.staff_function,
          (SELECT COUNT(*) FROM editorial_reviews r WHERE r.reviewer_id = u.id AND r.created_at >= ?) AS reviews_month,
          (SELECT COUNT(*) FROM editorial_reviews r WHERE r.reviewer_id = u.id) AS reviews_total,
          (SELECT MAX(r.created_at) FROM editorial_reviews r WHERE r.reviewer_id = u.id) AS last_review_at,

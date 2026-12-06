@@ -1,12 +1,13 @@
 // Seção 02 — Editorial, copiada do Figma "Telas Jornal Médico (Copy Tsuji)", página Dashboard.
 // Layout fixo; só os dados mudam. Ação sem backend aparece desabilitada com o motivo, nunca finge que funcionou.
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type CongressDto } from '@jm/contracts';
 import { Drawer, toast } from './AdminShell';
 import { ChevronLeft, ChevronRight, Info, SlidersHorizontal, Archive, ArrowRight, Ban, CalendarDays, ChevronDown, Columns2, Copy, Download, ExternalLink, Eye, History, ListFilter, MoreVertical, Plus, Search, Send, Trash2, Upload } from 'lucide-react';
-import { api, fmtDateTime } from '../lib/api';
+import { api, ApiError, fmtDateTime, useTopics } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
 
 type Row = Record<string, string | number | null>;
@@ -44,11 +45,62 @@ function validation(r: Row): [string, string] {
 const Pill = ({ c }: { c: [string, string] }) => <span className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-medium whitespace-nowrap ${c[1]}`}>{c[0]}</span>;
 
 export function LibraryActions() {
+  const [params, setParams] = useSearchParams();
+  const [open, setOpen] = useState<'one' | 'many' | null>(params.has('novo') ? 'one' : null);
+  const close = () => { setOpen(null); if (params.has('novo')) setParams({}, { replace: true }); };
   return (
     <>
-      <button type="button" className="btn btn-ghost" disabled title={NOT_YET}><Upload size={16} aria-hidden /> Importar</button>
-      <button type="button" className="btn btn-primary" disabled title={NOT_YET}><Plus size={16} aria-hidden /> Novo artigo</button>
+      <button type="button" className="btn btn-ghost" onClick={() => setOpen('many')}><Upload size={16} aria-hidden /> Importar</button>
+      <button type="button" className="btn btn-primary" onClick={() => setOpen('one')}><Plus size={16} aria-hidden /> Novo artigo</button>
+      {open && <ImportArticles many={open === 'many'} onClose={close} />}
     </>
+  );
+}
+
+/** Novo artigo / Importar: PMIDs do PubMed entram na fila de análise como os da coleta (nada é publicado sem revisão). */
+function ImportArticles({ many, onClose }: { many: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const topics = useTopics();
+  const [ids, setIds] = useState('');
+  const [topic, setTopic] = useState('');
+  const [log, setLog] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    const list = [...new Set(ids.split(/[\s,;]+/).filter(Boolean))].slice(0, 50);
+    setBusy(true); setLog([]);
+    for (const pmid of list) {
+      try {
+        const r = await api<{ inserted: boolean; queued: boolean; title: string }>('/admin/articles/import', { method: 'POST', body: { pmid, topic } });
+        setLog((l) => [...l, `${pmid}: ${r.inserted ? 'importado' : 'já estava na biblioteca'}${r.queued ? ', na fila de análise' : ''} · ${r.title}`]);
+      } catch (e) { setLog((l) => [...l, `${pmid}: ${(e as ApiError).message}`]); }
+    }
+    setBusy(false);
+    void qc.invalidateQueries({ queryKey: ['admin'] });
+  };
+  const opts = (topics.data ?? []).filter((t) => t.enabled && t.level !== 'tema');
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-labelledby="novo-artigo-t" className="admin-light text-ink fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <form className="grid w-[min(520px,100%)] gap-4 rounded-xl bg-[#F8F4EA] p-6 text-left shadow-xl" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+        <div><h2 id="novo-artigo-t" className="m-0 font-serif text-2xl font-semibold">{many ? 'Importar artigos' : 'Novo artigo'}</h2><p className="m-0 mt-1 text-sm text-muted">Busca no PubMed e coloca na fila de análise. A publicação continua dependendo da revisão médica.</p></div>
+        <label className="grid gap-1 text-sm font-semibold">{many ? 'PMIDs (um por linha ou separados por vírgula, até 50)' : 'PMID'}
+          {many ? <textarea required rows={4} value={ids} onChange={(e) => setIds(e.target.value)} className="input font-normal" placeholder="43055209, 41234567" />
+            : <input required inputMode="numeric" pattern="\d{1,9}" value={ids} onChange={(e) => setIds(e.target.value)} className="input font-normal" placeholder="43055209" />}
+        </label>
+        <label className="grid gap-1 text-sm font-semibold">Tema
+          <select required value={topic} onChange={(e) => setTopic(e.target.value)} className="input font-normal">
+            <option value="">Escolha a área ou especialidade</option>
+            {opts.map((t) => <option key={t.slug} value={t.slug}>{t.level === 'subarea' ? `— ${t.label}` : t.label}</option>)}
+          </select>
+        </label>
+        {log.length > 0 && <ul className="m-0 grid max-h-40 list-none gap-1 overflow-y-auto rounded-md bg-surface p-3 text-sm">{log.map((l) => <li key={l}>{l}</li>)}</ul>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>{log.length ? 'Fechar' : 'Cancelar'}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Importando…' : many ? 'Importar' : 'Importar artigo'}</button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+
   );
 }
 
