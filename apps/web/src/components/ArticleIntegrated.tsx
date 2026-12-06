@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { designLabels, type ArticleCard, type ArticleDetail, type DeepDive, type EvidenceResultDto } from '@jm/contracts';
 import { fmtCi, fmtNum, fmtVal } from '../lib/api';
-import { ScopeDiagram } from './DeepDiagrams';
+import { ConfoundingDiagram, ScopeDiagram } from './DeepDiagrams';
 
 type An = NonNullable<ArticleDetail['analysis']>;
 
@@ -224,6 +224,7 @@ export default function ArticleIntegrated({ a, an, deep }: { a: ArticleDetail; a
   const m = deep?.measure;
   return (
     <div className="mt-2">
+      <HowToRead an={an} />
       <Block id="contexto" title="O artigo explicado">
         <div className="grid gap-x-10 gap-y-2 sm:grid-cols-2">
           <div><H3>Contexto</H3><Para v={an.context} /></div>
@@ -250,7 +251,9 @@ export default function ArticleIntegrated({ a, an, deep }: { a: ArticleDetail; a
         ]} />
         <H3>Relatado pelos autores</H3><Para v={an.methods} />
         {(b?.methodSummary || deep?.sections.metodologia.paragraphs[0]) && <><H3>Explicação metodológica do INDI</H3><Para v={b?.methodSummary ?? deep?.sections.metodologia.paragraphs[0]} /></>}
+        <div className="mt-8"><ConfoundingDiagram c={b?.confounding ?? null} design={an.studyDesign} /></div>
       </Block>
+      <Transparency an={an} />
 
       <Block id="resultados" title="Resultados e interpretação estatística">
         {m && (
@@ -275,18 +278,16 @@ export default function ArticleIntegrated({ a, an, deep }: { a: ArticleDetail; a
       </Block>
 
       <Block id="importancia" title="Fundamentação epidemiológica">
-        <H3>Aplicabilidade e alcance dos resultados</H3><Para v={an.applicability ?? an.clinicalImplications} />
+        <Applicability an={an} />
         <H3>Comparabilidade entre populações</H3>
         <p className="m-0 text-sm text-muted">Diagrama conceitual · as camadas representam recortes de população, não proporções.</p>
         <ScopeDiagram scope={b?.scope ?? null} population={an.population.description} />
         <section id="limitacoes" aria-labelledby="limitacoes-t" className="scroll-mt-20">
-          <H4><span id="limitacoes-t">Limitações, vieses e conflitos</span></H4>
+          <H4><span id="limitacoes-t">Limitações e vieses</span></H4>
           {an.limitations.length ? <ul className="m-0 grid list-none gap-2 p-0">{an.limitations.map((l) => <li key={l}>• {l}</li>)}</ul> : <Missing />}
           <div className="mt-4"><FactTable rows={[
             ['Risco de viés', an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale : 'Não avaliado formalmente.'],
             ['Avaliação do INDI', 'Não avaliada independentemente.'],
-            ['Financiamento', an.funding],
-            ['Conflitos', an.conflictsOfInterest],
           ]} /></div>
         </section>
         <H3>Precisão e certeza da evidência</H3>
@@ -325,5 +326,76 @@ function ResultsByContext({ results }: { results: EvidenceResultDto[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Painel recolhível dos quadros 14.1 (Transparência, Aplicabilidade). */
+function Panel({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+  return (
+    <details open className="group mt-8 rounded-xl bg-[#e8e0cf] p-6 dark:bg-surface">
+      <summary className="flex cursor-pointer list-none items-start justify-between gap-4">
+        <span><span className="block font-serif text-2xl font-semibold">{title}</span><span className="mt-1 block text-sm text-muted">{sub}</span></span>
+        <span className="shrink-0 text-sm font-semibold text-primary"><span className="group-open:hidden">Expandir</span><span className="hidden group-open:inline">Recolher</span></span>
+      </summary>
+      <div className="mt-5">{children}</div>
+    </details>
+  );
+}
+const Tile = ({ kicker, children }: { kicker: string; children: ReactNode }) => (
+  <div className="rounded-lg bg-[#fbf8f1] p-4 dark:bg-paper"><p className="m-0 mb-2 text-sm font-semibold text-primary">{kicker}</p>{children}</div>
+);
+
+/** Figma 14.1 · Interpretação: quatro chaves de leitura montadas só com o que a análise informa. */
+function HowToRead({ an }: { an: An }) {
+  const ratio = an.results.filter((r) => r.confidenceInterval);
+  const crosses = ratio.some((r) => { const n = r.measureKind === 'ratio' ? 1 : 0; return r.confidenceInterval!.lower <= n && r.confidenceInterval!.upper >= n; });
+  const cards: [string, string, string][] = [
+    ['01 · Precisão', !ratio.length ? 'Sem intervalos' : crosses ? 'Intervalos amplos' : 'Leia o intervalo',
+      !ratio.length ? 'O material não traz intervalos de confiança estruturados.' : crosses ? 'Em resultados incertos, os dados admitem efeitos menores ou maiores. Leia o ponto junto ao intervalo.' : 'O ponto é a melhor estimativa; o intervalo mostra a faixa compatível com os dados.'],
+    ['02 · Risco de viés', an.riskOfBias.status === 'preliminary_signals' ? 'Sinais preliminares' : 'Métodos a conferir',
+      an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale ?? 'Sinais apontados na análise.' : 'Julgamentos detalhados não consultados. Nenhum desenho garante, sozinho, baixo risco de viés.'],
+    ['03 · Aplicabilidade', 'Contexto específico', an.population.description ? `${an.population.description} Não equivale automaticamente a outras populações.` : 'População não descrita no material disponível.'],
+    ['04 · Limite da síntese', an.inputScope === 'full_text' ? 'Baseada no texto integral' : 'Baseada no resumo',
+      an.inputScope === 'full_text' ? 'Materiais suplementares podem trazer detalhes que não entraram aqui.' : 'Texto integral não analisado. Informação ausente aqui pode existir na publicação completa.'],
+  ];
+  return (
+    <section aria-labelledby="como-ler" className="mt-10">
+      <h2 id="como-ler" className="m-0 mb-4 font-serif text-3xl font-semibold">Como ler estes resultados</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {cards.map(([k, t, d]) => <div key={k} className="rounded-lg bg-[#fbf8f1] p-5 dark:bg-surface"><p className="m-0 font-semibold text-primary">{k}</p><p className="m-0 mt-3 font-serif text-xl font-semibold">{t}</p><p className="m-0 mt-2 text-sm text-muted">{d}</p></div>)}
+      </div>
+      <p className="m-0 mt-3 text-sm text-muted">Certeza informada pelos autores, por desfecho. Sem nota única de qualidade.</p>
+    </section>
+  );
+}
+
+/** Figma 14.1 · Transparência: financiamento e conflitos, com o aviso de que ausência não é declaração. */
+function Transparency({ an }: { an: An }) {
+  const absent = 'Ausência de informação não equivale à declaração de ausência.';
+  return (
+    <Panel title="Financiamento e conflitos de interesse" sub="Declarações disponíveis e o que ainda exige conferência.">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Tile kicker="FINANCIAMENTO"><p className="m-0 text-lg font-semibold">{an.funding ?? 'Não informado no material consultado.'}</p>{!an.funding && <p className="m-0 mt-3 text-sm text-muted">{absent}</p>}</Tile>
+        <Tile kicker="CONFLITOS DE INTERESSE"><p className="m-0 text-lg font-semibold">{an.conflictsOfInterest ?? 'Não informados no material consultado.'}</p>{!an.conflictsOfInterest && <p className="m-0 mt-3 text-sm text-muted">{absent}</p>}</Tile>
+      </div>
+      <p className="m-0 mt-4 text-sm text-muted">As declarações ajudam a contextualizar a leitura; não determinam, isoladamente, o risco de viés.</p>
+    </Panel>
+  );
+}
+
+/** Figma 14.1 · Aplicabilidade: quem foi estudado, em qual contexto e o que conferir antes de extrapolar. */
+function Applicability({ an }: { an: An }) {
+  const ctx = [an.interventionOrExposure, an.comparator && `vs ${an.comparator}`, an.population.followUp && `seguimento: ${an.population.followUp}`].filter(Boolean).join(' · ');
+  return (
+    <Panel title="A quem estes resultados se referem?" sub="População, contexto e limites para extrapolar a comparação.">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Tile kicker="01 · Quem foi estudado"><p className="m-0 text-sm">{an.population.description ?? 'Não descrito no material consultado.'}</p></Tile>
+        <Tile kicker="02 · Em qual contexto"><p className="m-0 text-sm">{ctx || 'Não descrito no material consultado.'}</p></Tile>
+        <Tile kicker="03 · Antes de extrapolar"><p className="m-0 text-sm">Comparar população, intervenção, cuidado habitual e seguimento com o contexto de interesse.</p></Tile>
+      </div>
+      <p className="m-0 mt-5 font-semibold">Alcance dos resultados</p>
+      <Para v={an.applicability ?? an.clinicalImplications} />
+      <p className="m-0 mt-4 text-xs text-muted">Mapa de leitura do INDI · Não constitui recomendação de conduta nem uma classificação automática de aplicabilidade.</p>
+    </Panel>
   );
 }

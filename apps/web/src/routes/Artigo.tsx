@@ -320,7 +320,7 @@ export default function Artigo() {
               {an.limitations.length
                 ? <p className="m-0 leading-relaxed">{an.limitations.slice(0, 3).join(' ')}</p>
                 : <Missing>Limitações não informadas no material disponível.</Missing>}
-              {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-xs font-semibold">Ver limitações, vieses e conflitos ↓</a>}
+              {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-xs font-semibold">Ver limitações e vieses ↓</a>}
             </div>}
           </section>
 
