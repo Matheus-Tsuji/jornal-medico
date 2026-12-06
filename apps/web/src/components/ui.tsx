@@ -48,14 +48,9 @@ export function DemoBanner() {
   );
 }
 
-export function StatusChips({ a }: { a: Pick<ArticleCard, 'isDemo' | 'reviewStatus' | 'retractionStatus'> & Partial<Pick<ArticleCard, 'evidence' | 'journalQualis'>> & { accessStatus?: string } }) {
+export function StatusChips({ a }: { a: Pick<ArticleCard, 'isDemo' | 'reviewStatus' | 'retractionStatus'> & Partial<Pick<ArticleCard, 'evidence'>> & { accessStatus?: string } }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {a.journalQualis && (
-        <span className="chip" title={`Qualis CAPES ${a.journalQualis.cycle} da revista. Classifica a revista, não o estudo.`}>
-          <span className="sr-only">Classificação da revista: </span>Qualis {a.journalQualis.stratum}
-        </span>
-      )}
       {a.retractionStatus === 'retracted' && <span className="chip chip-danger"><AlertTriangle size={12} aria-hidden /> Retratado</span>}
       {a.isDemo && <span className="chip chip-demo">Fictício · demonstração</span>}
       {a.reviewStatus === 'corrected' && <span className="chip chip-demo">Corrigido</span>}

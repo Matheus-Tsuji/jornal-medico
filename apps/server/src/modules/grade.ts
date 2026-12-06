@@ -95,10 +95,10 @@ export function scoreAnalyses(db: Db, analysisIds: string[]): Map<string, Scored
   }));
 }
 
-/** Melhor primeiro: nota do estudo, depois Qualis da revista (sem Qualis por último), depois prioridade editorial. */
+/** Melhor primeiro: nota do estudo, depois prioridade editorial (o Qualis não é mais usado). */
 export function byBestEvidence(a: Scored, b: Scored): number {
   // 'A1' < 'A2' < … < 'C3' e 'A1' < … < 'B4' < 'C' em ordem de texto.
-  return a.grade.localeCompare(b.grade) || (a.qualis?.stratum ?? 'Z').localeCompare(b.qualis?.stratum ?? 'Z') || b.priority - a.priority;
+  return a.grade.localeCompare(b.grade) || b.priority - a.priority;
 }
 
 /** IDs de análise ordenados do mais bem avaliado para o menos. */

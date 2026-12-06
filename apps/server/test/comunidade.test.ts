@@ -27,5 +27,14 @@ describe('comunidade', () => {
     const t = db.get<{ slug: string }>('SELECT t.slug FROM article_topics x JOIN topics t ON t.id = x.topic_id JOIN articles a ON a.id = x.article_id WHERE a.slug = ?', slug);
     if (t) expect((await app.inject({ url: `/api/v1/community/feed?tab=recentes&topic=${t.slug}` })).json().items).toHaveLength(2);
     expect((await app.inject({ url: '/api/v1/community/feed?topic=nao-existe' })).json().items).toHaveLength(0);
+    // Seu espaço: B acompanha a conversa em que respondeu; A abriu as duas; sem login, nada; quem B segue.
+    expect((await app.inject({ url: '/api/v1/community/feed?tab=recentes&view=acompanhando', cookies: b })).json().items.map((p: { id: string }) => p.id)).toEqual([c1.id]);
+    expect((await app.inject({ url: '/api/v1/community/feed?tab=recentes&view=minhas', cookies: a })).json().items).toHaveLength(2);
+    expect((await app.inject({ url: '/api/v1/community/feed?view=minhas' })).json().items).toHaveLength(0);
+    const aId = (await app.inject({ url: '/api/v1/session', cookies: a })).json().user.id as string;
+    db.run('UPDATE users SET profile_public = 1 WHERE id = ?', aId);
+    await app.inject({ method: 'PUT', url: `/api/v1/profiles/${aId}/follow`, headers: H, cookies: b });
+    expect((await app.inject({ url: '/api/v1/community/feed?tab=recentes&view=sigo', cookies: b })).json().items).toHaveLength(2);
+    expect((await app.inject({ url: '/api/v1/community/feed?view=x' })).statusCode).toBe(400);
   });
 });

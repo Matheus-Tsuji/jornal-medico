@@ -351,14 +351,6 @@ export default function Artigo() {
               {a.doi && <div><dt className="inline text-muted">DOI: </dt><dd className="inline"><a className="link" href={`https://doi.org/${a.doi}`} target="_blank" rel="noopener noreferrer">{a.doi}</a></dd></div>}
               {a.pmid && <div><dt className="inline text-muted">PMID: </dt><dd className="inline">{a.pmid}</dd></div>}
               {a.pmcid && <div><dt className="inline text-muted">PMCID: </dt><dd className="inline">{a.pmcid}</dd></div>}
-              <div>
-                <dt className="inline text-muted">Revista no Qualis CAPES: </dt>
-                <dd className="inline">
-                  {a.journalClassification
-                    ? <><strong>{a.journalClassification.stratum}</strong> ({a.journalClassification.cycle}, <a className="link" href={a.journalClassification.sourceUrl} target="_blank" rel="noopener noreferrer">Plataforma Sucupira</a>). Classifica a revista, não o estudo.</>
-                    : 'não encontrada na consulta 2021–2024'}
-                </dd>
-              </div>
             </dl>
             </div>
           </details>
@@ -388,7 +380,7 @@ export default function Artigo() {
               : a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
             <div className="mb-6">{a.pro ? <BiblioProfile a={a} /> : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-4 py-3">
-                <span><span className="block font-serif text-lg font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e Qualis da revista: análise bibliográfica do plano Pro.</span></span>
+                <span><span className="block font-serif text-lg font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação: análise bibliográfica do plano Pro.</span></span>
                 <Link to="/assinatura" className="btn btn-ghost no-underline"><Lock size={16} aria-hidden /> Ver o Pro</Link>
               </div>
             )}</div>

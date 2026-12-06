@@ -98,7 +98,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   // ---------- Comunidade (Figma 18): comentários principais de artigos publicados, com o artigo de contexto ----------
   app.get('/community/feed', async (req) => {
-    const { tab, topic } = z.object({ tab: z.enum(communityTabs).default('para-voce'), topic: z.string().max(80).optional() }).parse(req.query);
+    const { tab, topic, view } = z.object({ tab: z.enum(communityTabs).default('para-voce'), topic: z.string().max(80).optional(), view: z.enum(['acompanhando', 'minhas', 'sigo']).optional() }).parse(req.query);
     const viewer = req.user && !req.user.isGuest ? req.user.id : null;
     type PRow = { id: string; body: string; created_at: string; user_id: string | null; article_id: string; slug: string; display_name: string | null; profile_public: number | null; profile_details: string | null; avatar_updated_at: string | null; replies: number };
     const rows = db.all<PRow>(`SELECT c.id, c.body, c.created_at, c.user_id, c.article_id, a.slug, u.display_name, u.profile_public, u.profile_details, u.avatar_updated_at,
@@ -121,6 +121,13 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
         card: c,
       };
     });
+    if (view) { // Seu espaço: conversas em que comentou ou respondeu, as que abriu, ou de quem segue. Sem login, nenhuma.
+      const ids = new Set(!viewer ? [] : db.all<{ id: string }>(
+        view === 'acompanhando' ? "SELECT DISTINCT COALESCE(parent_id, id) AS id FROM article_comments WHERE user_id = ? AND status = 'visible'"
+          : view === 'minhas' ? "SELECT id FROM article_comments WHERE user_id = ? AND parent_id IS NULL AND status = 'visible'"
+            : "SELECT c.id FROM article_comments c JOIN user_follows f ON f.followed_id = c.user_id WHERE f.follower_id = ? AND c.parent_id IS NULL AND c.status = 'visible'", viewer).map((x) => x.id));
+      posts = posts.filter((p) => ids.has(p.post.id));
+    }
     if (tab === 'sem-resposta') posts = posts.filter((p) => p.post.replies === 0);
     if (topic) { // tópico e seus subtópicos (uma área inclui as especialidades dela)
       const within = new Set(db.all<{ slug: string }>('SELECT slug FROM topics WHERE slug = ? OR parent_id = (SELECT id FROM topics WHERE slug = ?)', topic, topic).map((x) => x.slug));

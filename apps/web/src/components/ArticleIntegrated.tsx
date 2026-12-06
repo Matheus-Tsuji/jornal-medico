@@ -184,7 +184,6 @@ const BiblioRow = ({ k, v, src }: { k: string; v: ReactNode; src: string }) => (
 export type BiblioSource = Pick<ArticleCard, 'journal' | 'sourceName' | 'doi' | 'pmid' | 'pmcid' | 'retractionStatus'> & { journalQualis?: ArticleCard['journalQualis']; journalClassification?: ArticleDetail['journalClassification'] };
 
 export function BiblioProfile({ a, compact = false }: { a: BiblioSource; compact?: boolean }) {
-  const qualis = a.journalClassification ?? a.journalQualis;
   const toCheck = <span className="text-muted">A verificar</span>;
   const ref = useRef<HTMLDialogElement>(null);
   return (
@@ -205,7 +204,7 @@ export function BiblioProfile({ a, compact = false }: { a: BiblioSource; compact
             <p className="m-0 text-xs font-semibold tracking-wide text-primary uppercase">Periódico</p>
             <p className="m-0 mt-1 font-serif text-2xl font-semibold">{a.journal ?? a.sourceName}</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {([['Qualis CAPES', qualis ? `${qualis.stratum}${qualis.cycle ? ` (${qualis.cycle})` : ''}` : 'Não classificado', 'Sucupira'], ['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, src]) => (
+              {([['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, src]) => (
                 <div key={k} className="rounded-md bg-line/40 p-3"><p className="m-0 flex justify-between text-sm font-semibold">{k}<span className="text-xs font-normal text-primary">{src}</span></p><p className="m-0 mt-1 text-lg font-semibold text-primary">{v}</p></div>
               ))}
             </div>

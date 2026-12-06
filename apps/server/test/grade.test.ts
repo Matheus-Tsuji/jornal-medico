@@ -17,11 +17,11 @@ describe('força da evidência', () => {
     expect(gradeEvidence({ ...base, retracted: true }).grade).toBe('C3');
     expect(gradeEvidence(base).reasons[0]).toMatch(/Ensaio clínico randomizado/);
   });
-  it('ordena por nota, depois Qualis (sem Qualis por último), depois prioridade', () => {
+  it('ordena por nota, depois prioridade; o Qualis não conta', () => {
     const s = (grade: string, stratum: string | null, priority = 0) => ({ grade, reasons: [], qualis: stratum ? { stratum, cycle: '' } : null, priority }) as never;
     const list = [s('B1', 'A1'), s('A2', null), s('A2', 'B1'), s('A2', 'A4'), s('A2', 'A4', 0.9)];
     expect(list.sort(byBestEvidence).map((x: { grade: string; qualis: { stratum: string } | null; priority: number }) => `${x.grade}/${x.qualis?.stratum ?? '-'}/${x.priority}`))
-      .toEqual(['A2/A4/0.9', 'A2/A4/0', 'A2/B1/0', 'A2/-/0', 'B1/A1/0']);
+      .toEqual(['A2/A4/0.9', 'A2/-/0', 'A2/B1/0', 'A2/A4/0', 'B1/A1/0']);
   });
 });
 
