@@ -353,6 +353,32 @@ export function articleDetail(db: Db, slug: string, opts: { userId?: string | nu
 }
 
 /** Prévia de edição montada na hora (não gravada nem publicada) com as análises reais visíveis mais recentes. */
+/**
+ * Completa cada seção da capa até `target` estudos com outras análises visíveis do mesmo tema (e subtemas),
+ * mais recentes primeiro, sem repetir o que já está na capa. Só lê o que já é visível; não inventa nada.
+ */
+export function fillSections(db: Db, e: EditionDto, userId: string | null, target = 3): EditionDto {
+  const used = new Set([e.headline, ...e.secondary, ...e.sections.flatMap((x) => x.items)].filter(Boolean).map((c) => c!.id)); // id do artigo
+  const v = visibility(db, userId);
+  const one = oneVisiblePerArticle(db, v);
+  const sections = e.sections.map((sec) => {
+    const need = target - sec.items.length;
+    if (need <= 0 || sec.topic.slug === 'geral') return sec;
+    const rows = db.all<{ id: string; article_id: string }>(
+      `SELECT a.id, a.article_id FROM analyses a JOIN articles ar ON ar.id = a.article_id
+        WHERE ${v.sql} AND ${one.sql} AND ar.retraction_status <> 'retracted'
+          AND EXISTS (SELECT 1 FROM article_topics at JOIN topics t ON t.id = at.topic_id
+                       WHERE at.article_id = a.article_id AND (t.slug = ? OR t.parent_id = (SELECT id FROM topics WHERE slug = ?)))
+        ORDER BY a.created_at DESC LIMIT 40`,
+      ...v.params, ...one.params, sec.topic.slug, sec.topic.slug,
+    ).filter((r) => !used.has(r.article_id)).slice(0, need);
+    rows.forEach((r) => used.add(r.article_id));
+    const ids = rows.map((r) => r.id);
+    return ids.length ? { ...sec, items: [...sec.items, ...cards(db, ids, userId)] } : sec;
+  });
+  return { ...e, sections };
+}
+
 export function previewEdition(db: Db, userId: string | null, today: string): EditionDto | null {
   const v = visibility(db);
   const since = new Date(Date.now() - 14 * 86_400_000).toISOString();

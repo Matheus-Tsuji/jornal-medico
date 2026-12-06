@@ -10,7 +10,7 @@ import { createGuest, loginWithPassword, registerWithPassword, requestCode, requ
 import { listMonitor } from '../modules/monitor.ts';
 import { entitled } from '../modules/billing.ts';
 import { readAccess, requirePro } from '../modules/plan.ts';
-import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDto, editionList, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
+import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDto, editionList, fillSections, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
 import { recommend } from '../modules/ranking.ts';
 import { aiReady, explainFeedback, generateDeepDive, readDeepDive } from '../ai/deepdive.ts';
 import { openAiProvider } from '../ai/provider.ts';
@@ -149,10 +149,10 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
     // Prévia de IA ligada e sem edição revisada de hoje: mostra a prévia (rotulada) em vez de uma edição antiga.
     if (flag(db, 'real_content') && flag(db, 'ai_preview', userId) && (!e || e.edition_date !== today)) {
       const p = previewEdition(db, userId, today);
-      if (p) return { edition: { ...p, forYou: recommendations } };
+      if (p) return { edition: { ...fillSections(db, p, userId), forYou: recommendations } };
     }
     if (!e) return { edition: null };
-    return { edition: { ...editionDto(db, e, userId, cardsById), forYou: recommendations } };
+    return { edition: { ...fillSections(db, editionDto(db, e, userId, cardsById), userId), forYou: recommendations } };
   });
   app.get('/editions', async () => ({ items: editionList(db) }));
   app.get('/editions/:date', async (req) => {
