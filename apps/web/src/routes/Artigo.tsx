@@ -119,13 +119,21 @@ function TextMarks({ a }: { a: ArticleDetail }) {
     const compute = () => {
       const first = new Map<string, Range>();
       const all: Range[] = [];
+      // O trecho pode cruzar negrito, links e parágrafos: compara sem espaços e mapeia cada letra de volta ao seu nó.
       for (const root of roots) {
+        let flat = '';
+        const at: [Node, number][] = [];
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           const txt = n.textContent ?? '';
-          for (const m of items) {
-            let i = txt.indexOf(m.quote);
-            while (i >= 0) { const rg = new Range(); rg.setStart(n, i); rg.setEnd(n, i + m.quote.length); all.push(rg); if (!first.has(m.id)) first.set(m.id, rg); i = txt.indexOf(m.quote, i + m.quote.length); }
+          for (let k = 0; k < txt.length; k++) if (!/\s/.test(txt[k]!)) { flat += txt[k]; at.push([n, k]); }
+        }
+        for (const m of items) {
+          const needle = m.quote.replace(/\s+/g, '');
+          if (!needle) continue;
+          for (let i = flat.indexOf(needle); i >= 0; i = flat.indexOf(needle, i + needle.length)) {
+            const [sn, so] = at[i]!; const [en, eo] = at[i + needle.length - 1]!;
+            const rg = new Range(); rg.setStart(sn, so); rg.setEnd(en, eo + 1); all.push(rg); if (!first.has(m.id)) first.set(m.id, rg);
           }
         }
       }
@@ -301,7 +309,7 @@ export default function Artigo() {
   ];
 
   return (
-    <article className="mx-auto max-w-6xl px-4 pb-10">
+    <article data-marcavel className="mx-auto max-w-6xl px-4 pb-10">
       <NoticeSequence items={notices} />
       <nav aria-label="Trilha" className="scroll-x py-3 text-sm text-muted">
         <ol className="m-0 flex list-none gap-1.5 p-0 whitespace-nowrap">
@@ -372,7 +380,7 @@ export default function Artigo() {
           )}
 
           {/* Camada 1: leitura rápida */}
-          <section aria-labelledby="rapida" data-marcavel className="scroll-mt-20 pt-2">
+          <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
             {an && an.results.some((r) => r.measureKind === 'ratio' && r.confidenceInterval && r.estimate !== null)
@@ -412,7 +420,7 @@ export default function Artigo() {
           )}
 
           {/* Camada 2 · Compreensão Científica Integrada (Figma canvas 14 · 10.9 V3.0). */}
-          {an && !prefs.quick && <div id="texto-artigo" data-marcavel><ArticleIntegrated a={a} an={an} deep={deep} /></div>}
+          {an && !prefs.quick && <div id="texto-artigo"><ArticleIntegrated a={a} an={an} deep={deep} /></div>}
           {an && prefs.quick && <p className="rule-top mt-6 pt-4 text-sm text-muted">Modo leitura rápida ativo. Recarregue a página para ver a análise aprofundada.</p>}
           {a.reviewStatus === 'ai_unreviewed' && (
             <p className="m-0 mt-6 border-l-2 border-warning bg-warning-soft px-3 py-2 text-xs text-warning">
