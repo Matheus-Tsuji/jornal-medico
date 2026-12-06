@@ -97,6 +97,48 @@ function ForestPlot({ results }: { results: EvidenceResultDto[] }) {
   );
 }
 
+/** Figma 14.1 · "Principais resultados": um desfecho por linha, com barra do intervalo, estimativa grande e leitura curta.
+ *  Só medidas de razão com IC (a linha 1 é "sem diferença"); a certeza por desfecho só aparece se vier do estudo. */
+export function MainResults({ results }: { results: EvidenceResultDto[] }) {
+  const rows = results.filter((r) => r.estimate !== null && r.confidenceInterval && r.measureKind === 'ratio' && r.confidenceInterval.lower > 0).slice(0, 6);
+  if (!rows.length) return null;
+  const vals = rows.flatMap((r) => [r.confidenceInterval!.lower, r.confidenceInterval!.upper]).concat(1);
+  const lo = Math.log(Math.min(...vals)), hi = Math.log(Math.max(...vals));
+  const pad = (hi - lo) * 0.08 || 0.2;
+  const x = (v: number) => ((Math.log(v) - lo + pad) / (hi - lo + 2 * pad)) * 100;
+  const reading = (r: EvidenceResultDto) => r.confidenceInterval!.lower > 1 ? 'Possível aumento' : r.confidenceInterval!.upper < 1 ? 'Possível redução' : 'Efeito permanece incerto';
+  return (
+    <section aria-labelledby="principais" className="mb-5 rounded-lg bg-surface p-5">
+      <h3 id="principais" className="m-0 font-serif text-2xl font-semibold">Principais resultados</h3>
+      <div className="mt-3 hidden grid-cols-[minmax(0,11rem)_minmax(0,1fr)_6.5rem_6rem] gap-4 border-b border-line pb-1 text-[0.65rem] font-semibold tracking-wide text-muted uppercase sm:grid">
+        <span>Desfecho / base</span><span>Estimativa e incerteza</span><span>{rows[0]!.measure ?? 'Medida'} · IC {fmtNum(rows[0]!.confidenceInterval!.level)}%</span><span>Certeza</span>
+      </div>
+      <ul className="m-0 grid list-none p-0" role="list">
+        {rows.map((r) => (
+          <li key={r.id} className="grid items-center gap-x-4 gap-y-2 border-b border-line py-4 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_6.5rem_6rem]">
+            <div className="grid gap-0.5">
+              <p className="m-0 text-sm font-semibold">{r.outcome}</p>
+              {r.sampleSize && <p className="m-0 text-xs text-muted">{r.sampleSize.toLocaleString('pt-BR')} participantes</p>}
+              <p className="m-0 text-xs text-muted">{reading(r)}</p>
+            </div>
+            <div className="relative h-5" aria-hidden>
+              <span className="absolute inset-y-[-0.5rem] border-l border-dashed border-muted/70" style={{ left: `${x(1)}%` }} />
+              <span className="absolute top-1/2 h-px -translate-y-1/2 bg-primary" style={{ left: `${x(r.confidenceInterval!.lower)}%`, width: `${x(r.confidenceInterval!.upper) - x(r.confidenceInterval!.lower)}%` }} />
+              <span className="absolute top-1/2 h-2.5 -translate-y-1/2 border-l border-primary" style={{ left: `${x(r.confidenceInterval!.lower)}%` }} />
+              <span className="absolute top-1/2 h-2.5 -translate-y-1/2 border-l border-primary" style={{ left: `${x(r.confidenceInterval!.upper)}%` }} />
+              <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary" style={{ left: `${x(r.estimate!)}%` }} />
+            </div>
+            <p className="tnum m-0"><span className="block font-serif text-3xl font-semibold">{fmtVal(r.estimate, r.estimateRaw)}</span><span className="text-xs text-muted">{fmtNum(r.confidenceInterval!.lower)}–{fmtNum(r.confidenceInterval!.upper)}</span></p>
+            <p className="m-0 text-xs text-muted">Não informada</p>
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 mt-3 text-xs text-muted">Escala logarítmica · Ponto = estimativa · Barra = intervalo de confiança · Linha tracejada = 1 (sem diferença). Certeza por desfecho aparece quando o estudo a informa.</p>
+      <a href="#resultados" className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-primary">Ver resultados completos e medidas adicionais ↓</a>
+    </section>
+  );
+}
+
 /** "Anatomia do resultado": escolha um desfecho e veja medida, estimativa e limites do intervalo. */
 function ResultAnatomy({ results }: { results: EvidenceResultDto[] }) {
   const rows = results.filter((r) => r.estimate !== null);

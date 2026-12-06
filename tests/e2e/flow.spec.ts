@@ -47,13 +47,11 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
   await page.goto('/artigos/demo-001');
   await expect(page.getByRole('heading', { name: 'Leitura rápida' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Nesta análise' })).toHaveCount(0); // índice removido a pedido (2026-11-19)
-  const mainResult = page.getByRole('region', { name: 'Resultado geral' });
-  await expect(mainResult.getByText('Desfecho', { exact: true })).toBeVisible();
-  const metrics = mainResult.getByRole('table', { name: 'Dados do resultado geral' });
-  await expect(metrics.getByRole('columnheader')).toHaveText(['HR', 'IC 95%', 'p-valor']);
-  await expect(metrics).toContainText('0,64 a 0,95');
+  // Figma 14.1: "Principais resultados" (um desfecho por linha, estimativa e IC) no lugar do resultado geral único.
+  const main = page.getByRole('region', { name: 'Principais resultados' });
+  await expect(main.getByText('0,78', { exact: true })).toBeVisible();
+  await expect(main).toContainText('0,64–0,95');
   await expect(page.getByRole('table', { name: /Pergunta do estudo no formato/ })).toHaveCount(0);
-  await expect(mainResult.getByRole('table')).toHaveCount(1);
   await page.getByRole('link', { name: 'Ver limitações, vieses e conflitos' }).click();
   await expect(page).toHaveURL(/#limitacoes$/);
   await expect(page.getByRole('heading', { name: 'Limitações, vieses e conflitos' })).toBeInViewport();

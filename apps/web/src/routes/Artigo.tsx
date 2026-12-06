@@ -9,7 +9,7 @@ import { ErrorState, KeyResultPanel, Loading } from '../components/ui';
 import { NoticeSequence, type SequenceNotice } from '../components/EditorialNotice';
 import { abntReference } from '../lib/abnt';
 import Comments from '../components/Comments';
-import ArticleIntegrated, { BiblioProfile } from '../components/ArticleIntegrated';
+import ArticleIntegrated, { BiblioProfile, MainResults } from '../components/ArticleIntegrated';
 
 const Missing = ({ children = 'Não informado no material disponível ou não se aplica a esse desenho de estudo.' }: { children?: ReactNode }) => <p className="m-0 text-muted italic">{children}</p>;
 
@@ -306,7 +306,9 @@ export default function Artigo() {
           <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
-            {a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
+            {an && an.results.some((r) => r.measureKind === 'ratio' && r.confidenceInterval && r.estimate !== null)
+              ? <MainResults results={an.results} />
+              : a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
             <div className="mb-6">{a.pro ? <BiblioProfile a={a} /> : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-4 py-3">
                 <span><span className="block font-serif text-lg font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e Qualis da revista: análise bibliográfica do plano Pro.</span></span>
