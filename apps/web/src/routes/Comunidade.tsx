@@ -1,8 +1,9 @@
 // Comunidade (Figma 18.1 · Conversas em cartas): cada carta mostra quem comentou, o artigo de contexto e o comentário.
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import type { CommunityFeed } from '@jm/contracts';
 import { api, useMe, useTopics } from '../lib/api';
 import { Loading } from '../components/ui';
@@ -20,45 +21,54 @@ function ago(iso: string) {
 
 export default function Comunidade() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('para-voce');
+  const [topic, setTopic] = useState('');
   const me = useMe();
   const topics = useTopics();
-  const q = useQuery({ queryKey: ['community', tab, me.data?.id ?? 'anon'], queryFn: () => api<CommunityFeed>(`/community/feed?tab=${tab}`) });
+  const q = useQuery({ queryKey: ['community', tab, topic, me.data?.id ?? 'anon'], queryFn: () => api<CommunityFeed>(`/community/feed?tab=${tab}${topic ? `&topic=${topic}` : ''}`) });
   const areas = (topics.data ?? []).filter((t) => t.level === 'area' && t.enabled);
   const d = q.data;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-5 px-4 py-8">
-      <h1 className="m-0 font-serif text-3xl font-bold">Comunidade</h1>
-      <div className="flex flex-wrap items-center gap-3 lg:pl-[13.5rem]">
-        <div role="tablist" aria-label="Conversas" className="flex flex-1 flex-wrap gap-1">
-          {TABS.map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`min-h-10 rounded-lg px-6 text-sm font-semibold ${tab === k ? 'bg-[#fbf8f1] text-ink shadow-sm' : 'bg-transparent text-ink/80'}`}>{label}</button>
-          ))}
-        </div>
+    <div className="mx-auto grid max-w-6xl gap-5 px-4 py-6 md:py-8">
+      <div className="flex items-center gap-3">
+        <h1 className="m-0 flex-1 font-serif text-3xl font-bold">Comunidade</h1>
         <Link to="/busca" className="btn btn-ghost !min-h-10 !px-3 no-underline" aria-label="Buscar artigos"><Search size={16} aria-hidden /></Link>
-        <Link to="/jornal" className="btn btn-primary !min-h-10 no-underline" title="Escolha um artigo e comente para abrir uma conversa">Iniciar conversa</Link>
+        <span className="max-md:hidden"><Link to="/jornal" className="btn btn-primary !min-h-10 no-underline" title="Escolha um artigo e comente para abrir uma conversa">Iniciar conversa</Link></span>
+      </div>
+      {/* Celular (Figma 18.1 · mobile): tópico num seletor e atalho para o seu espaço. */}
+      <div className="flex gap-2 md:hidden">
+        <select aria-label="Tópico" className="input !min-h-11 flex-1" value={topic} onChange={(e) => setTopic(e.target.value)}>
+          <option value="">Todos os tópicos</option>
+          {areas.map((a) => <option key={a.slug} value={a.slug}>{a.label}</option>)}
+        </select>
+        <Link to="/perfil" className="btn btn-ghost !min-h-11 no-underline">Meu espaço</Link>
+      </div>
+      <div role="tablist" aria-label="Conversas" className="grid grid-cols-3 gap-1 md:flex lg:pl-[13.5rem]">
+        {TABS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`min-h-10 rounded-lg px-2 text-sm font-semibold md:flex-1 md:px-6 ${tab === k ? 'bg-surface text-ink shadow-sm' : 'bg-transparent text-ink/80'}`}>{label}</button>
+        ))}
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[12.5rem_minmax(0,1fr)_15rem]">
-        <nav aria-label="Comunidade" className="hidden rounded-xl bg-[#1f1c19] p-3 text-[#f2ece2] lg:grid lg:gap-1">
+      <div className="grid items-start gap-5 md:grid-cols-[12.5rem_minmax(0,1fr)] xl:grid-cols-[12.5rem_minmax(0,1fr)_15rem]">
+        <nav aria-label="Comunidade" className="hidden rounded-xl bg-[#1f1c19] p-3 text-[#f2ece2] md:grid md:gap-1">
           <p className="m-0 px-2 pt-1 pb-2 font-serif text-lg font-semibold">Navegação</p>
           <p className="kicker m-0 px-2 text-[0.62rem] text-white/60">Seu espaço</p>
-          <button type="button" className="side-link is-active !bg-white/15" onClick={() => setTab('para-voce')}>Conversas da edição</button>
+          <button type="button" className={`side-link ${!topic ? 'is-active !bg-white/15' : ''}`} onClick={() => setTopic('')}>Conversas da edição</button>
           <Link to="/perfil" className="side-link">Minhas contribuições</Link>
           <p className="kicker m-0 mt-2 px-2 text-[0.62rem] text-white/60">Tópicos</p>
-          {areas.map((a) => <Link key={a.slug} to={`/areas/${a.slug}`} className="side-link !min-h-9 text-[0.8rem]">{a.label}</Link>)}
+          {areas.map((a) => <button key={a.slug} type="button" aria-pressed={topic === a.slug} onClick={() => setTopic(a.slug)} className={`side-link !min-h-9 text-left text-[0.8rem] ${topic === a.slug ? 'is-active !bg-white/15' : ''}`}>{a.label}</button>)}
         </nav>
 
         <section aria-label="Conversas">
           {q.isLoading ? <Loading /> : !d?.items.length ? (
-            <p className="rounded-xl border border-line bg-[#fbf8f1] p-6 text-sm text-muted">
-              {tab === 'sem-resposta' ? 'Toda conversa já recebeu resposta.' : 'Ainda não há conversas. Abra um artigo e deixe o primeiro comentário.'}
+            <p className="rounded-xl border border-line bg-surface p-6 text-sm text-muted">
+              {topic ? 'Nenhuma conversa neste tópico ainda.' : tab === 'sem-resposta' ? 'Toda conversa já recebeu resposta.' : 'Ainda não há conversas. Abra um artigo e deixe o primeiro comentário.'}
             </p>
           ) : (
-            <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="m-0 grid list-none gap-3 p-0 lg:grid-cols-2 xl:grid-cols-3">
               {d.items.map((p) => (
-                <li key={p.id} className="grid content-start gap-3 rounded-xl border border-line bg-[#fbf8f1] p-3.5">
+                <li key={p.id} className="grid content-start gap-3 rounded-xl border border-line bg-surface p-3.5">
                   <div className="flex items-center gap-2.5">
                     {p.author.avatarUrl
                       ? <img src={p.author.avatarUrl} alt="" className="size-8 rounded-full object-cover" />
@@ -68,7 +78,7 @@ export default function Comunidade() {
                       <span className="truncate text-[11px] text-muted">{[p.author.headline, ago(p.createdAt)].filter(Boolean).join(' · ')}</span>
                     </span>
                   </div>
-                  <div className="grid gap-1 rounded-md bg-[#efe8da] p-3">
+                  <div className="grid gap-1 rounded-md bg-line/40 p-3">
                     <p className="kicker m-0 text-[0.6rem] text-primary">{[p.article.topic, p.article.design].filter(Boolean).join(' · ')}</p>
                     <p className="m-0 font-serif text-lg leading-snug font-semibold">{p.article.headline}</p>
                     <Link to={`/artigos/${p.article.slug}`} className="text-[11px] font-semibold text-primary no-underline">Ver artigo</Link>
@@ -88,7 +98,7 @@ export default function Comunidade() {
           <p className="mt-4 mb-0 text-[11px] text-muted">Conversas sobre ciência e leitura de artigos. Não compartilhe dados de pacientes.</p>
         </section>
 
-        <aside className="grid gap-5 rounded-xl border border-line bg-[#fbf8f1] p-4">
+        <aside className="grid gap-5 rounded-xl border border-line bg-surface p-4 md:col-span-2 md:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
           <section className="grid gap-2">
             <h2 className="m-0 font-serif text-xl font-semibold">Em discussão hoje</h2>
             {d?.inDiscussion.length ? d.inDiscussion.map((t) => (
@@ -98,7 +108,7 @@ export default function Comunidade() {
               </Link>
             )) : <p className="m-0 text-xs text-muted">Nenhuma conversa hoje ainda.</p>}
           </section>
-          <section className="grid gap-1.5 border-t border-ink pt-4">
+          <section className="grid content-start gap-1.5 border-t border-ink pt-4 md:border-t-0 md:pt-0 xl:border-t xl:pt-4">
             <h2 className="m-0 font-serif text-xl font-semibold">Sua participação</h2>
             {d?.participation
               ? <><p className="m-0 text-xs text-muted">{d.participation.following} {d.participation.following === 1 ? 'conversa acompanhada' : 'conversas acompanhadas'}</p>
@@ -113,6 +123,8 @@ export default function Comunidade() {
           </section>
         </aside>
       </div>
+      {/* Portal: a página entra com transform, que prenderia o fixed. */}
+      {createPortal(<Link to="/jornal" aria-label="Iniciar conversa" title="Escolha um artigo e comente para abrir uma conversa" className="fixed right-4 bottom-20 z-30 grid size-14 md:!hidden place-items-center rounded-xl bg-primary text-on-primary shadow-lg"><Plus size={26} aria-hidden /></Link>, document.body)}
     </div>
   );
 }

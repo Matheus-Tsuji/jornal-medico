@@ -4,6 +4,7 @@ import { Avatar, InterestPills, SocialLinks } from '../components/ProfileBits';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Connections from '../components/Connections';
 import { Link2, LogOut, Share, Monitor, Moon, Sun, Trash2, Type, X } from 'lucide-react';
 import { emptyProfileDetails, type ArticleCard, type FollowStats, type Me, type ProfileComment, type ProfileDetails, type Source } from '@jm/contracts';
 import { api } from '../lib/api';
@@ -59,6 +60,7 @@ export default function Perfil() {
   const [tab, setTab] = useState<'sobre' | 'publicacoes' | 'comentarios'>('sobre');
   const [copied, setCopied] = useState(false);
   const real = !!me.data && !me.data.isGuest;
+  const [conn, setConn] = useState<'followers' | 'following' | null>(null);
   const follow = useQuery({ queryKey: ['/me/follow', me.data?.id], enabled: real, queryFn: () => api<FollowStats>('/me/follow') });
   const comments = useQuery({ queryKey: ['/me/comments', me.data?.id], enabled: real && tab === 'comentarios', queryFn: () => api<{ items: ProfileComment[] }>('/me/comments') });
   const saved = useQuery({ queryKey: ['/bookmarks', me.data?.id], enabled: !!me.data, queryFn: () => api<{ items: ArticleCard[] }>('/bookmarks') });
@@ -106,14 +108,15 @@ export default function Perfil() {
           </div>
           {canEdit && (
             <div className="grid gap-2 max-sm:w-full">
-              <dl className="tnum m-0 grid grid-cols-2 gap-6 text-center">
-                <div><dd className="m-0 text-xl font-semibold text-primary">{follow.data?.followers ?? 0}</dd><dt className="text-xs text-primary">Seguidores</dt></div>
-                <div><dd className="m-0 text-xl font-semibold text-primary">{follow.data?.following ?? 0}</dd><dt className="text-xs text-primary">Seguindo</dt></div>
-              </dl>
+              <div className="tnum grid grid-cols-2 gap-6 text-center">
+                <button type="button" onClick={() => setConn('followers')} className="grid bg-transparent"><span className="text-xl font-semibold text-primary">{follow.data?.followers ?? 0}</span><span className="text-xs text-primary">Seguidores</span></button>
+                <button type="button" onClick={() => setConn('following')} className="grid bg-transparent"><span className="text-xl font-semibold text-primary">{follow.data?.following ?? 0}</span><span className="text-xs text-primary">Seguindo</span></button>
+              </div>
               {d.isPublic && <button type="button" className="btn btn-ghost !min-h-10 text-sm" onClick={share}><Share size={15} aria-hidden /> {copied ? 'Link copiado' : 'Compartilhar perfil'}</button>}
             </div>
           )}
         </header>
+        {follow.data && <Connections base="/me" owner={name} stats={follow.data} kind={conn} onClose={() => setConn(null)} />}
         {editing === 'socials' && <SocialsEditor d={d} saving={save.isPending} onCancel={() => setEditing(null)} onSave={(p) => put(p)} />}
         <p className="tnum m-0 mt-4 flex gap-5 border-t border-line pt-3 text-xs text-muted">
           <span><strong className="text-sm text-ink">{saved.data?.items.length ?? 0}</strong> Salvos</span>

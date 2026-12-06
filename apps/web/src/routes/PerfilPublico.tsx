@@ -5,12 +5,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FollowStats, ProfileListItem, PublicProfile } from '@jm/contracts';
 import { api, useMe } from '../lib/api';
 import { Loading } from '../components/ui';
+import Connections from '../components/Connections';
+import { useState } from 'react';
 
 
 /** Seguidores, seguindo e "Seguir" (Figma 17 · Perfil público). Só para perfil público de outra pessoa. */
 function FollowBox({ p }: { p: PublicProfile }) {
   const me = useMe();
   const qc = useQueryClient();
+  const [conn, setConn] = useState<'followers' | 'following' | null>(null);
   const toggle = useMutation({
     mutationFn: () => api<FollowStats>(`/profiles/${encodeURIComponent(p.id)}/follow`, { method: p.follow.iFollow ? 'DELETE' : 'PUT' }),
     onSuccess: (follow) => qc.setQueryData(['/profiles', p.id], { ...p, follow }),
@@ -20,12 +23,13 @@ function FollowBox({ p }: { p: PublicProfile }) {
   const canFollow = !!me.data && !me.data.isGuest && !self;
   return (
     <div className="grid gap-2 max-sm:w-full">
-      <dl className="tnum m-0 grid grid-cols-2 gap-6 text-center">
-        <div><dd className="m-0 text-xl font-semibold text-primary">{p.follow.followers}</dd><dt className="text-xs text-primary">Seguidores</dt></div>
-        <div><dd className="m-0 text-xl font-semibold text-primary">{p.follow.following}</dd><dt className="text-xs text-primary">Seguindo</dt></div>
-      </dl>
+      <div className="tnum grid grid-cols-2 gap-6 text-center">
+                <button type="button" onClick={() => setConn('followers')} className="grid bg-transparent"><span className="text-xl font-semibold text-primary">{p.follow.followers}</span><span className="text-xs text-primary">Seguidores</span></button>
+                <button type="button" onClick={() => setConn('following')} className="grid bg-transparent"><span className="text-xl font-semibold text-primary">{p.follow.following}</span><span className="text-xs text-primary">Seguindo</span></button>
+              </div>
       {canFollow && <button type="button" className={`btn ${p.follow.iFollow ? 'btn-ghost' : 'btn-primary'}`} disabled={toggle.isPending} onClick={() => toggle.mutate()}>{p.follow.iFollow ? 'Seguindo' : 'Seguir'}</button>}
       {!me.data || me.data.isGuest ? <Link to="/entrar" className="btn btn-primary no-underline">Seguir</Link> : null}
+      <Connections base={`/profiles/${encodeURIComponent(p.id)}`} owner={p.displayName} stats={p.follow} kind={conn} onClose={() => setConn(null)} />
     </div>
   );
 }

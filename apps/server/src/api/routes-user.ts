@@ -1,7 +1,7 @@
 // Rotas do leitor autenticado: perfil, preferências, acervo pessoal, eventos, privacidade.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, avatarInput, AVATAR_MAX_BYTES, type Me, type ProfileListItem, type PublicProfile, type FollowStats, type ProfileComment } from '@jm/contracts';
+import { lgpdRequestInput, supportCloseInput, supportReplyInput, supportTicketInput, emptyProfileDetails, profileDetailsSchema, topicSlugParam, errorReportInput, feedbackInput, followTopicInput, readEventInput, updateMeInput, updatePreferencesInput, avatarInput, AVATAR_MAX_BYTES, type Me, type ProfileListItem, type PublicProfile, type FollowStats, type ProfileComment, type ProfileConnection } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { revokeAllSessions } from '../modules/auth.ts';
@@ -128,6 +128,20 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     db.run('DELETE FROM user_follows WHERE follower_id = ? AND followed_id = ?', u.id, t);
     return followStats(t, u.id);
   });
+  // Listas Seguidores/Seguindo: perfis privados contam no número, mas não aparecem na lista.
+  const connectionsOf = (uid: string, rawQuery: unknown, viewer: string | null): { items: ProfileConnection[] } => {
+    const { kind } = z.object({ kind: z.enum(['followers', 'following']) }).parse(rawQuery);
+    const [me, other] = kind === 'followers' ? ['followed_id', 'follower_id'] : ['follower_id', 'followed_id'];
+    const rows = db.all<{ id: string; display_name: string | null; profile_details: string | null; avatar_updated_at: string | null; i_follow: number }>(
+      `SELECT u.id, u.display_name, u.profile_details, u.avatar_updated_at,
+         EXISTS(SELECT 1 FROM user_follows v WHERE v.follower_id = ? AND v.followed_id = u.id) AS i_follow
+       FROM user_follows f JOIN users u ON u.id = f.${other}
+       WHERE f.${me} = ? AND u.is_guest = 0 AND u.status = 'active' AND u.profile_public = 1 ORDER BY f.created_at DESC LIMIT 200`, viewer ?? '', uid);
+    const headline = (raw: string | null) => { try { const h = raw ? (JSON.parse(raw) as { headline?: unknown }).headline : null; return typeof h === 'string' && h ? h : null; } catch { return null; } };
+    return { items: rows.map((r) => ({ id: r.id, name: r.display_name ?? 'Leitor do Indi', headline: headline(r.profile_details), avatarUrl: avatarUrlOf(r.id, r.avatar_updated_at), iFollow: r.i_follow === 1 })) };
+  };
+  app.get('/me/connections', async (req) => { const u = requireUser(req); return connectionsOf(u.id, req.query, u.id); });
+  app.get('/profiles/:id/connections', async (req) => connectionsOf(followTarget(req.params), req.query, req.user && !req.user.isGuest ? req.user.id : null));
   // Comentários principais do leitor (aba "Comentários"): os próprios sempre; de outro, só com perfil público.
   const commentsOf = (uid: string): ProfileComment[] => {
     const rows = db.all<{ id: string; body: string; created_at: string; article_id: string; slug: string }>(

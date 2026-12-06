@@ -23,5 +23,9 @@ describe('comunidade', () => {
     const open = (await app.inject({ url: '/api/v1/community/feed?tab=sem-resposta' })).json();
     expect(open.items).toHaveLength(1);
     expect((await app.inject({ url: '/api/v1/community/feed', cookies: b })).json().participation).toEqual({ following: 1, replies: 1 });
+    // Filtro por tópico: o tópico do artigo traz as conversas; um tópico inexistente, nenhuma.
+    const t = db.get<{ slug: string }>('SELECT t.slug FROM article_topics x JOIN topics t ON t.id = x.topic_id JOIN articles a ON a.id = x.article_id WHERE a.slug = ?', slug);
+    if (t) expect((await app.inject({ url: `/api/v1/community/feed?tab=recentes&topic=${t.slug}` })).json().items).toHaveLength(2);
+    expect((await app.inject({ url: '/api/v1/community/feed?topic=nao-existe' })).json().items).toHaveLength(0);
   });
 });

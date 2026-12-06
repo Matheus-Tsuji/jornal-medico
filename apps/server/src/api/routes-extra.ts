@@ -98,7 +98,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
   // ---------- Comunidade (Figma 18): comentários principais de artigos publicados, com o artigo de contexto ----------
   app.get('/community/feed', async (req) => {
-    const { tab } = z.object({ tab: z.enum(communityTabs).default('para-voce') }).parse(req.query);
+    const { tab, topic } = z.object({ tab: z.enum(communityTabs).default('para-voce'), topic: z.string().max(80).optional() }).parse(req.query);
     const viewer = req.user && !req.user.isGuest ? req.user.id : null;
     type PRow = { id: string; body: string; created_at: string; user_id: string | null; article_id: string; slug: string; display_name: string | null; profile_public: number | null; profile_details: string | null; avatar_updated_at: string | null; replies: number };
     const rows = db.all<PRow>(`SELECT c.id, c.body, c.created_at, c.user_id, c.article_id, a.slug, u.display_name, u.profile_public, u.profile_details, u.avatar_updated_at,
@@ -122,6 +122,10 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       };
     });
     if (tab === 'sem-resposta') posts = posts.filter((p) => p.post.replies === 0);
+    if (topic) { // tópico e seus subtópicos (uma área inclui as especialidades dela)
+      const within = new Set(db.all<{ slug: string }>('SELECT slug FROM topics WHERE slug = ? OR parent_id = (SELECT id FROM topics WHERE slug = ?)', topic, topic).map((x) => x.slug));
+      posts = posts.filter((p) => p.card.topics.some((t) => within.has(t.slug)));
+    }
     if (tab === 'para-voce' && prefs.size) posts = [...posts].sort((a, b) => Number(b.card.topics.some((t) => prefs.has(t.slug))) - Number(a.card.topics.some((t) => prefs.has(t.slug))));
     const topics = new Map<string, { slug: string; label: string; replies: number; articleSlug: string }>();
     for (const p of posts) {

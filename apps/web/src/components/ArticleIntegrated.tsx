@@ -332,7 +332,7 @@ function ResultsByContext({ results }: { results: EvidenceResultDto[] }) {
 /** Painel recolhível dos quadros 14.1 (Transparência, Aplicabilidade). */
 function Panel({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
-    <details open className="group mt-8 rounded-xl bg-[#e8e0cf] p-6 dark:bg-surface">
+    <details open className="group mt-8 rounded-xl bg-line/50 p-6">
       <summary className="flex cursor-pointer list-none items-start justify-between gap-4">
         <span><span className="block font-serif text-2xl font-semibold">{title}</span><span className="mt-1 block text-sm text-muted">{sub}</span></span>
         <span className="shrink-0 text-sm font-semibold text-primary"><span className="group-open:hidden">Expandir</span><span className="hidden group-open:inline">Recolher</span></span>
@@ -342,7 +342,7 @@ function Panel({ title, sub, children }: { title: string; sub: string; children:
   );
 }
 const Tile = ({ kicker, children }: { kicker: string; children: ReactNode }) => (
-  <div className="rounded-lg bg-[#fbf8f1] p-4 dark:bg-paper"><p className="m-0 mb-2 text-sm font-semibold text-primary">{kicker}</p>{children}</div>
+  <div className="rounded-lg bg-surface p-4"><p className="m-0 mb-2 text-sm font-semibold text-primary">{kicker}</p>{children}</div>
 );
 
 /** Figma 14.1 · Interpretação: quatro chaves de leitura montadas só com o que a análise informa. */
@@ -362,7 +362,7 @@ function HowToRead({ an }: { an: An }) {
     <section aria-labelledby="como-ler" className="mt-10">
       <h2 id="como-ler" className="m-0 mb-4 font-serif text-3xl font-semibold">Como ler estes resultados</h2>
       <div className="grid gap-4 sm:grid-cols-2">
-        {cards.map(([k, t, d]) => <div key={k} className="rounded-lg bg-[#fbf8f1] p-5 dark:bg-surface"><p className="m-0 font-semibold text-primary">{k}</p><p className="m-0 mt-3 font-serif text-xl font-semibold">{t}</p><p className="m-0 mt-2 text-sm text-muted">{d}</p></div>)}
+        {cards.map(([k, t, d]) => <div key={k} className="rounded-lg bg-surface p-5"><p className="m-0 font-semibold text-primary">{k}</p><p className="m-0 mt-3 font-serif text-xl font-semibold">{t}</p><p className="m-0 mt-2 text-sm text-muted">{d}</p></div>)}
       </div>
       <p className="m-0 mt-3 text-sm text-muted">Certeza informada pelos autores, por desfecho. Sem nota única de qualidade.</p>
     </section>

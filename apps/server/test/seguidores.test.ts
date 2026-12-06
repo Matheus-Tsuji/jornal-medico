@@ -16,6 +16,15 @@ describe('seguidores', () => {
     await app.inject({ method: 'PUT', url: `/api/v1/profiles/${bId}/follow`, headers: H, cookies: a });
     expect((await app.inject({ url: `/api/v1/profiles/${bId}`, cookies: a })).json().follow.followers).toBe(1);
     expect((await app.inject({ url: '/api/v1/me/follow', cookies: a })).json()).toMatchObject({ following: 1 });
+    // Listas: B vê A entre os seguidores; A vê B em "seguindo"; perfil que fica privado some da lista.
+    const fol = (await app.inject({ url: `/api/v1/profiles/${bId}/connections?kind=followers`, cookies: b })).json().items;
+    expect(fol).toEqual([expect.objectContaining({ id: aId, iFollow: false })]);
+    expect(JSON.stringify(fol)).not.toContain('@example.com');
+    expect((await app.inject({ url: '/api/v1/me/connections?kind=following', cookies: a })).json().items[0]).toMatchObject({ id: bId, iFollow: true });
+    db.run('UPDATE users SET profile_public = 0 WHERE id = ?', aId);
+    expect((await app.inject({ url: '/api/v1/me/connections?kind=followers', cookies: b })).json().items).toEqual([]);
+    db.run('UPDATE users SET profile_public = 1 WHERE id = ?', aId);
+    expect((await app.inject({ url: '/api/v1/me/connections?kind=x', cookies: b })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url: `/api/v1/profiles/${aId}/follow`, headers: H, cookies: a })).statusCode).toBe(400);
     r = await app.inject({ method: 'DELETE', url: `/api/v1/profiles/${bId}/follow`, headers: H, cookies: a });
     expect(r.json()).toEqual({ followers: 0, following: 0, iFollow: false });
