@@ -22,15 +22,12 @@ function ReaderCard() {
   const u = me.data;
   const guest = !u || u.isGuest;
   if (guest) return null; // visitante vê só o botão Entrar
-  const name = !u || u.isGuest ? 'Visitante' : u.displayName ?? u.email.split('@')[0]!;
+  const name = u.displayName ?? u.email.split('@')[0]!; // Preferências da capa ficam só no Perfil
   return (
     <div className="reader-card">
       <span className="reader-avatar overflow-hidden" aria-hidden>{u.avatarUrl ? <img src={u.avatarUrl} alt="" className="size-full object-cover" /> : name[0]!.toUpperCase()}</span>
       <div className="grid gap-0.5">
         <Link to="/perfil" className="text-sm font-semibold text-ink no-underline hover:underline">{name}</Link>
-        {guest
-          ? <Link to="/entrar" className="link text-[13px]">Entre para personalizar sua capa</Link>
-          : <Link to="/configuracoes" className="link text-[13px]">Preferências da capa</Link>}
       </div>
       {/* Perfil: abre a tela de perfil, onde ficam Salvos, Histórico, Preferências, Assinatura e Sair. */}
       <Link to="/perfil" className="btn btn-ghost !min-h-11"><UserRound size={16} aria-hidden /> Perfil</Link>

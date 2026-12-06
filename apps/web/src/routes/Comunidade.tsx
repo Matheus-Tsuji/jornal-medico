@@ -1,10 +1,10 @@
 // Comunidade (Figma 18.1 · Conversas em cartas): cada carta mostra quem comentou, o artigo de contexto e o comentário.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Search } from 'lucide-react';
-import type { CommunityFeed } from '@jm/contracts';
+import { Plus, Search, X } from 'lucide-react';
+import type { CommunityFeed, ProfileListItem } from '@jm/contracts';
 import { api, useMe, useTopics } from '../lib/api';
 import { Loading } from '../components/ui';
 
@@ -22,6 +22,13 @@ function ago(iso: string) {
 export default function Comunidade() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('para-voce');
   const [topic, setTopic] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [who, setWho] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (searching) input.current?.focus(); }, [searching]);
+  const profiles = useQuery({ queryKey: ['/profiles'], queryFn: () => api<{ items: ProfileListItem[] }>('/profiles') });
+  const term = who.trim().toLowerCase();
+  const people = (profiles.data?.items ?? []).filter((p) => p.isPublic && (!term || p.displayName.toLowerCase().includes(term)));
   const me = useMe();
   const topics = useTopics();
   const q = useQuery({ queryKey: ['community', tab, topic, me.data?.id ?? 'anon'], queryFn: () => api<CommunityFeed>(`/community/feed?tab=${tab}${topic ? `&topic=${topic}` : ''}`) });
@@ -32,9 +39,36 @@ export default function Comunidade() {
     <div className="mx-auto grid max-w-6xl gap-5 px-4 py-6 md:py-8">
       <div className="flex items-center gap-3">
         <h1 className="m-0 flex-1 font-serif text-3xl font-bold">Comunidade</h1>
-        <Link to="/busca" className="btn btn-ghost !min-h-10 !px-3 no-underline" aria-label="Buscar artigos"><Search size={16} aria-hidden /></Link>
+        {/* Busca de perfis: o botão abre um campo para digitar o nome. */}
+        <div className={`flex items-center overflow-hidden rounded-lg border border-line bg-surface transition-[width] duration-300 ${searching ? 'w-[min(18rem,calc(100vw-7rem))]' : 'w-10'}`}>
+          <button type="button" aria-label={searching ? 'Fechar busca de perfis' : 'Buscar perfis'} aria-expanded={searching} onClick={() => { setSearching(!searching); if (searching) setWho(''); }} className="grid size-10 shrink-0 place-items-center bg-transparent text-ink">
+            {searching ? <X size={16} aria-hidden /> : <Search size={16} aria-hidden />}
+          </button>
+          {searching && <input ref={input} type="search" aria-label="Nome do perfil" placeholder="Buscar perfis por nome" value={who} onChange={(e) => setWho(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setSearching(false); setWho(''); } }} className="min-w-0 flex-1 bg-transparent pr-3 text-sm outline-none" />}
+        </div>
         <span className="max-md:hidden"><Link to="/jornal" className="btn btn-primary !min-h-10 no-underline" title="Escolha um artigo e comente para abrir uma conversa">Iniciar conversa</Link></span>
       </div>
+      <section aria-labelledby="perfis-t" className="grid gap-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="perfis-t" className="m-0 font-serif text-xl font-semibold">{term ? 'Perfis encontrados' : 'Perfis na comunidade'}</h2>
+          <Link to="/perfil" className="text-xs font-semibold text-primary no-underline">Meu perfil</Link>
+        </div>
+        {profiles.isLoading ? <Loading lines={2} /> : !people.length ? (
+          <p className="m-0 rounded-xl border border-line bg-surface p-4 text-sm text-muted">{term ? 'Nenhum perfil público com esse nome.' : 'Ainda não há perfis públicos. Deixe o seu público em Meu perfil para aparecer aqui.'}</p>
+        ) : (
+          <ul className="m-0 flex list-none snap-x gap-3 overflow-x-auto p-0 pb-1">
+            {people.slice(0, term ? 50 : 12).map((p) => (
+              <li key={p.id} className="w-56 shrink-0 snap-start">
+                <Link to={`/perfil/${p.id}`} className="flex h-full items-center gap-3 rounded-xl border border-line bg-surface p-3 text-ink no-underline hover:border-primary">
+                  {p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-10 rounded-full object-cover" /> : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft font-semibold text-primary">{p.displayName[0]!.toUpperCase()}</span>}
+                  <span className="grid min-w-0"><span className="truncate text-sm font-semibold">{p.displayName}</span><span className="truncate text-xs text-muted">{p.headline ?? 'Ver perfil'}</span></span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Celular (Figma 18.1 · mobile): tópico num seletor e atalho para o seu espaço. */}
       <div className="flex gap-2 md:hidden">
         <select aria-label="Tópico" className="input !min-h-11 flex-1" value={topic} onChange={(e) => setTopic(e.target.value)}>
