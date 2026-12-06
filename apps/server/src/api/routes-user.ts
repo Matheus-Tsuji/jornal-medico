@@ -260,18 +260,27 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = requireUser(req);
     if (!isPro(db, cfg, u)) return { items: [] };
     const { slug } = z.object({ slug: z.string().max(200) }).parse(req.params);
-    return { items: db.all('SELECT id, quote, created_at AS createdAt FROM highlights WHERE user_id = ? AND article_id = ? ORDER BY created_at', u.id, articleOf(slug)) };
+    return { items: db.all('SELECT id, quote, note, created_at AS createdAt FROM highlights WHERE user_id = ? AND article_id = ? ORDER BY created_at', u.id, articleOf(slug)) };
   });
   app.post('/articles/:slug/highlights', async (req) => {
     const u = requireUser(req);
     requirePro(db, cfg, u, 'O marca-texto faz parte do plano Pro.');
     const { slug } = z.object({ slug: z.string().max(200) }).parse(req.params);
-    const { quote } = z.strictObject({ quote: z.string().trim().min(3).max(1000) }).parse(req.body);
+    const { quote, note } = z.strictObject({ quote: z.string().trim().min(3).max(1000), note: z.string().trim().max(1000).nullable().optional() }).parse(req.body);
     const aid = articleOf(slug);
     if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM highlights WHERE user_id = ? AND article_id = ?', u.id, aid)!.n >= 100) throw new AppError(409, 'too_many', 'Limite de 100 marcações por artigo.');
     const hid = id();
-    db.run('INSERT INTO highlights (id, user_id, article_id, quote, created_at) VALUES (?,?,?,?,?)', hid, u.id, aid, quote, nowIso());
+    db.run('INSERT INTO highlights (id, user_id, article_id, quote, note, created_at) VALUES (?,?,?,?,?,?)', hid, u.id, aid, quote, note || null, nowIso());
     return { id: hid };
+  });
+  // Comentário do leitor no trecho marcado (só o próprio leitor vê).
+  app.patch('/highlights/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: hid } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const { note } = z.strictObject({ note: z.string().trim().max(1000).nullable() }).parse(req.body);
+    const r = db.run('UPDATE highlights SET note = ? WHERE id = ? AND user_id = ?', note || null, hid, u.id);
+    if (!r.changes) throw new AppError(404, 'not_found', 'Marcação não encontrada.');
+    return { id: hid, note: note || null };
   });
   app.delete('/highlights/:id', async (req) => {
     const u = requireUser(req);

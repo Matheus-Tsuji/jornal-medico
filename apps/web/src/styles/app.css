@@ -585,3 +585,25 @@ select.input { max-width: min(100%, calc(100vw - 2rem)); min-width: 0; }
 .side-group { display: flex; align-items: center; justify-content: space-between; min-height: 2rem; padding: 0 0.75rem; margin-top: 0.4rem; background: none; border: 0; color: #f2ece2; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
 .side-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.5rem; background: none; border: 0; color: #f2ece2; cursor: pointer; }
 .side-reopen { position: fixed; top: 1rem; left: 1rem; z-index: 40; width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; border-radius: 0.5rem; background: #1f1c19; color: #f2ece2; border: 0; }
+
+/* Painel da equipe: o Figma é só claro. Fixa os tokens claros aqui dentro, mesmo com o leitor no tema escuro
+   (antes o fundo creme fixo ficava com texto claro do tema escuro e sumia). */
+.admin-light {
+  color-scheme: light;
+  --color-paper: #f4efe3; --color-surface: #fbf8f1; --color-ink: #1c1a17; --color-muted: #5c564e;
+  --color-line: #e2d9c6; --color-line-strong: #1c1a17; --color-primary: #7a1e2c; --color-primary-soft: #f1e2df;
+  --color-accent: #7a5e33; --color-gold: #b89b6a; --color-warning: #8f4a10; --color-warning-soft: #f6e6d2;
+  --color-danger: #b42318; --color-danger-soft: #f9e2df; --color-success: #1f6f43; --color-success-soft: #e1f0e5;
+  --color-on-primary: #fbf8f1;
+}
+
+/* Painel lateral do leitor (Perfil bibliográfico): direita no computador, de baixo para cima no celular. */
+.sheet { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(440px, 100vw); max-width: none; border-radius: 1rem 0 0 1rem; overflow-y: auto; }
+.sheet[open] { animation: sheet-right .32s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes sheet-right { from { transform: translateX(100%); } }
+@media (max-width: 767px) {
+  .sheet { margin: auto 0 0; width: 100vw; height: auto; max-height: 85dvh; border-radius: 1rem 1rem 0 0; }
+  .sheet[open] { animation-name: sheet-up; }
+}
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .sheet[open] { animation: none; } }

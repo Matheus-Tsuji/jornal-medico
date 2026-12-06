@@ -26,4 +26,22 @@ describe('avaliação da plataforma', () => {
     expect(r.statusCode).toBe(200);
     expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM evaluation_reminder_events')!.n).toBe(1);
   });
+
+  it('painel: lista com estado e muda nova → lida → encaminhada; leitor comum não acessa', async () => {
+    const { app, db } = await setup();
+    await app.inject({ method: 'POST', url: '/api/v1/platform-evaluations', headers: H, payload: { ...base, q10Nps: 3 } });
+    const reader = await login(app, db, 'leitor-av@example.com');
+    await login(app, db, 'editora-av@example.com');
+    db.run("UPDATE users SET role = 'editor' WHERE email = 'editora-av@example.com'");
+    const ed = await login(app, db, 'editora-av@example.com');
+    const list = (await app.inject({ url: '/api/v1/admin/evaluations', cookies: ed })).json();
+    expect(list.items[0].status).toBe('nova');
+    const id = list.items[0].id as string;
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/evaluations/${id}`, headers: H, cookies: reader, payload: { status: 'lida' } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/evaluations/${id}`, headers: H, cookies: ed, payload: { status: 'encaminhada' } })).json()).toEqual({ id, status: 'encaminhada', note: null });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/evaluations/${id}`, headers: H, cookies: ed, payload: { note: 'Ver com o suporte.' } })).json()).toEqual({ id, status: 'encaminhada', note: 'Ver com o suporte.' });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/evaluations/${id}`, headers: H, cookies: ed, payload: {} })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/evaluations/${id}`, headers: H, cookies: ed, payload: { status: 'x' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: '/api/v1/admin/evaluations/nao-existe', headers: H, cookies: ed, payload: { status: 'lida' } })).statusCode).toBe(404);
+  });
 });

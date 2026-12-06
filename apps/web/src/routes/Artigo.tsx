@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, GraduationCap, Highlighter, Lock, X, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
+import { AlertTriangle, GraduationCap, Highlighter, Lock, MessageSquare, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ExternalLink, Flag } from 'lucide-react';
 import { designLabels, type ArticleDetail, type DeepDiveDto } from '@jm/contracts';
 import { api, ApiError, fmtDate, fmtDateTime, useMe, useTopics } from '../lib/api';
 import type { LayoutCtx } from '../components/Layout';
@@ -41,51 +42,128 @@ function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () =
   );
 }
 
-type Mark = { id: string; quote: string };
-/** Marca-texto do Pro: guarda o trecho selecionado e pinta com a CSS Custom Highlight API (sem mexer no DOM do artigo). */
-function Highlights({ a }: { a: ArticleDetail }) {
+type Mark = { id: string; quote: string; note: string | null };
+const MARK_ROOTS = '[data-marcavel]';
+
+/** Balão preso ao fim do trecho marcado: compacto parado, expande no hover/foco com o comentário e as ações. */
+function MarkPin({ m, top, left, onSave, onDelete }: { m: Mark; top: number; left: number; onSave: (note: string | null) => void; onDelete: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.note ?? '');
+  const flip = left > document.documentElement.clientWidth - 280; // perto da borda direita, o cartão abre para a esquerda
+  return (
+    <div className="group absolute z-40" style={{ top, left: Math.min(left + 4, document.documentElement.clientWidth - 22 + scrollX) }}>
+      <button type="button" aria-label={m.note ? 'Comentário no trecho marcado' : 'Trecho marcado'} className={`grid place-items-center rounded-full shadow-sm ${m.note ? 'size-5 bg-primary text-on-primary' : 'mt-1 size-3 bg-[#E2C25C]'}`}>
+        {m.note && <MessageSquare size={11} aria-hidden />}
+      </button>
+      <div className={`invisible absolute top-0 z-50 w-64 rounded-xl border border-line bg-surface p-3 text-sm text-ink opacity-0 shadow-lg transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${flip ? 'right-0' : 'left-0'} ${editing ? '!visible !opacity-100' : ''}`}>
+        <p className="m-0 line-clamp-2 border-l-2 border-[#E2C25C] pl-2 text-xs text-muted">{m.quote}</p>
+        {editing ? (
+          <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); onSave(draft.trim() || null); setEditing(false); }}>
+            <textarea aria-label="Comentário" autoFocus rows={3} maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} className="rounded-md border border-line bg-paper p-2 text-sm" />
+            <span className="flex justify-end gap-2"><button type="button" className="btn btn-ghost !min-h-9 text-xs" onClick={() => { setDraft(m.note ?? ''); setEditing(false); }}>Cancelar</button><button className="btn btn-primary !min-h-9 text-xs">Salvar</button></span>
+          </form>
+        ) : <>
+          {m.note && <p className="m-0 mt-2 whitespace-pre-wrap">{m.note}</p>}
+          <span className="mt-2 flex justify-end gap-3 text-xs font-semibold">
+            <button type="button" className="bg-transparent text-primary" onClick={() => setEditing(true)}>{m.note ? 'Editar' : 'Comentar'}</button>
+            <button type="button" className="bg-transparent text-muted hover:text-danger" onClick={onDelete}>Remover</button>
+          </span>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+/** Marca-texto do Pro: ao selecionar um trecho aparece um balão (Marcar / Comentar). A pintura usa a CSS Custom Highlight API,
+ *  sem mexer no DOM do artigo. ponytail: só acha trechos dentro de um mesmo nó de texto; seleção que cruza parágrafos não volta pintada. */
+function TextMarks({ a }: { a: ArticleDetail }) {
   const qc = useQueryClient();
   const key = ['highlights', a.slug];
   const q = useQuery({ queryKey: key, enabled: a.pro, queryFn: () => api<{ items: Mark[] }>(`/articles/${a.slug}/highlights`) });
-  const add = useMutation({ mutationFn: (quote: string) => api(`/articles/${a.slug}/highlights`, { method: 'POST', body: { quote } }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
-  const del = useMutation({ mutationFn: (id: string) => api(`/highlights/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
+  const done = () => qc.invalidateQueries({ queryKey: key });
+  const add = useMutation({ mutationFn: (b: { quote: string; note: string | null }) => api(`/articles/${a.slug}/highlights`, { method: 'POST', body: b }), onSuccess: done });
+  const patch = useMutation({ mutationFn: ({ id, note }: { id: string; note: string | null }) => api(`/highlights/${id}`, { method: 'PATCH', body: { note } }), onSuccess: done });
+  const del = useMutation({ mutationFn: (id: string) => api(`/highlights/${id}`, { method: 'DELETE' }), onSuccess: done });
   const items = q.data?.items;
+  const pop = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState<{ text: string; top: number; left: number } | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [pins, setPins] = useState<{ m: Mark; top: number; left: number }[]>([]);
+
+  // Seleção dentro do texto do artigo abre o balão de opções logo acima do trecho.
+  useEffect(() => {
+    let t = 0;
+    const onSel = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => {
+        if (pop.current?.contains(document.activeElement)) return; // escrevendo o comentário
+        const s = getSelection();
+        const text = s?.toString().trim() ?? '';
+        const r = s && s.rangeCount ? s.getRangeAt(0) : null;
+        if (!r || text.length < 3 || ![...document.querySelectorAll(MARK_ROOTS)].some((el) => el.contains(r.commonAncestorContainer))) { setSel(null); return; }
+        const rect = r.getBoundingClientRect();
+        setSel({ text: text.slice(0, 1000), top: rect.top + scrollY, left: Math.min(Math.max(rect.left + rect.width / 2, 140), document.documentElement.clientWidth - 140) + scrollX });
+        setWriting(false); setDraft('');
+      }, 180);
+    };
+    document.addEventListener('selectionchange', onSel);
+    return () => { clearTimeout(t); document.removeEventListener('selectionchange', onSel); };
+  }, []);
+
+  // Pinta os trechos e posiciona os balões no fim de cada marcação; refaz quando o texto muda de tamanho.
   useEffect(() => {
     if (!items) return;
     const reg = (globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights;
-    const root = document.getElementById('texto-artigo');
-    if (!reg || !root || typeof Highlight === 'undefined') return;
-    const ranges: Range[] = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const t = n.textContent ?? '';
-      for (const m of items) {
-        let i = t.indexOf(m.quote);
-        while (i >= 0) { const rg = new Range(); rg.setStart(n, i); rg.setEnd(n, i + m.quote.length); ranges.push(rg); i = t.indexOf(m.quote, i + m.quote.length); }
+    const roots = [...document.querySelectorAll<HTMLElement>(MARK_ROOTS)];
+    const compute = () => {
+      const first = new Map<string, Range>();
+      const all: Range[] = [];
+      for (const root of roots) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const txt = n.textContent ?? '';
+          for (const m of items) {
+            let i = txt.indexOf(m.quote);
+            while (i >= 0) { const rg = new Range(); rg.setStart(n, i); rg.setEnd(n, i + m.quote.length); all.push(rg); if (!first.has(m.id)) first.set(m.id, rg); i = txt.indexOf(m.quote, i + m.quote.length); }
+          }
+        }
       }
-    }
-    reg.set('marca-texto', new Highlight(...ranges));
-    return () => { reg.delete('marca-texto'); };
+      if (reg && typeof Highlight !== 'undefined') reg.set('marca-texto', new Highlight(...all));
+      setPins(items.flatMap((m) => { const rs = first.get(m.id)?.getClientRects(); const last = rs?.[rs.length - 1]; return last ? [{ m, top: last.top + scrollY, left: last.right + scrollX }] : []; }));
+    };
+    const raf = requestAnimationFrame(compute);
+    const ro = new ResizeObserver(() => requestAnimationFrame(compute));
+    roots.forEach((r) => ro.observe(r));
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); reg?.delete('marca-texto'); };
   }, [items]);
-  const list = items ?? [];
-  if (!a.pro) return <Link to="/assinatura" className="btn btn-ghost no-underline" title="O marca-texto faz parte do Pro"><Lock size={16} aria-hidden /> Marca-texto · Pro</Link>;
-  const mark = () => {
-    const sel = window.getSelection();
-    const text = sel?.toString().trim() ?? '';
-    const root = document.getElementById('texto-artigo');
-    if (text.length >= 3 && sel?.anchorNode && root?.contains(sel.anchorNode)) { add.mutate(text.slice(0, 1000)); sel.removeAllRanges(); }
+
+  const save = (note: string | null) => {
+    if (!sel) return;
+    add.mutate({ quote: sel.text, note });
+    getSelection()?.removeAllRanges();
+    setSel(null);
   };
-  return (
-    <div className="grid gap-2">
-      <button type="button" className="btn btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={mark} disabled={add.isPending} title="Selecione um trecho da análise e clique para marcar"><Highlighter size={16} aria-hidden /> Marcar trecho selecionado</button>
-      {add.error && <p role="alert" className="m-0 text-xs text-danger">{(add.error as ApiError).message}</p>}
-      {list.length > 0 && (
-        <ul className="m-0 grid list-none gap-1 p-0 text-xs" aria-label="Trechos marcados">
-          {list.map((m) => <li key={m.id} className="flex items-start gap-1 bg-[#F6E7A8]/50 px-2 py-1"><span className="line-clamp-2 flex-1">{m.quote}</span><button type="button" className="shrink-0 text-muted" aria-label="Remover marcação" onClick={() => del.mutate(m.id)}><X size={14} aria-hidden /></button></li>)}
-        </ul>
-      )}
-    </div>
-  );
+  const keep = (e: React.MouseEvent) => e.preventDefault(); // não perde a seleção ao clicar no balão
+  return <>
+    {sel && createPortal(
+      <div ref={pop} role="dialog" aria-label="Trecho selecionado" style={{ top: sel.top - 8, left: sel.left }} className="absolute z-50 -translate-x-1/2 -translate-y-full rounded-xl border border-line bg-surface p-1.5 text-ink shadow-lg">
+        {!a.pro ? <Link to="/assinatura" className="flex items-center gap-2 px-2 py-1.5 text-sm font-semibold text-ink no-underline"><Lock size={14} aria-hidden /> Marca-texto é do Pro</Link>
+          : !writing ? (
+            <span className="flex gap-1">
+              <button type="button" onMouseDown={keep} onClick={() => save(null)} className="flex min-h-9 items-center gap-1.5 rounded-lg bg-transparent px-3 text-sm font-semibold hover:bg-line/50"><Highlighter size={15} aria-hidden /> Marcar</button>
+              <button type="button" onMouseDown={keep} onClick={() => setWriting(true)} className="flex min-h-9 items-center gap-1.5 rounded-lg bg-transparent px-3 text-sm font-semibold hover:bg-line/50"><MessageSquare size={15} aria-hidden /> Comentar</button>
+            </span>
+          ) : (
+            <form className="grid w-64 gap-2 p-1" onSubmit={(e) => { e.preventDefault(); save(draft.trim() || null); }}>
+              <textarea aria-label="Comentário sobre o trecho" autoFocus rows={3} maxLength={1000} placeholder="Seu comentário sobre este trecho" value={draft} onChange={(e) => setDraft(e.target.value)} className="rounded-md border border-line bg-paper p-2 text-sm" />
+              <span className="flex justify-end gap-2"><button type="button" className="btn btn-ghost !min-h-9 text-xs" onClick={() => setSel(null)}>Cancelar</button><button className="btn btn-primary !min-h-9 text-xs">Salvar</button></span>
+            </form>
+          )}
+        {add.error && <p role="alert" className="m-0 px-2 pb-1 text-xs text-danger">{(add.error as ApiError).message}</p>}
+      </div>, document.body)}
+    {createPortal(pins.map(({ m, top, left }) => <MarkPin key={m.id} m={m} top={top} left={left} onSave={(note) => patch.mutate({ id: m.id, note })} onDelete={() => del.mutate(m.id)} />), document.body)}
+  </>;
 }
 
 function Actions({ a }: { a: ArticleDetail }) {
@@ -116,7 +194,6 @@ function Actions({ a }: { a: ArticleDetail }) {
       {a.pro
         ? <Link to={`/artigos/${a.slug}/interativo`} className="btn btn-ghost border-primary text-primary no-underline max-xl:hidden"><GraduationCap size={16} aria-hidden /> Modo Interativo</Link>
         : <Link to="/assinatura" className="btn btn-ghost no-underline max-xl:hidden" title="O Modo Interativo faz parte do Pro"><Lock size={16} aria-hidden /> Modo Interativo · Pro</Link>}
-      <Highlights a={a} />
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-ghost" aria-pressed={!!a.bookmarked} onClick={() => !need() && save.mutate()} disabled={save.isPending}>
           {a.bookmarked ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />} {a.bookmarked ? 'Salvo' : 'Salvar'}
@@ -303,7 +380,7 @@ export default function Artigo() {
           )}
 
           {/* Camada 1: leitura rápida */}
-          <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
+          <section aria-labelledby="rapida" data-marcavel className="scroll-mt-20 pt-2">
             <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
             {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
             {an && an.results.some((r) => r.measureKind === 'ratio' && r.confidenceInterval && r.estimate !== null)
@@ -343,7 +420,7 @@ export default function Artigo() {
           )}
 
           {/* Camada 2 · Compreensão Científica Integrada (Figma canvas 14 · 10.9 V3.0). */}
-          {an && !prefs.quick && <div id="texto-artigo"><ArticleIntegrated a={a} an={an} deep={deep} /></div>}
+          {an && !prefs.quick && <div id="texto-artigo" data-marcavel><ArticleIntegrated a={a} an={an} deep={deep} /></div>}
           {an && prefs.quick && <p className="rule-top mt-6 pt-4 text-sm text-muted">Modo leitura rápida ativo. Recarregue a página para ver a análise aprofundada.</p>}
           {a.reviewStatus === 'ai_unreviewed' && (
             <p className="m-0 mt-6 border-l-2 border-warning bg-warning-soft px-3 py-2 text-xs text-warning">
@@ -353,6 +430,7 @@ export default function Artigo() {
         </div>
         <Actions a={a} />
       </div>
+      <TextMarks a={a} />
     </article>
   );
 }

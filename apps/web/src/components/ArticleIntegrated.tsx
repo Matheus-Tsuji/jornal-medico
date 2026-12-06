@@ -1,8 +1,8 @@
 // Artigo V3 · "Compreensão Científica Integrada" (Figma, canvas 14): a leitura guiada que ficava no modo aprofundamento
 // passa para o próprio artigo. Dados da análise (extração validada) + blocos da leitura guiada (IA, conferidos na fonte).
 // Sem leitura guiada pronta, cada bloco usa só a análise; o que faltar aparece como "não informado".
-import { Fragment, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, X } from 'lucide-react';
 import { designLabels, type ArticleCard, type ArticleDetail, type DeepDive, type EvidenceResultDto } from '@jm/contracts';
 import { fmtCi, fmtNum, fmtVal } from '../lib/api';
 import { ConfoundingDiagram, ScopeDiagram } from './DeepDiagrams';
@@ -186,36 +186,45 @@ export type BiblioSource = Pick<ArticleCard, 'journal' | 'sourceName' | 'doi' | 
 export function BiblioProfile({ a, compact = false }: { a: BiblioSource; compact?: boolean }) {
   const qualis = a.journalClassification ?? a.journalQualis;
   const toCheck = <span className="text-muted">A verificar</span>;
+  const ref = useRef<HTMLDialogElement>(null);
   return (
-    <details className={`group rounded-lg border border-line bg-surface ${compact ? '' : 'mt-5'}`}>
-      <summary className={`flex cursor-pointer list-none items-center justify-between gap-3 ${compact ? 'px-4 py-3' : 'p-5'}`}>
+    <>
+      <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}
+        className={`flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface text-left text-ink hover:border-primary ${compact ? 'px-4 py-3' : 'mt-5 p-5'}`}>
         <span><span className={`block font-serif font-semibold ${compact ? 'text-lg' : 'text-2xl'}`}>Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação</span></span>
-        <ChevronDown size={18} aria-hidden className="text-muted transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="grid gap-5 border-t border-line px-5 pt-4 pb-5">
-        <div>
-          <p className="m-0 text-xs font-semibold tracking-wide text-primary uppercase">Periódico</p>
-          <p className="m-0 mt-1 font-serif text-2xl font-semibold">{a.journal ?? a.sourceName}</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {([['Qualis CAPES', qualis ? `${qualis.stratum}${qualis.cycle ? ` (${qualis.cycle})` : ''}` : 'Não classificado', 'Sucupira'], ['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, s]) => (
-              <div key={k} className="rounded-md bg-line/40 p-3"><p className="m-0 flex justify-between text-sm font-semibold">{k}<span className="text-xs font-normal text-primary">{s}</span></p><p className="m-0 mt-1 text-lg font-semibold text-primary">{v}</p></div>
-            ))}
+        <ChevronRight size={18} aria-hidden className="shrink-0 text-muted" />
+      </button>
+      {/* Painel: entra pela direita no computador e sobe de baixo no celular. */}
+      <dialog ref={ref} aria-labelledby={`biblio-${a.doi ?? a.pmid ?? 'x'}`} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }} className="sheet border-0 bg-paper p-0 text-ink backdrop:bg-black/50">
+        <div className="grid gap-5 p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div><h2 id={`biblio-${a.doi ?? a.pmid ?? 'x'}`} className="m-0 font-serif text-2xl font-semibold">Perfil bibliográfico</h2><p className="m-0 text-sm text-muted">Periódico, indicadores e acesso à publicação</p></div>
+            <button type="button" aria-label="Fechar" className="grid size-9 shrink-0 place-items-center rounded-md bg-transparent text-muted hover:text-ink" onClick={() => ref.current?.close()}><X size={18} aria-hidden /></button>
           </div>
+          <div>
+            <p className="m-0 text-xs font-semibold tracking-wide text-primary uppercase">Periódico</p>
+            <p className="m-0 mt-1 font-serif text-2xl font-semibold">{a.journal ?? a.sourceName}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {([['Qualis CAPES', qualis ? `${qualis.stratum}${qualis.cycle ? ` (${qualis.cycle})` : ''}` : 'Não classificado', 'Sucupira'], ['Indexação', a.pmid ? 'PubMed / MEDLINE' : a.sourceName, 'NLM Catalog']] as const).map(([k, v, src]) => (
+                <div key={k} className="rounded-md bg-line/40 p-3"><p className="m-0 flex justify-between text-sm font-semibold">{k}<span className="text-xs font-normal text-primary">{src}</span></p><p className="m-0 mt-1 text-lg font-semibold text-primary">{v}</p></div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="m-0 mb-1 text-xs font-semibold tracking-wide text-primary uppercase">Publicação</p>
+            <BiblioRow k="DOI" v={a.doi ?? '—'} src="Crossref" />
+            <BiblioRow k="PMID" v={a.pmid ?? '—'} src="PubMed" />
+            <BiblioRow k="Citações recebidas" v={toCheck} src="OpenAlex" />
+          </div>
+          <div>
+            <p className="m-0 mb-1 text-xs font-semibold tracking-wide text-primary uppercase">Acesso e integridade editorial</p>
+            <BiblioRow k="Acesso ao texto integral" v={a.pmcid ? 'Aberto (PMC)' : toCheck} src="PubMed Central" />
+            <BiblioRow k="Situação editorial" v={a.retractionStatus === 'retracted' ? 'Retratada' : a.retractionStatus === 'none' ? 'Sem aviso registrado' : toCheck} src="Crossref" />
+          </div>
+          <p className="m-0 text-xs text-muted">Indicadores bibliométricos não representam uma avaliação da qualidade metodológica da publicação.</p>
         </div>
-        <div>
-          <p className="m-0 mb-1 text-xs font-semibold tracking-wide text-primary uppercase">Publicação</p>
-          <BiblioRow k="DOI" v={a.doi ?? '—'} src="Crossref" />
-          <BiblioRow k="PMID" v={a.pmid ?? '—'} src="PubMed" />
-          <BiblioRow k="Citações recebidas" v={toCheck} src="OpenAlex" />
-        </div>
-        <div>
-          <p className="m-0 mb-1 text-xs font-semibold tracking-wide text-primary uppercase">Acesso e integridade editorial</p>
-          <BiblioRow k="Acesso ao texto integral" v={a.pmcid ? 'Aberto (PMC)' : toCheck} src="PubMed Central" />
-          <BiblioRow k="Situação editorial" v={a.retractionStatus === 'retracted' ? 'Retratada' : a.retractionStatus === 'none' ? 'Sem aviso registrado' : toCheck} src="Crossref" />
-        </div>
-        <p className="m-0 text-xs text-muted">Indicadores bibliométricos não representam uma avaliação da qualidade metodológica da publicação.</p>
-      </div>
-    </details>
+      </dialog>
+    </>
   );
 }
 

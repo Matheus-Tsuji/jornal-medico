@@ -14,7 +14,6 @@ import {
 import type { Me } from '@jm/contracts';
 import { api, ApiError, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading } from '../components/ui';
-import { Q1, Q2, Q3COLS, Q3ROWS, Q4, Q6, Q7, Q9, TITLES } from './Avaliacao';
 
 type Icon = typeof BookOpen;
 export type NavItem = { path: string; label: string; icon: Icon; role?: 'admin'; soon?: boolean; badge?: (o: Overview) => number };
@@ -189,7 +188,7 @@ export function AdminShell({ me, tab, crumbs, title, subtitle, actions, children
   }, []);
   const dense = typeof localStorage !== 'undefined' && localStorage.getItem('admin:densidade') === 'compacta';
   return (
-    <div className={`flex min-h-dvh bg-[#F3EEE3] text-ink ${dense ? 'admin-dense' : ''}`}>
+    <div className={`admin-light flex min-h-dvh bg-[#F3EEE3] text-ink ${dense ? 'admin-dense' : ''}`}>
       <a href="#painel" className="skip-link">Pular para o conteúdo</a>
       <Sidebar me={me} tab={tab} mobileOpen={menu} onSearch={() => setSearch(true)} />
       {menu && <button type="button" aria-label="Fechar menu" className="fixed inset-0 z-30 bg-[#1C1A17]/45 lg:hidden" onClick={() => setMenu(false)} />}
@@ -306,64 +305,6 @@ export function Soon({ label }: { label: string }) {
   return <div className="rounded-xl border border-line bg-surface p-6"><p className="m-0 font-semibold">{label} ainda não foi implementado</p><p className="mt-1 mb-0 text-sm text-muted">A tela está desenhada no Figma e entra numa próxima fase.</p></div>;
 }
 
-// ---------- Avaliações e sugestões ----------
-type Evaluation = { id: string; createdAt: string; nps: number | null; hasScreenshot: boolean; who: { name: string | null; email: string } | null; answers: Record<string, unknown> };
-const npsClass = (n: number | null) => (n === null ? null : n >= 9 ? ['Promotor', 'text-success bg-success-soft'] : n >= 7 ? ['Neutro', 'text-muted bg-[#EAE3D4]'] : ['Detrator', 'text-primary bg-primary-soft']);
-const lbl = (list: readonly (readonly unknown[])[], v: unknown) => String(list.find((x) => x[0] === v)?.[1] ?? v);
-const many = (list: readonly (readonly unknown[])[], v: unknown, none: string) => (v === none ? 'Nenhum' : Array.isArray(v) ? v.map((x) => lbl(list, x)).join(' · ') : '—');
-// Respostas do formulário com o texto das perguntas e das opções, como o leitor viu.
-const ANSWERS: [string, string, (v: unknown) => string][] = [
-  ['q1Satisfaction', TITLES[0]!, (v) => `${v} · ${lbl(Q1, v)}`],
-  ['q2Contribution', TITLES[1]!, (v) => lbl(Q2, v)],
-  ['q3Content', TITLES[2]!, (v) => Q3ROWS.map(([k, l]) => `${l}: ${lbl(Q3COLS, (v as Record<string, unknown> | null)?.[k])}`).join(' · ')],
-  ['q4Improve', TITLES[3]!, (v) => many(Q4, v, 'nenhum')],
-  ['q4Other', 'Outros (pergunta 4)', (v) => String(v ?? '—')],
-  ['q5Suggestion', TITLES[4]!, (v) => String(v ?? '—')],
-  ['q6Useful', TITLES[5]!, (v) => (v === null ? '—' : v === 'nao_utilizei' ? 'Ainda não utilizei' : many(Q6, v, ''))],
-  ['q7FindOutside', TITLES[6]!, (v) => (v === null ? '—' : lbl(Q7, v))],
-  ['q8Problem', TITLES[7]!, (v) => (v === null ? '—' : v ? 'Sim' : 'Não')],
-  ['q8Description', 'Descrição do problema', (v) => String(v ?? '—')],
-  ['q9CostBenefit', TITLES[8]!, (v) => (v === null ? '—' : lbl(Q9, v))],
-  ['q10Nps', TITLES[9]!, (v) => (v === null ? '—' : `${v} de 10`)],
-];
-
-export function Evaluations() {
-  const q = useQuery({ queryKey: ['admin', 'evaluations'], queryFn: () => api<{ summary: { total: number; withNps: number; promoters: number; passives: number; detractors: number; nps: number | null }; items: Evaluation[] }>('/admin/evaluations') });
-  const [sel, setSel] = useState<Evaluation | null>(null);
-  if (q.isLoading) return <Loading />;
-  if (q.error) return <ErrorState error={q.error} />;
-  const { summary: s, items } = q.data!;
-  return (
-    <>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        {[['Respostas', s.total, 'no total'], ['NPS', s.nps ?? '—', `${s.withNps} notas`], ['Promotores', s.promoters, 'nota 9 ou 10'], ['Detratores', s.detractors, 'nota 0 a 6']].map(([l, v, d]) => (
-          <div key={l as string} className="border-t border-ink pt-3"><p className="m-0 text-[13px] text-muted">{l}</p><p className="tnum m-0 font-serif text-3xl font-semibold">{v}</p><p className="m-0 text-xs text-muted">{d}</p></div>
-        ))}
-      </div>
-      <section className="grid gap-4">
-        <h2 className="m-0 border-b border-ink pb-3 font-serif text-[22px] font-semibold">Respostas</h2>
-        {!items.length ? <p className="text-muted">Nenhuma resposta ainda.</p> : (
-          <table className="tnum w-full border-collapse text-left text-sm">
-            <thead><tr className="text-xs text-muted"><th scope="col" className="pb-2 font-medium">Quem respondeu</th><th scope="col" className="pb-2 font-medium">Data</th><th scope="col" className="pb-2 font-medium">NPS</th><th scope="col" className="pb-2 font-medium" /></tr></thead>
-            <tbody>{items.map((e) => { const c = npsClass(e.nps); return (
-              <tr key={e.id} className="border-t border-line">
-                <td className="py-3">{e.who ? <><span className="block font-semibold">{e.who.name || e.who.email}</span><span className="text-xs text-muted">{e.who.email}</span></> : <span className="text-muted">Resposta anônima</span>}</td>
-                <td className="py-3 text-muted">{fmtDateTime(e.createdAt)}</td>
-                <td className="py-3">{e.nps ?? '—'} {c && <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${c[1]}`}>{c[0]}</span>}</td>
-                <td className="py-3 text-right"><button type="button" className="font-semibold text-primary" onClick={() => setSel(e)}>Ver resposta</button></td>
-              </tr>); })}</tbody>
-          </table>
-        )}
-      </section>
-      {sel && <Drawer title={sel.who ? `Resposta de ${sel.who.name || sel.who.email}` : 'Resposta anônima'} onClose={() => setSel(null)}>
-        <p className="m-0 text-sm text-muted">{fmtDateTime(sel.createdAt)}</p>
-        <dl className="m-0 grid">{ANSWERS.filter(([k, , f]) => k in sel.answers && (f((sel.answers as Record<string, unknown>)[k]) !== '—' || !k.match(/Other|Description/))).map(([k, t, f], i) => <div key={k} className="grid gap-1 border-t border-line py-3 text-sm"><dt className="text-muted">{/^q\d/.test(k) && !/Other|Description/.test(k) ? `${k.match(/^q(\d+)/)![1]}. ` : ''}{t}</dt><dd className="m-0 font-medium break-words" data-i={i}>{f((sel.answers as Record<string, unknown>)[k] ?? null)}</dd></div>)}</dl>
-        {sel.hasScreenshot && <img alt="Captura enviada pelo leitor" src={`/api/v1/admin/evaluations/${sel.id}/screenshot`} className="max-w-full rounded-lg border border-line" />}
-      </Drawer>}
-    </>
-  );
-}
-
 /** Painel lateral: cantos esquerdos arredondados e alça de arrastar (comentários do Figma de 03/12/2026). */
 /** Painel lateral: largura fixa, entra deslizando e pode ser arrastado pela alça para a direita para fechar. */
 export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
@@ -385,7 +326,7 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} className="drawer m-0 ml-auto h-dvh max-h-dvh w-[520px] max-w-[92vw] overflow-visible rounded-l-2xl border-0 bg-surface p-0 text-ink backdrop:bg-[#1C1A17]/45">
       <span role="separator" aria-label="Arraste para fechar" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, dx: 0 }; }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-        className="absolute top-1/2 -left-4 grid h-16 w-4 -translate-y-1/2 cursor-grab touch-none place-items-center active:cursor-grabbing"><span className="h-12 w-1 rounded-full bg-[#C8BEAA]" /></span>
+        className="absolute top-1/2 left-1 z-10 grid h-16 w-4 -translate-y-1/2 cursor-grab touch-none place-items-center active:cursor-grabbing"><span className="h-12 w-1 rounded-full bg-[#C8BEAA]" /></span>
       <div className="grid h-full content-start gap-4 overflow-y-auto p-7">
         <div className="flex items-start justify-between gap-3"><h2 className="m-0 font-serif text-[22px] font-semibold">{title}</h2><button type="button" className="text-muted" aria-label="Fechar" onClick={onClose}>✕</button></div>
         {children}

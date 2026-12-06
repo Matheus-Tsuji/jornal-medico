@@ -8,14 +8,14 @@ import { reviewDetail } from '../modules/editorial.ts';
 import { json } from '../db/index.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
 
-type EvalRow = { id: string; anonymous: number; answers_json: string; nps: number | null; has_shot: number; created_at: string; email: string | null; display_name: string | null };
+type EvalRow = { id: string; review_status: string; internal_note: string | null; anonymous: number; answers_json: string; nps: number | null; has_shot: number; created_at: string; email: string | null; display_name: string | null };
 
 export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   // ---------- Avaliações e sugestões (respostas do formulário /avaliacao) ----------
   app.get('/admin/evaluations', async (req) => {
     requireRole(req, 'editor', 'admin');
     const rows = db.all<EvalRow>(
-      `SELECT e.id, e.anonymous, e.answers_json, e.nps, (e.screenshot_base64 IS NOT NULL) AS has_shot, e.created_at, u.email, u.display_name
+      `SELECT e.id, e.review_status, e.internal_note, e.anonymous, e.answers_json, e.nps, (e.screenshot_base64 IS NOT NULL) AS has_shot, e.created_at, u.email, u.display_name
        FROM platform_evaluations e LEFT JOIN users u ON u.id = e.user_id ORDER BY e.created_at DESC LIMIT 500`,
     );
     const scores = rows.map((r) => r.nps).filter((n): n is number => typeof n === 'number');
@@ -23,12 +23,25 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return {
       summary: { total: rows.length, withNps: scores.length, promoters: prom, passives: scores.length - prom - det, detractors: det, nps: scores.length ? Math.round(((prom - det) / scores.length) * 100) : null },
       items: rows.map((r) => ({
-        id: r.id, createdAt: r.created_at, nps: r.nps, hasScreenshot: !!r.has_shot,
+        id: r.id, createdAt: r.created_at, nps: r.nps, hasScreenshot: !!r.has_shot, status: r.review_status, note: r.internal_note,
         // Resposta anônima não guarda nem mostra identidade.
         who: r.anonymous || !r.email ? null : { name: r.display_name, email: r.email },
         answers: JSON.parse(r.answers_json) as Record<string, unknown>,
       })),
     };
+  });
+  // Estado da resposta no painel: abrir marca como lida; "encaminhada" quando vai para suporte ou produto.
+  app.patch('/admin/evaluations/:id', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const b = z.strictObject({ status: z.enum(['nova', 'lida', 'encaminhada']).optional(), note: z.string().trim().max(2000).nullable().optional() })
+      .refine((x) => x.status !== undefined || x.note !== undefined, 'Nada para alterar.').parse(req.body);
+    const cur = db.get<{ review_status: string; internal_note: string | null }>('SELECT review_status, internal_note FROM platform_evaluations WHERE id = ?', id);
+    if (!cur) throw new AppError(404, 'not_found', 'Resposta não encontrada.');
+    const status = b.status ?? cur.review_status, note = b.note === undefined ? cur.internal_note : b.note || null;
+    db.run('UPDATE platform_evaluations SET review_status = ?, internal_note = ? WHERE id = ?', status, note, id);
+    audit(db, u.id, 'evaluation.update', 'evaluation', id, { status, noteChanged: b.note !== undefined });
+    return { id, status, note };
   });
   app.get('/admin/evaluations/:id/screenshot', async (req, reply) => {
     requireRole(req, 'editor', 'admin');

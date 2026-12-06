@@ -9,7 +9,8 @@ import { api, ApiError, fmtBRL, fmtDateTime, useMe } from '../lib/api';
 import { Empty, ErrorState, Loading } from '../components/ui';
 import { CongressActions, Congresses, EditionCalendar, Integrity, IntegrityActions, Library, ArticleDetail, Investigation, Sources, PipelineStrip, AiOverview, Topics, Accounts, AccountDetail, Finance, Audit, Integrations, SecurityLgpd, Analytics, GeneralSettings, Marketing, Newsletter, TeamTabs, SourceDetail, AiTabs, LibraryActions, ReviewActions, ReviewQueue, Interactive } from './AdminEditorial';
 import AdminOverview, { OverviewHeaderActions } from './AdminOverview';
-import { Account, AdminShell, Evaluations, findItem, Soon, Subscriptions, Team, toast, Transactions } from './AdminShell';
+import Evaluations from './AdminEvaluations';
+import { Account, AdminShell, findItem, Soon, Subscriptions, Team, toast, Transactions } from './AdminShell';
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
