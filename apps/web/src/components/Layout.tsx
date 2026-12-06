@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Bookmark, CalendarDays, ChevronDown, PanelLeft, LayoutGrid, Newspaper, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { IndiLogo, IndiMark } from './Brand';
+import SubscriptionPrompt from './SubscriptionPrompt';
 import { useQuery } from '@tanstack/react-query';
 import type { EditionDto, SubscriptionDto } from '@jm/contracts';
 import { api, fmtLongDate, useConfig, useMe, useTopics } from '../lib/api';
@@ -376,6 +377,7 @@ export default function Layout() {
       </div>
       <div className="h-16 md:hidden" aria-hidden />
       <BottomTabs />
+      <SubscriptionPrompt />
       <EvaluationReminder />
       <SiteSignals />
     </>
