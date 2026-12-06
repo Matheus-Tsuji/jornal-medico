@@ -1,0 +1,1 @@
+ALTER TABLE highlights ADD COLUMN color TEXT NOT NULL DEFAULT 'amarelo';

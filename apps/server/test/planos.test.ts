@@ -64,6 +64,10 @@ describe('plano Grátis', () => {
     // Comentário no trecho: grava, aparece na lista e outra pessoa não altera.
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/highlights/${h.json().id}`, headers: H, cookies: ck, payload: { note: 'Rever o IC.' } })).json().note).toBe('Rever o IC.');
     expect((await app.inject({ url: '/api/v1/articles/demo-001/highlights', cookies: ck })).json().items[0].note).toBe('Rever o IC.');
+    const v = await app.inject({ method: 'POST', url: '/api/v1/articles/demo-001/highlights', headers: H, cookies: ck, payload: { quote: 'outro trecho', color: 'verde' } });
+    expect((await app.inject({ url: '/api/v1/articles/demo-001/highlights', cookies: ck })).json().items.map((i: { color: string }) => i.color)).toEqual(['amarelo', 'verde']);
+    expect((await app.inject({ method: 'POST', url: '/api/v1/articles/demo-001/highlights', headers: H, cookies: ck, payload: { quote: 'mais um', color: 'roxo' } })).statusCode).toBe(400);
+    await app.inject({ method: 'DELETE', url: `/api/v1/highlights/${v.json().id}`, headers: H, cookies: ck });
     const other = await login(app, db, 'outro-marca@example.com');
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/highlights/${h.json().id}`, headers: H, cookies: other, payload: { note: 'x' } })).statusCode).toBe(404);
     await app.inject({ method: 'DELETE', url: `/api/v1/highlights/${h.json().id}`, headers: H, cookies: ck });

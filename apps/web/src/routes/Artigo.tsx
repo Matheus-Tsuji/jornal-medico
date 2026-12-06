@@ -41,8 +41,11 @@ function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () =
   );
 }
 
-type Mark = { id: string; quote: string; note: string | null };
+type Cor = 'amarelo' | 'verde' | 'azul' | 'rosa';
+type Mark = { id: string; quote: string; note: string | null; color?: Cor };
 const MARK_ROOTS = '[data-marcavel]';
+const CORES: [Cor, string][] = [['amarelo', '#E2C25C'], ['verde', '#8BC27A'], ['azul', '#7FA8D6'], ['rosa', '#E08AA6']];
+const tint = (c?: Cor) => CORES.find(([k]) => k === c)?.[1] ?? '#E2C25C';
 
 /** Balão preso ao fim do trecho marcado: compacto parado, expande no hover/foco com o comentário e as ações. */
 function MarkPin({ m, top, left, onSave, onDelete }: { m: Mark; top: number; left: number; onSave: (note: string | null) => void; onDelete: () => void }) {
@@ -51,11 +54,11 @@ function MarkPin({ m, top, left, onSave, onDelete }: { m: Mark; top: number; lef
   const flip = left > document.documentElement.clientWidth - 280; // perto da borda direita, o cartão abre para a esquerda
   return (
     <div className="group absolute z-40" style={{ top, left: Math.min(left + 4, document.documentElement.clientWidth - 22 + scrollX) }}>
-      <button type="button" aria-label={m.note ? 'Comentário no trecho marcado' : 'Trecho marcado'} className={`grid place-items-center rounded-full shadow-sm ${m.note ? 'size-5 bg-primary text-on-primary' : 'mt-1 size-3 bg-[#E2C25C]'}`}>
+      <button type="button" aria-label={m.note ? 'Comentário no trecho marcado' : 'Trecho marcado'} className={`grid place-items-center rounded-full shadow-sm ${m.note ? 'size-5 bg-primary text-on-primary' : 'mt-1 size-3'}`} style={m.note ? undefined : { background: tint(m.color) }}>
         {m.note && <MessageSquare size={11} aria-hidden />}
       </button>
       <div className={`invisible absolute top-0 z-50 w-64 rounded-xl border border-line bg-surface p-3 text-sm text-ink opacity-0 shadow-lg transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 ${flip ? 'right-0' : 'left-0'} ${editing ? '!visible !opacity-100' : ''}`}>
-        <p className="m-0 line-clamp-2 border-l-2 border-[#E2C25C] pl-2 text-xs text-muted">{m.quote}</p>
+        <p className="m-0 line-clamp-2 border-l-2 pl-2 text-xs text-muted" style={{ borderColor: tint(m.color) }}>{m.quote}</p>
         {editing ? (
           <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); onSave(draft.trim() || null); setEditing(false); }}>
             <textarea aria-label="Comentário" autoFocus rows={3} maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} className="rounded-md border border-line bg-paper p-2 text-sm" />
@@ -80,13 +83,14 @@ function TextMarks({ a }: { a: ArticleDetail }) {
   const key = ['highlights', a.slug];
   const q = useQuery({ queryKey: key, enabled: a.pro, queryFn: () => api<{ items: Mark[] }>(`/articles/${a.slug}/highlights`) });
   const done = () => qc.invalidateQueries({ queryKey: key });
-  const add = useMutation({ mutationFn: (b: { quote: string; note: string | null }) => api(`/articles/${a.slug}/highlights`, { method: 'POST', body: b }), onSuccess: done });
+  const add = useMutation({ mutationFn: (b: { quote: string; note: string | null; color: Cor }) => api(`/articles/${a.slug}/highlights`, { method: 'POST', body: b }), onSuccess: done });
   const patch = useMutation({ mutationFn: ({ id, note }: { id: string; note: string | null }) => api(`/highlights/${id}`, { method: 'PATCH', body: { note } }), onSuccess: done });
   const del = useMutation({ mutationFn: (id: string) => api(`/highlights/${id}`, { method: 'DELETE' }), onSuccess: done });
   const items = q.data?.items;
   const pop = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState<{ text: string; top: number; left: number } | null>(null);
   const [writing, setWriting] = useState(false);
+  const [cor, setCor] = useState<Cor>(() => (localStorage.getItem('marca-cor') as Cor | null) ?? 'amarelo');
   const [draft, setDraft] = useState('');
   const [pins, setPins] = useState<{ m: Mark; top: number; left: number }[]>([]);
 
@@ -117,7 +121,7 @@ function TextMarks({ a }: { a: ArticleDetail }) {
     const roots = [...document.querySelectorAll<HTMLElement>(MARK_ROOTS)];
     const compute = () => {
       const first = new Map<string, Range>();
-      const all: Range[] = [];
+      const all = new Map<Cor, Range[]>();
       // O trecho pode cruzar negrito, links e parágrafos: compara sem espaços e mapeia cada letra de volta ao seu nó.
       for (const root of roots) {
         let flat = '';
@@ -132,22 +136,22 @@ function TextMarks({ a }: { a: ArticleDetail }) {
           if (!needle) continue;
           for (let i = flat.indexOf(needle); i >= 0; i = flat.indexOf(needle, i + needle.length)) {
             const [sn, so] = at[i]!; const [en, eo] = at[i + needle.length - 1]!;
-            const rg = new Range(); rg.setStart(sn, so); rg.setEnd(en, eo + 1); all.push(rg); if (!first.has(m.id)) first.set(m.id, rg);
+            const rg = new Range(); rg.setStart(sn, so); rg.setEnd(en, eo + 1); const c = m.color ?? 'amarelo'; all.set(c, [...(all.get(c) ?? []), rg]); if (!first.has(m.id)) first.set(m.id, rg);
           }
         }
       }
-      if (reg && typeof Highlight !== 'undefined') reg.set('marca-texto', new Highlight(...all));
+      if (reg && typeof Highlight !== 'undefined') for (const [c] of CORES) reg.set(`marca-${c}`, new Highlight(...(all.get(c) ?? [])));
       setPins(items.flatMap((m) => { const rs = first.get(m.id)?.getClientRects(); const last = rs?.[rs.length - 1]; return last ? [{ m, top: last.top + scrollY, left: last.right + scrollX }] : []; }));
     };
     const raf = requestAnimationFrame(compute);
     const ro = new ResizeObserver(() => requestAnimationFrame(compute));
     roots.forEach((r) => ro.observe(r));
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); reg?.delete('marca-texto'); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); CORES.forEach(([c]) => reg?.delete(`marca-${c}`)); };
   }, [items]);
 
   const save = (note: string | null) => {
     if (!sel) return;
-    add.mutate({ quote: sel.text, note });
+    add.mutate({ quote: sel.text, note, color: cor });
     getSelection()?.removeAllRanges();
     setSel(null);
   };
@@ -157,7 +161,11 @@ function TextMarks({ a }: { a: ArticleDetail }) {
       <div ref={pop} role="dialog" aria-label="Trecho selecionado" style={{ top: sel.top - 8, left: sel.left }} className="absolute z-50 -translate-x-1/2 -translate-y-full rounded-xl border border-line bg-surface p-1.5 text-ink shadow-lg">
         {!a.pro ? <Link to="/assinatura" className="flex items-center gap-2 px-2 py-1.5 text-sm font-semibold text-ink no-underline"><Lock size={14} aria-hidden /> Marca-texto é do Pro</Link>
           : !writing ? (
-            <span className="flex gap-1">
+            <span className="flex items-center gap-1">
+              <span role="radiogroup" aria-label="Cor do marca-texto" className="flex gap-1 px-1.5">
+                {CORES.map(([k, hex]) => <button key={k} type="button" role="radio" aria-checked={cor === k} aria-label={k} title={k} onMouseDown={keep} onClick={() => { setCor(k); localStorage.setItem('marca-cor', k); }}
+                  className={`size-5 rounded-full border-2 transition-transform ${cor === k ? 'scale-110 border-ink' : 'border-transparent hover:scale-110'}`} style={{ background: hex }} />)}
+              </span>
               <button type="button" onMouseDown={keep} onClick={() => save(null)} className="flex min-h-9 items-center gap-1.5 rounded-lg bg-transparent px-3 text-sm font-semibold hover:bg-line/50"><Highlighter size={15} aria-hidden /> Marcar</button>
               <button type="button" onMouseDown={keep} onClick={() => setWriting(true)} className="flex min-h-9 items-center gap-1.5 rounded-lg bg-transparent px-3 text-sm font-semibold hover:bg-line/50"><MessageSquare size={15} aria-hidden /> Comentar</button>
             </span>
