@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Bookmark, CalendarDays, LayoutGrid, Newspaper, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
+import { Bookmark, CalendarDays, ChevronDown, PanelLeft, LayoutGrid, Newspaper, Star, ChevronRight, Clock, Mail, Menu, Monitor, Moon, Search, SlidersHorizontal, Sun, UserRound, X } from 'lucide-react';
 import { IndiLogo, IndiMark } from './Brand';
 import { useQuery } from '@tanstack/react-query';
 import type { EditionDto, SubscriptionDto } from '@jm/contracts';
@@ -180,8 +180,8 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 pt-4 pb-4 lg:flex-wrap lg:items-end lg:pt-7 lg:pb-6">
         {/* Encolhe com a rolagem só por transform (CSS, sem JS): a altura não muda, então o Safari não pisca. */}
         <Link to="/jornal" className="masthead-logo no-underline" aria-label="Indi — Index Discovery, edição de hoje"><span className="lg:hidden"><IndiLogo height={48} /></span><span className="hidden lg:block"><IndiLogo /></span></Link>
-        <div className={`items-center gap-2 lg:hidden ${lean ? 'hidden' : 'flex'}`}><MobileAction /><MobileMenu prefs={prefs} /></div>
-        <div className="hidden flex-wrap items-center gap-4 lg:flex">
+        <div className={`items-center gap-2 md:hidden ${lean ? 'hidden' : 'flex'}`}><MobileAction /><MobileMenu prefs={prefs} /></div>
+        <div className="hidden flex-wrap items-center gap-4 xl:flex">
           <div className="flex items-center gap-1.5">
             <Link to="/busca" className="btn btn-ghost !min-h-11 !px-3 no-underline" aria-label="Pesquisar artigos" title="Pesquisar artigos"><Search size={18} aria-hidden /></Link>
             <button type="button" onClick={prefs.cycleScale} className="btn btn-ghost !min-h-11 !px-3.5" aria-label={`Tamanho do texto: ${Math.round(Number(prefs.scale) * 100)}%`}>Aa</button>
@@ -196,7 +196,7 @@ function Masthead({ prefs }: { prefs: LayoutCtx }) {
         </div>
       </div>
     </header>
-    {!internal && <div data-sticky-nav className={`sticky top-0 z-20 border-b border-line bg-paper ${lean ? 'max-lg:hidden' : ''}`}>
+    {!internal && <div data-sticky-nav className={`sticky top-0 z-20 border-b border-line bg-paper md:max-xl:hidden ${lean ? 'max-lg:hidden' : ''}`}>
       <div className="mx-auto flex max-w-6xl items-center">
         <Link to="/jornal" className="nav-seal shrink-0 pl-3" aria-label="Indi — edição de hoje" tabIndex={-1}><IndiMark height={30} /></Link>
         <div className="min-w-0 flex-1"><AreaNav /></div>
@@ -275,6 +275,65 @@ function Footer() {
   );
 }
 
+/** iPad e tablet (Figma 16.5 · Capa · iPad e Tablet, 768–1279 px): navegação completa numa coluna escura à esquerda. */
+function TabletSidebar({ prefs, open, setOpen }: { prefs: LayoutCtx; open: boolean; setOpen: (v: boolean) => void }) {
+  const me = useMe();
+  const topics = useTopics();
+  const [showTopics, setShowTopics] = useState(true);
+  const [showLib, setShowLib] = useState(false);
+  const areas = odontoFirst((topics.data ?? []).filter((t) => t.level === 'area' && t.enabled));
+  const u = me.data;
+  const guest = !u || u.isGuest;
+  const name = guest ? 'Visitante' : u!.displayName ?? u!.email.split('@')[0]!;
+  const item = ({ isActive }: { isActive: boolean }) => `side-link ${isActive ? 'is-active' : ''}`;
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="side-reopen hidden md:flex xl:hidden" aria-label="Mostrar a navegação"><PanelLeft size={20} aria-hidden /></button>
+    );
+  }
+  return (
+    <aside aria-label="Navegação" className="tablet-side hidden md:flex xl:hidden">
+      <div className="flex items-center justify-between px-2 pt-3 pb-2">
+        <p className="m-0 text-base font-semibold">Navegação</p>
+        <button type="button" onClick={() => setOpen(false)} className="side-icon" aria-label="Recolher a navegação"><PanelLeft size={20} aria-hidden /></button>
+      </div>
+      <div className="grid gap-1">
+        <Link to="/busca" className="side-link"><Search size={16} aria-hidden /> Procurar</Link>
+        <button type="button" onClick={prefs.cycleScale} className="side-link"><span className="w-4 text-xs font-semibold">Aa</span> Tamanho da letra</button>
+        <button type="button" onClick={prefs.cycleTheme} className="side-link justify-between">Tema <span className="inline-flex items-center gap-1.5">{prefs.theme === 'light' ? <Sun size={15} aria-hidden /> : prefs.theme === 'dark' ? <Moon size={15} aria-hidden /> : <Monitor size={15} aria-hidden />}{themeLabel[prefs.theme]}</span></button>
+      </div>
+      <nav aria-label="Seções" className="mt-4 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto border-t border-white/10 pt-3">
+        <NavLink to="/jornal" end className={item}>Hoje</NavLink>
+        <NavLink to="/congressos" className={item}>Congressos</NavLink>
+        <NavLink to="/comunidade" className={item}>Comunidade</NavLink>
+        <NavLink to="/publicacoes" className={item}>Publicações científicas</NavLink>
+        <button type="button" className="side-group" aria-expanded={showTopics} onClick={() => setShowTopics(!showTopics)}>Tópicos <ChevronDown size={14} aria-hidden className={showTopics ? 'rotate-180' : ''} /></button>
+        {showTopics && <>
+          {areas.map((a) => <NavLink key={a.slug} to={`/areas/${a.slug}`} className={item}>{a.label}</NavLink>)}
+          <NavLink to="/regulacao" className={item}>Saúde pública e regulação</NavLink>
+        </>}
+        <button type="button" className="side-group" aria-expanded={showLib} onClick={() => setShowLib(!showLib)}>Minha biblioteca <ChevronDown size={14} aria-hidden className={showLib ? 'rotate-180' : ''} /></button>
+        {showLib && <>
+          <NavLink to="/salvos" className={item}>Salvos</NavLink>
+          <NavLink to="/historico" className={item}>Histórico</NavLink>
+        </>}
+      </nav>
+      {guest && (
+        <div className="grid gap-2.5 border-t border-white/10 px-1 pt-4">
+          <p className="m-0 text-base font-semibold">Visitante</p>
+          <p className="m-0 text-xs text-white/70">Entre para personalizar sua capa.</p>
+          <Link to="/cadastro" className="btn w-full border-0 bg-[#fbf8f1] text-[#7a1e2c] no-underline">Criar conta grátis</Link>
+          <Link to="/assinatura" className="btn btn-primary w-full no-underline">Pro · R$ 29,90/mês</Link>
+        </div>
+      )}
+      <Link to="/perfil" className="mt-3 flex items-center gap-3 rounded-lg bg-white/5 p-3 text-white no-underline">
+        <span className="grid size-9 place-items-center rounded-full bg-[#7a1e2c] text-sm font-semibold">{name[0]!.toUpperCase()}</span>
+        <span className="grid"><span className="text-sm font-semibold">{name}</span><span className="text-xs text-white/60">Perfil e configurações</span></span>
+      </Link>
+    </aside>
+  );
+}
+
 /** Celular (Figma 14.2 · Capa · Celular): barra de abas fixa embaixo. */
 function BottomTabs() {
   const tabs = [['/jornal', 'Hoje', Newspaper], ['/areas/clinica-medica', 'Seções', LayoutGrid], ['/busca', 'Buscar', Search], ['/congressos', 'Congressos', CalendarDays], ['/perfil', 'Perfil', UserRound]] as const;
@@ -293,6 +352,7 @@ export default function Layout() {
   const prefs = useReadingPrefs();
   const cfg = useConfig();
   const loc = useLocation();
+  const [sideOpen, setSideOpen] = useState(true);
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   const mainRef = useRef<HTMLElement>(null);
   const inAdmin = loc.pathname.startsWith('/admin');
@@ -302,6 +362,8 @@ export default function Layout() {
   return (
     <>
       <a href="#conteudo" className="skip-link">Pular para o conteúdo</a>
+      <TabletSidebar prefs={prefs} open={sideOpen} setOpen={setSideOpen} />
+      <div className={sideOpen ? 'md:max-xl:pl-[264px]' : ''}>
       <EditionStrip />
       <Masthead prefs={prefs} />
       {cfg.data && !cfg.data.realContent && !loc.pathname.startsWith('/admin') && (
@@ -311,6 +373,7 @@ export default function Layout() {
         <div key={loc.pathname} className="page-enter"><Outlet context={prefs} /></div>
       </main>
       <Footer />
+      </div>
       <div className="h-16 md:hidden" aria-hidden />
       <BottomTabs />
       <EvaluationReminder />

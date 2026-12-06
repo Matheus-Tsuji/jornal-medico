@@ -576,3 +576,12 @@ select.input { max-width: min(100%, calc(100vw - 2rem)); min-width: 0; }
 
 /* Marca-texto do Pro (CSS Custom Highlight API) */
 ::highlight(marca-texto) { background-color: #F6E7A8; color: inherit; }
+
+/* iPad e tablet (Figma 16.5): coluna escura de navegação */
+.tablet-side { position: fixed; inset: 0 auto 0 0; z-index: 40; width: 264px; flex-direction: column; padding: 0.75rem 1rem 1rem; background: #1f1c19; color: #f2ece2; }
+.side-link { display: flex; align-items: center; gap: 0.65rem; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.5rem; color: #f2ece2; font-size: 0.85rem; text-decoration: none; background: none; border: 0; text-align: left; width: 100%; cursor: pointer; }
+.side-link:hover { background: rgb(255 255 255 / 0.06); }
+.side-link.is-active { background: #7a1e2c; font-weight: 600; }
+.side-group { display: flex; align-items: center; justify-content: space-between; min-height: 2rem; padding: 0 0.75rem; margin-top: 0.4rem; background: none; border: 0; color: #f2ece2; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
+.side-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.5rem; background: none; border: 0; color: #f2ece2; cursor: pointer; }
+.side-reopen { position: fixed; top: 1rem; left: 1rem; z-index: 40; width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; border-radius: 0.5rem; background: #1f1c19; color: #f2ece2; border: 0; }
