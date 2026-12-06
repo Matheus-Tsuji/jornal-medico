@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,7 +12,6 @@ import { abntReference } from '../lib/abnt';
 import Comments from '../components/Comments';
 import ArticleIntegrated, { BiblioProfile, MainResults } from '../components/ArticleIntegrated';
 
-const Missing = ({ children = 'Não informado no material disponível ou não se aplica a esse desenho de estudo.' }: { children?: ReactNode }) => <p className="m-0 text-muted italic">{children}</p>;
 
 function ReportDialog({ articleId, onClose }: { articleId: string; onClose: () => void }) {
   const [msg, setMsg] = useState('');
@@ -344,10 +343,10 @@ export default function Artigo() {
           </header>
 
 
-          <h2 className="m-0 mb-2 border-t border-line pt-3 text-base font-semibold">Sobre a publicação · autores e DOI</h2>
-          <details id="sobre" className="publication-details mb-6 rounded-md border border-line bg-surface px-4">
+          {/* Figma 14.1: duas barras abaixo do título, referência e perfil da publicação. */}
+          <details id="sobre" className="publication-details mb-2 rounded-md border border-line bg-surface px-4">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1 text-xs font-semibold text-primary">
-              Ver detalhes da publicação <ChevronDown size={14} aria-hidden />
+              Autores, título original e referência <ChevronDown size={14} aria-hidden />
             </summary>
             <div className="grid gap-3 pb-3 pt-2">
             <p className="m-0 text-sm text-muted">Título original: <span lang="en" className="italic">{a.originalTitle}</span></p>
@@ -362,6 +361,9 @@ export default function Artigo() {
             </dl>
             </div>
           </details>
+          <div className="mb-8">{a.pro ? <BiblioProfile a={a} bar /> : (
+            <Link to="/assinatura" className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border border-line bg-surface text-xs font-semibold text-primary no-underline"><Lock size={13} aria-hidden /> Perfil da publicação · Pro</Link>
+          )}</div>
           <div className="mb-6 grid gap-2 sm:grid-cols-2 xl:hidden">
             {a.canonicalUrl && <a href={a.canonicalUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary"><ExternalLink size={16} aria-hidden /> Abrir publicação original</a>}
             {a.pro
@@ -380,25 +382,12 @@ export default function Artigo() {
           )}
 
           {/* Camada 1: leitura rápida */}
-          <section aria-labelledby="rapida" className="scroll-mt-20 pt-2">
-            <h2 id="rapida" className="kicker m-0 mb-4 text-ink">Leitura rápida</h2>
-            {a.inShort && <p className="m-0 mb-4 max-w-xl border-l-4 border-primary bg-line/60 px-4 py-3 font-serif text-lg leading-relaxed"><span className="kicker mb-1 block text-primary">Em poucas palavras</span>{a.inShort}</p>}
+          <section aria-labelledby="rapida" className="scroll-mt-20 rounded-lg border-t-2 border-primary bg-line/30 p-5">
+            <h2 id="rapida" className="kicker m-0 mb-3 text-primary">Leitura rápida</h2>
             {an && an.results.some((r) => r.measureKind === 'ratio' && r.confidenceInterval && r.estimate !== null)
               ? <MainResults results={an.results} />
-              : a.keyResult && <div className="mb-5"><KeyResultPanel k={a.keyResult} design={a.studyDesign} /></div>}
-            <div className="mb-6">{a.pro ? <BiblioProfile a={a} /> : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-4 py-3">
-                <span><span className="block font-serif text-lg font-semibold">Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação: análise bibliográfica do plano Pro.</span></span>
-                <Link to="/assinatura" className="btn btn-ghost no-underline"><Lock size={16} aria-hidden /> Ver o Pro</Link>
-              </div>
-            )}</div>
-            {an && <div className="mb-5 border-t border-line pt-6">
-              <h3 className="m-0 mb-3 font-serif text-2xl font-semibold text-primary">Limitações em destaque</h3>
-              {an.limitations.length
-                ? <p className="m-0 leading-relaxed">{an.limitations.slice(0, 3).join(' ')}</p>
-                : <Missing>Limitações não informadas no material disponível.</Missing>}
-              {!prefs.quick && <a href="#limitacoes" className="link mt-2 inline-flex min-h-11 items-center text-xs font-semibold">Ver limitações e vieses ↓</a>}
-            </div>}
+              : a.keyResult ? <KeyResultPanel k={a.keyResult} design={a.studyDesign} />
+                : a.inShort && <p className="m-0 font-serif text-lg leading-relaxed">{a.inShort}</p>}
           </section>
 
 

@@ -52,9 +52,6 @@ test('leitor: login, onboarding, edição, detalhe, salvar e persistência', asy
   await expect(main.getByText('0,78', { exact: true })).toBeVisible();
   await expect(main).toContainText('0,64–0,95');
   await expect(page.getByRole('table', { name: /Pergunta do estudo no formato/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Ver limitações e vieses' }).click();
-  await expect(page).toHaveURL(/#limitacoes$/);
-  await expect(page.getByRole('heading', { name: 'Limitações e vieses' })).toBeInViewport();
   await expect(page.locator('table.results-table')).toContainText('0,64 a 0,95');
   await expect(page.getByRole('group', { name: /Gráfico de efeito/ })).toContainText('Desfecho composto cardiovascular'); // nome completo, sem reticências
   await expect(page.getByRole('group', { name: /Gráfico de efeito/ })).toBeVisible();
@@ -232,10 +229,10 @@ for (const width of [320, 360, 390, 768, 820, 1024, 1440]) {
       if (path === '/artigos/demo-001') {
         const details = page.locator('.publication-details');
         await expect(details).not.toHaveAttribute('open', '');
-        await expect(page.getByRole('heading', { name: 'Limitações em destaque' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Leitura rápida' })).toBeVisible();
         const table = page.locator('table.results-table');
         expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-        await details.getByText('Ver detalhes da publicação', { exact: false }).click();
+        await details.getByText('Autores, título original e referência', { exact: false }).click();
         await expect(details).toHaveAttribute('open', '');
         await expect(details.getByText('DEMO-001', { exact: false })).toBeVisible();
       }

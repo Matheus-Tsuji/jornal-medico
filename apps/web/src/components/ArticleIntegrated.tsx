@@ -2,10 +2,10 @@
 // passa para o próprio artigo. Dados da análise (extração validada) + blocos da leitura guiada (IA, conferidos na fonte).
 // Sem leitura guiada pronta, cada bloco usa só a análise; o que faltar aparece como "não informado".
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { designLabels, type ArticleCard, type ArticleDetail, type DeepDive, type EvidenceResultDto } from '@jm/contracts';
 import { fmtCi, fmtNum, fmtVal } from '../lib/api';
-import { ConfoundingDiagram, ScopeDiagram } from './DeepDiagrams';
+import { ConfoundingDiagram } from './DeepDiagrams';
 
 type An = NonNullable<ArticleDetail['analysis']>;
 
@@ -183,16 +183,20 @@ const BiblioRow = ({ k, v, src }: { k: string; v: ReactNode; src: string }) => (
 /** Dados mínimos do perfil bibliográfico: servem ao artigo (ArticleDetail) e aos cards (ArticleCard). */
 export type BiblioSource = Pick<ArticleCard, 'journal' | 'sourceName' | 'doi' | 'pmid' | 'pmcid' | 'retractionStatus'> & { journalQualis?: ArticleCard['journalQualis']; journalClassification?: ArticleDetail['journalClassification'] };
 
-export function BiblioProfile({ a, compact = false }: { a: BiblioSource; compact?: boolean }) {
+export function BiblioProfile({ a, compact = false, bar = false }: { a: BiblioSource; compact?: boolean; bar?: boolean }) {
   const toCheck = <span className="text-muted">A verificar</span>;
   const ref = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}
+      {bar ? (
+        <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()} className="flex min-h-11 w-full items-center justify-center gap-1 rounded-md border border-line bg-surface text-xs font-semibold text-primary">
+          Perfil da publicação <ChevronDown size={14} aria-hidden />
+        </button>
+      ) : <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}
         className={`flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-surface text-left text-ink hover:border-primary ${compact ? 'px-4 py-3' : 'mt-5 p-5'}`}>
         <span><span className={`block font-serif font-semibold ${compact ? 'text-lg' : 'text-2xl'}`}>Perfil bibliográfico</span><span className="block text-sm text-muted">Periódico, indicadores e acesso à publicação</span></span>
         <ChevronRight size={18} aria-hidden className="shrink-0 text-muted" />
-      </button>
+      </button>}
       {/* Painel: entra pela direita no computador e sobe de baixo no celular. */}
       <dialog ref={ref} aria-labelledby={`biblio-${a.doi ?? a.pmid ?? 'x'}`} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }} className="sheet border-0 bg-paper p-0 text-ink backdrop:bg-black/50">
         <div className="grid gap-5 p-6">
@@ -282,26 +286,9 @@ export default function ArticleIntegrated({ a, an, deep }: { a: ArticleDetail; a
         <ForestPlot results={an.results} />
         <ResultAnatomy results={an.results} />
         {m && <><H3>O que não permite concluir?</H3><Para v={m.cannotConclude} /></>}
-        <p className="m-0 mt-5 max-w-[72ch] text-xs text-muted">P-valor e intervalo de confiança são reportados por desfecho, como na fonte. Resultado não significativo não prova ausência de efeito.</p>
       </Block>
 
-      <Block id="importancia" title="Fundamentação epidemiológica">
-        <Applicability an={an} />
-        <H3>Comparabilidade entre populações</H3>
-        <p className="m-0 text-sm text-muted">Diagrama conceitual · as camadas representam recortes de população, não proporções.</p>
-        <ScopeDiagram scope={b?.scope ?? null} population={an.population.description} />
-        <section id="limitacoes" aria-labelledby="limitacoes-t" className="scroll-mt-20">
-          <H4><span id="limitacoes-t">Limitações e vieses</span></H4>
-          {an.limitations.length ? <ul className="m-0 grid list-none gap-2 p-0">{an.limitations.map((l) => <li key={l}>• {l}</li>)}</ul> : <Missing />}
-          <div className="mt-4"><FactTable rows={[
-            ['Risco de viés', an.riskOfBias.status === 'preliminary_signals' ? an.riskOfBias.rationale : 'Não avaliado formalmente.'],
-            ['Avaliação do INDI', 'Não avaliada independentemente.'],
-          ]} /></div>
-        </section>
-        <H3>Precisão e certeza da evidência</H3>
-        <Para v={b?.precisionNote ?? 'Um intervalo amplo sinaliza imprecisão. A certeza do conjunto de evidências também depende de fatores como risco de viés e aplicabilidade.'} />
-        <p className="m-0 mt-4 text-xs text-muted">Conteúdo informativo. Não constitui recomendação de conduta para pacientes nem indica mudança de protocolo.</p>
-      </Block>
+      <Applicability an={an} />
     </div>
   );
 }
