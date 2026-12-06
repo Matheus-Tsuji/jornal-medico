@@ -1,6 +1,7 @@
 // Rotas novas do painel v2 (Figma "Dashboard", 03/12/2026): avaliações da plataforma, gestão da equipe e sessões da conta.
 // Papel verificado no servidor em toda rota; a UI só esconde.
 import type { FastifyInstance } from 'fastify';
+import { ensureAnalysisJob } from '../worker/ingestion.ts';
 import { z } from 'zod';
 import { AppError, id as newId, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
@@ -92,11 +93,28 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return { ok: true };
   });
 
+  // Ações em lote da Biblioteca: arquivar/desarquivar (some do site, nada é apagado) e encaminhar para análise e revisão.
+  app.post('/admin/library/bulk', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { ids, action } = z.strictObject({ ids: z.array(z.string().max(64)).min(1).max(200), action: z.enum(['archive', 'unarchive', 'analyze']) }).parse(req.body);
+    let changed = 0;
+    db.tx(() => {
+      for (const id of ids) {
+        const art = db.get<{ publication_types: string | null }>('SELECT publication_types FROM articles WHERE id = ?', id);
+        if (!art) continue;
+        if (action === 'analyze') { if (ensureAnalysisJob(db, id, JSON.parse(art.publication_types ?? '[]') as string[], true)) changed++; continue; }
+        changed += db.run(`UPDATE articles SET archived_at = ? WHERE id = ? AND archived_at IS ${action === 'archive' ? 'NULL' : 'NOT NULL'}`, action === 'archive' ? nowIso() : null, id).changes;
+      }
+      audit(db, u.id, `library.${action}`, 'article', ids.length === 1 ? ids[0]! : `${ids.length} artigos`, { ids, changed });
+    });
+    return { changed };
+  });
+
   // ---------- Biblioteca de artigos (fase 2) ----------
   // Biblioteca de artigos (Figma "Desktop · Biblioteca · Lista"): abas, filtros, paginação de 10 e colunas da tela.
   const LIB_TABS: Record<string, string> = {
     andamento: "la.status IN ('in_review','blocked')", agendados: '0', publicados: "la.status = 'published'", rejeitados: "la.status = 'rejected'",
-    arquivados: '0', retratados: "a.retraction_status <> 'none'", coletados: 'la.id IS NULL',
+    arquivados: 'a.archived_at IS NOT NULL', retratados: "a.retraction_status <> 'none'", coletados: 'la.id IS NULL',
   };
   app.get('/admin/library', async (req) => {
     requireRole(req, 'editor', 'admin');

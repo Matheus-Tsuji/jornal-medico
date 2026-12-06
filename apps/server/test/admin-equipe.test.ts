@@ -28,5 +28,16 @@ describe('painel: equipe e novo artigo', () => {
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/topics/${t.id}`, headers: H, cookies: adm, payload: { label: 'Tema renomeado', enabled: false } })).statusCode).toBe(200);
     expect(db.get<{ label_pt: string; enabled: number }>('SELECT label_pt, enabled FROM topics WHERE id = ?', t.id)).toEqual({ label_pt: 'Tema renomeado', enabled: 0 });
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/topics/${t.id}`, headers: H, cookies: adm, payload: {} })).statusCode).toBe(400);
+    // Biblioteca em lote: arquivar tira o artigo do site; desarquivar devolve.
+    const { visibleAnalysisIdsForArticles } = await import('../src/modules/content.ts');
+    const arts = db.all<{ id: string; slug: string }>('SELECT id, slug FROM articles');
+    const live = arts.find((x) => visibleAnalysisIdsForArticles(db, [x.id]).size)!;
+    const bulk = (action: string) => app.inject({ method: 'POST', url: '/api/v1/admin/library/bulk', headers: H, cookies: adm, payload: { ids: [live.id], action } });
+    expect((await bulk('archive')).json().changed).toBe(1);
+    expect(visibleAnalysisIdsForArticles(db, [live.id]).size).toBe(0);
+    expect((await app.inject({ url: `/api/v1/articles/${live.slug}` })).statusCode).toBe(404);
+    expect((await bulk('unarchive')).json().changed).toBe(1);
+    expect(visibleAnalysisIdsForArticles(db, [live.id]).size).toBe(1);
+    expect((await bulk('analyze')).json().changed).toBe(0); // já tem análise: nada a encaminhar
   });
 });

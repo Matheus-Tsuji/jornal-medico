@@ -113,11 +113,17 @@ export function Library({ status }: { status?: string }) {
   const [f, setF] = useState({ area: '', journal: '', type: '', days: '' });
   const [page, setPage] = useState(1);
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const qcLib = useQueryClient();
   const params = new URLSearchParams(Object.entries({ tab, q, ...f, page: String(page), status: status ?? '' }).filter(([, v]) => v)).toString();
   const r = useQuery({ queryKey: ['admin', 'library', params], queryFn: () => api<{ items: Row[]; total: number; counts: Record<string, number>; options: { areas: { id: string; label: string }[]; journals: { id: string; label: string }[]; types: string[] } }>(`/admin/library?${params}`), placeholderData: (p) => p });
   useEffect(() => { setPage(1); setSel(new Set()); }, [tab, q, f.area, f.journal, f.type, f.days]);
   const d = r.data;
   const rows = d?.items ?? [];
+  const bulk = useMutation({
+    mutationFn: (action: 'archive' | 'unarchive' | 'analyze') => api<{ changed: number }>('/admin/library/bulk', { method: 'POST', body: { ids: [...sel], action } }),
+    onSuccess: (d, action) => { toast(action === 'analyze' ? `${d.changed} artigo(s) na fila de análise.` : `${d.changed} artigo(s) ${action === 'archive' ? 'arquivado(s)' : 'desarquivado(s)'}.`); setSel(new Set()); void qcLib.invalidateQueries({ queryKey: ['admin'] }); },
+    onError: (e) => toast((e as Error).message),
+  });
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const exportSel = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -148,8 +154,8 @@ export function Library({ status }: { status?: string }) {
         <div className="flex flex-wrap items-center gap-5 rounded-lg bg-[#1C1A17] px-4 py-2.5 text-sm text-[#F4EFE3]">
           <strong>{sel.size} {sel.size === 1 ? 'selecionado' : 'selecionados'}</strong>
           <button type="button" className="flex items-center gap-1.5 font-medium" onClick={exportSel}><Download size={16} aria-hidden />Exportar</button>
-          <button type="button" className="flex items-center gap-1.5 font-medium opacity-50" disabled title={NOT_YET}><Send size={16} aria-hidden />Encaminhar para revisão</button>
-          <button type="button" className="flex items-center gap-1.5 font-medium opacity-50" disabled title={NOT_YET}><Archive size={16} aria-hidden />Arquivar</button>
+          <button type="button" className="flex items-center gap-1.5 font-medium disabled:opacity-50" disabled={bulk.isPending} onClick={() => bulk.mutate('analyze')} title="Coloca na fila de análise os selecionados que ainda não têm análise"><Send size={16} aria-hidden />Encaminhar para revisão</button>
+          <button type="button" className="flex items-center gap-1.5 font-medium disabled:opacity-50" disabled={bulk.isPending} onClick={() => { const un = tab === 'arquivados'; if (confirm(un ? `Desarquivar ${sel.size} artigo(s)? Voltam a aparecer no site.` : `Arquivar ${sel.size} artigo(s)? Somem do site; nada é apagado.`)) bulk.mutate(un ? 'unarchive' : 'archive'); }}><Archive size={16} aria-hidden />{tab === 'arquivados' ? 'Desarquivar' : 'Arquivar'}</button>
           <span className="ml-auto text-xs text-[#AAA192]">Publicar e excluir não aparecem em massa</span>
           <button type="button" className="font-semibold" onClick={() => setSel(new Set())}>Limpar seleção</button>
         </div>
@@ -233,8 +239,7 @@ function RowMenu({ a }: { a: Row }) {
           <span className={off} title={NOT_YET}><History size={16} aria-hidden />Histórico de versões</span>
           <span className={off} title={NOT_YET}><Columns2 size={16} aria-hidden />Comparar versões</span>
           <hr className="my-1.5 border-line" />
-          <span className={off} title={NOT_YET}><Ban size={16} aria-hidden />Despublicar</span>
-          <span className={off} title={NOT_YET}><Archive size={16} aria-hidden />Arquivar</span>
+          <ArchiveAction id={String(a.id)} archived={!!a.archived_at} className={item} />
           <span className={off} title="Só rascunho nunca publicado"><Trash2 size={16} aria-hidden />Excluir · só rascunho nunca publicado</span>
         </div>
       )}
@@ -615,7 +620,7 @@ export function ArticleDetail({ id }: { id: string }) {
             <div className="grid content-start gap-6">
               <Card title="Publicação"><Dl rows={[['Edição', editions.map((e) => `nº ${txt(e.number)} (${txt(e.edition_date)})`)], ['Responsável', d?.reviews.at(-1)?.reviewer], ['Leituras', metrics.opens], ['Salvos', metrics.bookmarks], ['Modo Interativo', deepDive ? deepDive.status : 'não gerado']]} /></Card>
               <Card title="Ciclo de vida"><ol className="m-0 grid list-none gap-3 p-0">{life.map(([k, v]) => <li key={k} className="flex items-center gap-3 text-sm"><span className={`size-2.5 rounded-full ${v ? 'bg-[#7A1E2C]' : 'border border-line'}`} aria-hidden /><span className="flex-1">{k}</span><span className="text-muted">{v ? fmtDateTime(String(v)) : '—'}</span></li>)}</ol></Card>
-              <Card title="Ações sensíveis"><div className="flex gap-2">{['Despublicar', 'Arquivar'].map((x) => <span key={x} title={NOT_YET} className={`${btn} cursor-not-allowed opacity-50`}>{x}</span>)}</div></Card>
+              <Card title="Ações sensíveis"><div className="flex gap-2"><ArchiveAction id={String(a.id)} archived={!!a.archived_at} className={btn} /></div></Card>
             </div>
           </div>
         </>)}
@@ -1497,5 +1502,21 @@ function TopicEdit({ t, onClose }: { t: TopicRow; onClose: () => void }) {
         <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button><button type="submit" className="btn btn-primary" disabled={m.isPending}>Salvar</button></div>
       </form>
     </Drawer>
+  );
+}
+
+/** Despublicar = arquivar: o artigo some do site (capa, busca e página) sem apagar nada; a análise publicada fica intacta. */
+function ArchiveAction({ id, archived, className }: { id: string; archived: boolean; className: string }) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api<{ changed: number }>('/admin/library/bulk', { method: 'POST', body: { ids: [id], action: archived ? 'unarchive' : 'archive' } }),
+    onSuccess: () => { toast(archived ? 'Artigo de volta ao site.' : 'Artigo despublicado e arquivado. Nada foi apagado.'); void qc.invalidateQueries({ queryKey: ['admin'] }); },
+    onError: (e) => toast((e as Error).message),
+  });
+  return (
+    <button type="button" role="menuitem" disabled={m.isPending} className={className}
+      onClick={() => { if (confirm(archived ? 'Desarquivar e voltar a mostrar no site?' : 'Despublicar e arquivar este artigo? Ele some do site; nada é apagado e dá para desfazer.')) m.mutate(); }}>
+      {archived ? <><Archive size={16} aria-hidden />Desarquivar</> : <><Ban size={16} aria-hidden />Despublicar e arquivar</>}
+    </button>
   );
 }

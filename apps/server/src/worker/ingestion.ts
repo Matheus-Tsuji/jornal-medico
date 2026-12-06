@@ -26,9 +26,10 @@ export function triage(r: NormalizedRecord): { status: 'eligible' | 'excluded'; 
  * Artigo elegível ainda sem análise ganha job de análise, na mesma transação da gravação. Idempotente pela chave:
  * reexecutar depois de uma falha no meio do lote não deixa artigo gravado sem job.
  */
-function ensureAnalysisJob(db: Db, articleId: string, publicationTypes: string[]): boolean {
+export function ensureAnalysisJob(db: Db, articleId: string, publicationTypes: string[], force = false): boolean {
   const a = db.get<{ triage_status: string; retraction_status: string }>('SELECT triage_status, retraction_status FROM articles WHERE id = ?', articleId)!;
-  if (a.triage_status !== 'eligible' || a.retraction_status === 'retracted') return false;
+  // force: o editor encaminhou pelo painel, mesmo que a triagem automática tenha excluído.
+  if ((!force && a.triage_status !== 'eligible') || a.retraction_status === 'retracted') return false;
   if (db.get('SELECT 1 FROM analyses WHERE article_id = ? LIMIT 1', articleId)) return false;
   return enqueue(db, 'analyze', `analyze:${articleId}:${PROMPT_VERSION}`, { articleId }, { priority: analyzePriority(publicationTypes) }).created;
 }

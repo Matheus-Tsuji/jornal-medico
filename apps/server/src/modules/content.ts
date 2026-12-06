@@ -10,11 +10,13 @@ import { gradeEvidence, gradeInputFor, rankBest } from './grade.ts';
 
 /** Filtro SQL de visibilidade para a tabela `analyses` com alias `a`. */
 export function visibility(db: Db, userId?: string | null): { sql: string; params: Params } {
-  if (!flag(db, 'real_content')) return { sql: "a.status = 'demo' AND a.is_demo = 1", params: [] };
+  // Artigo arquivado no painel não aparece em lugar nenhum do site.
+  const live = 'a.article_id NOT IN (SELECT id FROM articles WHERE archived_at IS NOT NULL)';
+  if (!flag(db, 'real_content')) return { sql: `a.status = 'demo' AND a.is_demo = 1 AND ${live}`, params: [] };
   // Prévia de IA: inclui análises em revisão (nunca as bloqueadas ou rejeitadas), sempre rotuladas.
   return flag(db, 'ai_preview', userId)
-    ? { sql: "a.status IN ('published','in_review') AND a.is_demo = 0", params: [] }
-    : { sql: "a.status = 'published' AND a.is_demo = 0", params: [] };
+    ? { sql: `a.status IN ('published','in_review') AND a.is_demo = 0 AND ${live}`, params: [] }
+    : { sql: `a.status = 'published' AND a.is_demo = 0 AND ${live}`, params: [] };
 }
 
 /**
