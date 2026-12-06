@@ -236,6 +236,18 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
        FROM topics t LEFT JOIN topics p ON p.id = t.parent_id ORDER BY t.level = 'area' DESC, t.sort, t.label_pt`) };
   });
 
+  // Categorias: renomear e mostrar/ocultar. Ocultar tira o tema da navegação e da coleta automática; os artigos ficam.
+  app.patch('/admin/topics/:id', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id } = z.object({ id: z.string().max(64) }).parse(req.params);
+    const body = z.strictObject({ label: z.string().trim().min(2).max(80).optional(), enabled: z.boolean().optional() })
+      .refine((b) => b.label !== undefined || b.enabled !== undefined, 'Nada para alterar.').parse(req.body);
+    const r = db.run('UPDATE topics SET label_pt = COALESCE(?, label_pt), enabled = COALESCE(?, enabled) WHERE id = ?', body.label ?? null, body.enabled === undefined ? null : body.enabled ? 1 : 0, id);
+    if (!r.changes) throw new AppError(404, 'not_found', 'Categoria não encontrada.');
+    audit(db, u.id, 'topic.changed', 'topic', id, body);
+    return { ok: true };
+  });
+
   // 05 · Usuários (Figma 4532:5247): lista paginada com plano, último acesso e KPIs. E-mail sai mascarado na lista.
   const mask = (e: string) => { const [u = '', d = ''] = e.split('@'); return `${u.slice(0, 4)}…@${d}`; };
   const SUB = `(SELECT s.status FROM subscriptions s WHERE s.user_id = u.id ORDER BY s.created_at DESC LIMIT 1)`;

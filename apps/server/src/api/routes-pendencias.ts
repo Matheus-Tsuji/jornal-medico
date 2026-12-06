@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError, id as newId, nowIso } from '../lib/util.ts';
 import { audit, IMPLEMENTED_FLAGS } from '../modules/audit.ts';
-import { sendMail } from '../modules/auth.ts';
+import { requestPasswordReset, sendMail } from '../modules/auth.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
 import { DEEPDIVE_PROMPT_VERSION } from '../ai/deepdive.ts';
 import { FREE_DAILY_READS, FREE_SAVES } from '../modules/plan.ts';
@@ -33,6 +33,24 @@ export async function pendenciasRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
 
   // ---------- Anonimização (LGPD): apaga dados pessoais, mantém registros que a lei ou a auditoria exigem ----------
+  // Ações da conta: encerrar todas as sessões e mandar o link de nova senha (o mesmo fluxo de "Esqueci a senha").
+  app.post('/admin/users/:id/sessions/revoke', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id } = idParam.parse(req.params);
+    if (!db.get('SELECT 1 AS x FROM users WHERE id = ? AND is_guest = 0', id)) throw new AppError(404, 'not_found', 'Usuário não encontrado.');
+    const r = db.run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), id);
+    audit(db, u.id, 'user.sessions_revoked', 'user', id, { sessions: r.changes });
+    return { revoked: r.changes };
+  });
+  app.post('/admin/users/:id/password-reset', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id } = idParam.parse(req.params);
+    const t = db.get<{ email: string }>('SELECT email FROM users WHERE id = ? AND is_guest = 0 AND anonymized_at IS NULL', id);
+    if (!t) throw new AppError(404, 'not_found', 'Usuário não encontrado.');
+    await requestPasswordReset(db, cfg, t.email);
+    audit(db, u.id, 'user.password_reset_sent', 'user', id, {});
+    return { ok: true };
+  });
   app.post('/admin/users/:id/anonymize', async (req) => {
     const u = requireRole(req, 'admin');
     const { id } = idParam.parse(req.params);

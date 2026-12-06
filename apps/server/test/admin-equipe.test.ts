@@ -17,5 +17,16 @@ describe('painel: equipe e novo artigo', () => {
     expect((await app.inject({ method: 'POST', url: '/api/v1/admin/articles/import', headers: H, cookies: leitor, payload: { pmid: '1', topic: 'x' } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: '/api/v1/admin/articles/import', headers: H, cookies: adm, payload: { pmid: '12a', topic: 'x' } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: '/api/v1/admin/articles/import', headers: H, cookies: adm, payload: { pmid: '123', topic: 'nao-existe' } })).statusCode).toBe(404);
+    // Ações da conta: encerrar sessões derruba o login do leitor; o link de senha depende do e-mail configurado.
+    const lid = found[0].id as string;
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/users/${lid}/sessions/revoke`, headers: H, cookies: adm, payload: {} })).json().revoked).toBeGreaterThan(0);
+    expect((await app.inject({ url: '/api/v1/session', cookies: leitor })).json().user).toBeFalsy();
+    expect([200, 503]).toContain((await app.inject({ method: 'POST', url: `/api/v1/admin/users/${lid}/password-reset`, headers: H, cookies: adm, payload: {} })).statusCode);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/users/${lid}/sessions/revoke`, headers: H, cookies: leitor, payload: {} })).statusCode).toBe(401);
+    // Categorias: renomear e ocultar; corpo vazio é recusado.
+    const t = db.get<{ id: string }>("SELECT id FROM topics WHERE level = 'tema' LIMIT 1")!;
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/topics/${t.id}`, headers: H, cookies: adm, payload: { label: 'Tema renomeado', enabled: false } })).statusCode).toBe(200);
+    expect(db.get<{ label_pt: string; enabled: number }>('SELECT label_pt, enabled FROM topics WHERE id = ?', t.id)).toEqual({ label_pt: 'Tema renomeado', enabled: 0 });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/topics/${t.id}`, headers: H, cookies: adm, payload: {} })).statusCode).toBe(400);
   });
 });

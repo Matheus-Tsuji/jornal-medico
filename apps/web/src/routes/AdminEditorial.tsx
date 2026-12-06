@@ -838,6 +838,7 @@ export function Topics() {
   const r = useQuery({ queryKey: ['admin', 'topics'], queryFn: () => api<{ items: TopicRow[] }>('/admin/topics') });
   const [q, setQ] = useState('');
   const [tree, setTree] = useState(false);
+  const [editing, setEditing] = useState<TopicRow | null>(null);
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const all = r.data.items;
@@ -848,11 +849,12 @@ export function Topics() {
       <td className={`py-3 pr-4 ${indent ? 'pl-6' : 'font-medium'}`}>{t.label}</td><td className="py-3 pr-4 text-muted">{tree ? LEVEL_PT[t.level] : t.parent ?? LEVEL_PT[t.level]}</td>
       <td className="py-3 pr-4 text-right tabular-nums">{int(t.studies)}</td><td className="py-3 pr-4 text-right tabular-nums">{int(t.followers)}</td>
       <td className="py-3 pr-4"><Pill c={t.enabled ? ['Sim', 'bg-success-soft text-success'] : ['Oculta', 'bg-[#EAE3D4] text-muted']} /></td>
-      <td className="py-3 text-right"><span className="cursor-not-allowed text-sm text-muted" title={NOT_YET}>Editar →</span></td>
+      <td className="py-3 text-right"><button type="button" className="bg-transparent text-sm font-medium text-[#7A1E2C]" onClick={() => setEditing(t)}>Editar →</button></td>
     </tr>
   );
   return (
     <div className="grid gap-5">
+      {editing && <TopicEdit t={editing} onClose={() => setEditing(null)} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex h-10 w-[300px] items-center gap-2 rounded-lg border border-[#C8BEAA] bg-surface px-3"><Search size={16} aria-hidden className="text-muted" /><input type="search" className="w-full bg-transparent text-sm outline-none" placeholder="Buscar especialidade ou tema" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <div className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">{([[true, 'Árvore'], [false, 'Lista']] as const).map(([v, l]) => <button key={l} type="button" onClick={() => setTree(v)} className={`rounded-md px-3 py-1 text-sm ${tree === v ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`}>{l}</button>)}</div>
@@ -915,6 +917,10 @@ export function AccountDetail({ id }: { id: string }) {
   const [tab, setTab] = useState('Visão geral');
   const r = useQuery({ queryKey: ['admin', 'account', id], queryFn: () => api<AcctDetail>(`/admin/accounts/${id}`) });
   const m = useMutation({ mutationFn: (status: 'active' | 'disabled') => api(`/admin/users/${id}`, { method: 'PATCH', body: { status } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  const act = useMutation({
+    mutationFn: (path: 'password-reset' | 'sessions/revoke') => api<{ revoked?: number }>(`/admin/users/${id}/${path}`, { method: 'POST', body: {} }),
+    onSuccess: (d, path) => { toast(path === 'password-reset' ? 'Link de nova senha enviado por e-mail.' : `${d.revoked ?? 0} sessão(ões) encerrada(s).`); void qc.invalidateQueries({ queryKey: ['admin'] }); },
+  });
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
   const { user: u, subscription: sub, areas, usage, timeline } = r.data;
@@ -946,10 +952,12 @@ export function AccountDetail({ id }: { id: string }) {
           </section>
           <section className="grid gap-2 rounded-xl border border-line bg-surface p-5">
             <h3 className="m-0 text-[15px] font-semibold">Ações da conta</h3>
-            {['Alterar plano', 'Redefinir senha por e-mail', 'Encerrar sessões ativas'].map((x) => <span key={x} title={NOT_YET} className={`${btn} cursor-not-allowed border-line text-muted`}>{x}</span>)}
+            <span title="A troca de plano é feita pela pessoa em Assinatura; o painel ainda não cobra nem altera assinaturas." className={`${btn} cursor-not-allowed border-line text-muted`}>Alterar plano</span>
+            <button type="button" disabled={act.isPending} className={`${btn} border-line hover:bg-[#EAE3D4]`} onClick={() => { if (confirm(`Enviar a ${u.email} um link para criar nova senha?`)) act.mutate('password-reset'); }}>Redefinir senha por e-mail</button>
+            <button type="button" disabled={act.isPending} className={`${btn} border-line hover:bg-[#EAE3D4]`} onClick={() => { if (confirm(`Encerrar todas as sessões de ${name}? A pessoa precisa entrar de novo.`)) act.mutate('sessions/revoke'); }}>Encerrar sessões ativas</button>
             <button type="button" disabled={m.isPending} className={`${btn} border-primary text-primary hover:bg-primary-soft`} onClick={() => { if (confirm(suspended ? `Reativar a conta de ${name}?` : `Suspender a conta de ${name}? A pessoa perde o acesso. Fica na auditoria.`)) m.mutate(suspended ? 'active' : 'disabled'); }}>{suspended ? 'Reativar conta' : 'Suspender conta'}</button>
-            <span title={NOT_YET} className={`${btn} cursor-not-allowed border-line text-muted`}>Excluir ou anonimizar dados</span>
-            {m.error && <p role="alert" className="m-0 text-sm text-danger">{(m.error as Error).message}</p>}
+            <button type="button" className={`${btn} border-line hover:bg-[#EAE3D4]`} onClick={() => setTab('Privacidade e LGPD')}>Excluir ou anonimizar dados</button>
+            {(m.error ?? act.error) && <p role="alert" className="m-0 text-sm text-danger">{((m.error ?? act.error) as Error).message}</p>}
             <p className="m-0 text-xs text-muted">Toda ação fica na auditoria com seu nome.</p>
           </section>
         </div>
@@ -1468,5 +1476,26 @@ export function Interactive({ isAdmin }: { isAdmin: boolean }) {
         </table>
       </div>
     </div>
+  );
+}
+
+function TopicEdit({ t, onClose }: { t: TopicRow; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [label, setLabel] = useState(t.label);
+  const [enabled, setEnabled] = useState(!!t.enabled);
+  const m = useMutation({
+    mutationFn: () => api(`/admin/topics/${t.id}`, { method: 'PATCH', body: { label: label.trim(), enabled } }),
+    onSuccess: () => { toast('Categoria salva.'); void qc.invalidateQueries({ queryKey: ['admin'] }); void qc.invalidateQueries({ queryKey: ['topics'] }); onClose(); },
+  });
+  return (
+    <Drawer title={`Editar ${LEVEL_PT[t.level]?.toLowerCase() ?? 'categoria'}`} onClose={onClose}>
+      <form className="grid gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <label className="grid gap-1 font-semibold">Nome<input required minLength={2} maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} className="input font-normal" /></label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Visível no site e na coleta automática</label>
+        <p className="m-0 text-xs text-muted">{t.studies} estudos e {t.followers} seguidores. Ocultar não apaga artigos.</p>
+        {m.error && <p role="alert" className="m-0 text-danger">{(m.error as Error).message}</p>}
+        <div className="flex justify-end gap-2"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button><button type="submit" className="btn btn-primary" disabled={m.isPending}>Salvar</button></div>
+      </form>
+    </Drawer>
   );
 }
