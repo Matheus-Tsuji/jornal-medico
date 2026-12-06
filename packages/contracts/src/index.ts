@@ -602,6 +602,19 @@ export interface CommentDto {
   id: string; parentId: string | null; body: string; authorName: string; authorProfileId: string | null; avatarUrl: string | null;
   createdAt: string; mine: boolean; likes: number; dislikes: number; myVote: -1 | 0 | 1;
 }
+/** Comunidade (Figma 18 · Conversas em cartas): comentário principal com o artigo de contexto. */
+export interface CommunityPost {
+  id: string; body: string; createdAt: string; replies: number;
+  author: { id: string | null; name: string; headline: string | null; avatarUrl: string | null };
+  article: { slug: string; headline: string; topic: string | null; design: string };
+}
+export interface CommunityFeed {
+  items: CommunityPost[];
+  inDiscussion: { slug: string; label: string; replies: number; articleSlug: string }[];
+  participation: { following: number; replies: number } | null;
+}
+export const communityTabs = ['para-voce', 'recentes', 'sem-resposta'] as const;
+
 export const adminCommentInput = z.strictObject({ status: z.enum(['visible', 'hidden']), reason: z.string().trim().max(300).nullable().optional() });
 
 export const congressStatuses = ['confirmado', 'adiado', 'cancelado'] as const;

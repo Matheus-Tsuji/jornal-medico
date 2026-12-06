@@ -4,13 +4,13 @@ import { requirePro } from '../modules/plan.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  adminCommentInput, articleImageInput, ARTICLE_IMAGE_MAX_BYTES, commentInput, commentVoteInput, congressInput, signupProfileSchema, supportAttachmentInput,
-  type CommentDto, type CongressDto, type CongressPhase, type SignupProfile,
+  adminCommentInput, articleImageInput, communityTabs, designLabels, ARTICLE_IMAGE_MAX_BYTES, commentInput, commentVoteInput, congressInput, signupProfileSchema, supportAttachmentInput,
+  type CommentDto, type CommunityFeed, type CommunityPost, type CongressDto, type CongressPhase, type SignupProfile,
 } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
 import { takeSlot } from '../lib/rate-limits.ts';
 import { audit } from '../modules/audit.ts';
-import { visibleAnalysisIdsForArticles } from '../modules/content.ts';
+import { cards, visibleAnalysisIdsForArticles } from '../modules/content.ts';
 import { addAttachment, readAttachment, sniffMime } from '../modules/support.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
 
@@ -96,6 +96,48 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     audit(db, u.id, 'comment.created', 'article', aid);
     return commentDto(db.get<CRow>(`${COMMENT_SELECT} WHERE c.id = ?`, u.id, cid)!, u.id);
   });
+  // ---------- Comunidade (Figma 18): comentários principais de artigos publicados, com o artigo de contexto ----------
+  app.get('/community/feed', async (req) => {
+    const { tab } = z.object({ tab: z.enum(communityTabs).default('para-voce') }).parse(req.query);
+    const viewer = req.user && !req.user.isGuest ? req.user.id : null;
+    type PRow = { id: string; body: string; created_at: string; user_id: string | null; article_id: string; slug: string; display_name: string | null; profile_public: number | null; profile_details: string | null; avatar_updated_at: string | null; replies: number };
+    const rows = db.all<PRow>(`SELECT c.id, c.body, c.created_at, c.user_id, c.article_id, a.slug, u.display_name, u.profile_public, u.profile_details, u.avatar_updated_at,
+        (SELECT COUNT(*) FROM article_comments r WHERE r.parent_id = c.id AND r.status = 'visible') AS replies
+      FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
+      WHERE c.parent_id IS NULL AND c.status = 'visible' ORDER BY c.created_at DESC LIMIT 200`);
+    const vis = visibleAnalysisIdsForArticles(db, [...new Set(rows.map((r) => r.article_id))]);
+    const bySlug = new Map(cards(db, [...vis.values()], viewer).map((c) => [c.slug, c]));
+    const prefs = new Set(viewer ? db.all<{ slug: string }>('SELECT t.slug FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ?', viewer).map((x) => x.slug) : []);
+    const headlineOf = (raw: string | null) => { try { const h = raw ? (JSON.parse(raw) as { headline?: unknown }).headline : null; return typeof h === 'string' && h ? h : null; } catch { return null; } };
+    let posts = rows.filter((r) => bySlug.has(r.slug)).map((r) => {
+      const c = bySlug.get(r.slug)!;
+      const pub = r.profile_public === 1;
+      return {
+        post: {
+          id: r.id, body: r.body, createdAt: r.created_at, replies: r.replies,
+          author: { id: r.user_id, name: r.display_name ?? 'Leitor do Indi', headline: pub ? headlineOf(r.profile_details) : null, avatarUrl: pub && r.avatar_updated_at ? `/api/v1/users/${r.user_id}/avatar?v=${encodeURIComponent(r.avatar_updated_at)}` : null },
+          article: { slug: c.slug, headline: c.headline, topic: c.topics[0]?.label ?? null, design: designLabels[c.studyDesign] },
+        } satisfies CommunityPost,
+        card: c,
+      };
+    });
+    if (tab === 'sem-resposta') posts = posts.filter((p) => p.post.replies === 0);
+    if (tab === 'para-voce' && prefs.size) posts = [...posts].sort((a, b) => Number(b.card.topics.some((t) => prefs.has(t.slug))) - Number(a.card.topics.some((t) => prefs.has(t.slug))));
+    const topics = new Map<string, { slug: string; label: string; replies: number; articleSlug: string }>();
+    for (const p of posts) {
+      const t = p.card.topics[0];
+      if (!t) continue;
+      const cur = topics.get(t.slug) ?? { slug: t.slug, label: t.label, replies: 0, articleSlug: p.card.slug };
+      cur.replies += p.post.replies + 1;
+      topics.set(t.slug, cur);
+    }
+    const participation = viewer ? {
+      following: db.get<{ n: number }>("SELECT COUNT(DISTINCT article_id) AS n FROM article_comments WHERE user_id = ? AND status = 'visible'", viewer)!.n,
+      replies: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM article_comments WHERE user_id = ? AND parent_id IS NOT NULL AND status = 'visible'", viewer)!.n,
+    } : null;
+    return { items: posts.slice(0, 30).map((p) => p.post), inDiscussion: [...topics.values()].sort((a, b) => b.replies - a.replies).slice(0, 3), participation } satisfies CommunityFeed;
+  });
+
   // Útil (+1), não útil (-1) ou tirar o voto (0). Um voto por leitor; não vale no próprio comentário.
   app.put('/comments/:id/vote', async (req) => {
     const u = requireUser(req);

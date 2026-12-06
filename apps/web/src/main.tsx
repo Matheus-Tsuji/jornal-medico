@@ -23,6 +23,7 @@ import { Edicoes, Historico, Salvos } from './routes/Acervo';
 import Congressos from './routes/Congressos';
 import Perfil from './routes/Perfil';
 import PerfilPublico, { ListaPerfis } from './routes/PerfilPublico';
+import Comunidade from './routes/Comunidade';
 import Configuracoes from './routes/Configuracoes';
 import { Assinatura, AssinaturaConfirmada, Checkout } from './routes/Assinatura';
 import { CaixaDev, Metodologia, NaoEncontrado, Privacidade } from './routes/Paginas';
@@ -72,8 +73,8 @@ const router = createBrowserRouter([
       { path: '/perfil/formacao/:secao', element: <SecaoFormacao /> },
       { path: '/perfil/interesses', element: <InteressesCientificos /> },
       { path: '/perfil/:id', element: <PerfilPublico /> },
-      { path: '/comunidade', element: <ListaPerfis /> },
-      { path: '/perfis', element: <Navigate to="/comunidade" replace /> },
+      { path: '/comunidade', element: <Comunidade /> },
+      { path: '/perfis', element: <ListaPerfis /> },
       { path: '/salvos', element: <Salvos /> },
       { path: '/historico', element: <Historico /> },
       { path: '/mais-lidos', element: <Navigate to="/jornal#em-alta" replace /> },

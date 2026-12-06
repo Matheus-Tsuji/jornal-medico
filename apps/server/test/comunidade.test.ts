@@ -1,0 +1,27 @@
+// Comunidade (Figma 18): comentários principais de artigos publicados, com o artigo e contagem de respostas.
+import { describe, expect, it } from 'vitest';
+import { visibleAnalysisIdsForArticles } from '../src/modules/content.ts';
+import { H, login, setup } from './helpers.ts';
+
+describe('comunidade', () => {
+  it('lista comentários com o artigo, separa os sem resposta e conta a participação', async () => {
+    const { app, db } = await setup();
+    const ids = db.all<{ id: string; slug: string }>('SELECT id, slug FROM articles');
+    const vis = visibleAnalysisIdsForArticles(db, ids.map((a) => a.id));
+    const slug = ids.find((a) => vis.has(a.id))!.slug;
+    const a = await login(app, db, 'ana-com@example.com');
+    const b = await login(app, db, 'bia-com@example.com');
+    const c1 = (await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: a, payload: { body: 'Qual o tamanho do efeito?' } })).json();
+    await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: a, payload: { body: 'Outra dúvida sem resposta.' } });
+    await app.inject({ method: 'POST', url: `/api/v1/articles/${slug}/comments`, headers: H, cookies: b, payload: { body: 'Pequeno.', parentId: c1.id } });
+    const feed = (await app.inject({ url: '/api/v1/community/feed?tab=recentes' })).json();
+    expect(feed.items).toHaveLength(2);
+    expect(feed.items[0].article.slug).toBe(slug);
+    expect(feed.items.find((p: { id: string }) => p.id === c1.id).replies).toBe(1);
+    expect(feed.participation).toBeNull();
+    expect(JSON.stringify(feed)).not.toContain('@example.com');
+    const open = (await app.inject({ url: '/api/v1/community/feed?tab=sem-resposta' })).json();
+    expect(open.items).toHaveLength(1);
+    expect((await app.inject({ url: '/api/v1/community/feed', cookies: b })).json().participation).toEqual({ following: 1, replies: 1 });
+  });
+});
