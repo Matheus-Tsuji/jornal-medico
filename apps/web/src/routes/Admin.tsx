@@ -1,7 +1,7 @@
 // Painel editorial interno. A UI esconde o que não cabe ao papel, mas quem decide é o servidor.
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Lock } from 'lucide-react';
+import { ChevronDown, ChevronUp, Lock, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supportCategoryLabels, supportStatusLabels, type AiAnalysis, type ArticleCard, type SupportStatus, type SupportTicketDto } from '@jm/contracts';
@@ -99,7 +99,7 @@ function ReviewDetail({ id }: { id: string }) {
           <h2 className="m-0 max-w-[760px] font-serif text-[28px] leading-tight font-semibold">{p.editorialHeadline ?? s(article.original_title)}</h2>
           <p className="m-0 text-sm text-muted">{[p.studyDesign, s(article.journal), `versão ${s(a.version)}`, s(a.status), article.is_demo ? 'artigo fictício' : null].filter(Boolean).join(' · ')}{article.retraction_status !== 'none' && <strong className="text-danger"> · {s(article.retraction_status)}</strong>}</p>
         </div>
-        <span className="rounded-lg border border-line px-4 py-2 text-sm text-muted" title="Ainda não implementado no servidor">Encaminhar</span>
+        {reviewable && <Forward id={id} />}
       </div>
       <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm">
         <span aria-hidden>ⓘ</span>
@@ -171,32 +171,80 @@ function ReviewDetail({ id }: { id: string }) {
   );
 }
 
+// Encaminhar a análise em revisão para alguém da equipe, com um recado opcional.
+function Forward({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState('');
+  const [note, setNote] = useState('');
+  const people = useQuery({ queryKey: ['admin', 'reviewers'], enabled: open, queryFn: () => api<{ items: { id: string; name: string; role: string }[] }>('/admin/reviewers') });
+  const send = useMutation({
+    mutationFn: () => api<{ assignedTo: string }>(`/admin/reviews/${id}/assign`, { method: 'POST', body: { userId: to, note: note.trim() || null } }),
+    onSuccess: () => { setOpen(false); void qc.invalidateQueries({ queryKey: ['admin'] }); },
+  });
+  return (
+    <div className="relative">
+      <button type="button" className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium" aria-expanded={open} onClick={() => setOpen(!open)}>Encaminhar</button>
+      {send.isSuccess && !open && <p role="status" className="m-0 mt-1 text-xs text-primary">Encaminhado para {send.data.assignedTo}.</p>}
+      {open && (
+        <form className="absolute right-0 z-20 mt-2 grid w-72 gap-2 rounded-xl border border-line bg-surface p-4 shadow-lg" onSubmit={(e) => { e.preventDefault(); if (to) send.mutate(); }}>
+          <label className="grid gap-1 text-sm font-semibold">Para
+            <select className="input !min-h-10 font-normal" value={to} onChange={(e) => setTo(e.target.value)} required>
+              <option value="">Escolha alguém da equipe</option>
+              {people.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.role === 'admin' ? 'administrador' : 'editor'}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-semibold">Recado (opcional)<textarea className="input min-h-16 py-2 font-normal" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          {send.error && <p role="alert" className="m-0 text-xs text-danger">{(send.error as ApiError).message}</p>}
+          <span className="flex justify-end gap-2"><button type="button" className="btn btn-ghost !min-h-9 text-sm" onClick={() => setOpen(false)}>Cancelar</button><button className="btn btn-primary !min-h-9 text-sm" disabled={!to || send.isPending}>Encaminhar</button></span>
+        </form>
+      )}
+    </div>
+  );
+}
+
 const REV: Record<string, [string, string]> = { reviewed: ['Aprovado', 'bg-success-soft text-success'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'], corrected: ['Corrigido', 'bg-[#F6EACD] text-[#7C4E06]'], retracted: ['Retratado', 'bg-primary-soft text-primary'], ai_unreviewed: ['Sem revisão', 'bg-[#F6EACD] text-[#7C4E06]'] };
-const EdItem = ({ c, n }: { c: ArticleCard; n: number }) => (
-  <li className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-    <span className="cursor-not-allowed text-muted" title="Reordenar ainda não implementado no servidor" aria-hidden>⠿</span>
-    <span className="w-5 text-sm text-muted tabular-nums">{n}</span>
-    <span className="grid min-w-0 flex-1"><strong className="truncate text-sm">{c.headline}</strong><span className="text-xs text-muted">{[c.topics[0]?.label, c.publicationType].filter(Boolean).join(' · ')}</span></span>
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${REV[c.reviewStatus]?.[1]}`}>{REV[c.reviewStatus]?.[0]}</span>
-    <span className="cursor-not-allowed text-muted" title="Remover ainda não implementado no servidor" aria-hidden>✕</span>
-  </li>
-);
-// Montar edição (Figma 4530:5666). Reordenar, trocar e remover ainda não existem no servidor: aparecem desativados.
-function MountEdition({ date, status, edition }: { date: string; status: string | null; edition: { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] } | null }) {
+type EdAct = 'up' | 'down' | 'headline' | 'remove';
+const EdItem = ({ c, n, act, first, last }: { c: ArticleCard; n: number; act?: (a: EdAct) => void; first?: boolean; last?: boolean }) => {
+  const ib = 'grid size-7 place-items-center rounded-md bg-transparent text-muted hover:bg-line/50 hover:text-ink disabled:opacity-30';
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+      {act && n > 1 && <span className="grid"><button type="button" className={ib} aria-label="Subir" disabled={first} onClick={() => act('up')}><ChevronUp size={14} aria-hidden /></button><button type="button" className={ib} aria-label="Descer" disabled={last} onClick={() => act('down')}><ChevronDown size={14} aria-hidden /></button></span>}
+      <span className="w-5 text-sm text-muted tabular-nums">{n}</span>
+      <span className="grid min-w-0 flex-1"><strong className="truncate text-sm">{c.headline}</strong><span className="text-xs text-muted">{[c.topics[0]?.label, c.publicationType].filter(Boolean).join(' · ')}</span></span>
+      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${REV[c.reviewStatus]?.[1]}`}>{REV[c.reviewStatus]?.[0]}</span>
+      {act && n > 1 && <button type="button" className="rounded-md bg-transparent px-2 py-1 text-xs font-medium text-primary hover:bg-line/50" onClick={() => act('headline')}>Manchete</button>}
+      {act && n > 1 && <button type="button" className={ib} aria-label="Tirar da edição" onClick={() => act('remove')}><X size={14} aria-hidden /></button>}
+    </li>
+  );
+};
+type EdView = { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] };
+// Montar edição (Figma 4530:5666). No rascunho dá para subir/descer dentro do bloco, trocar a manchete e tirar estudos.
+function MountEdition({ date, status, edition, editionId }: { date: string; status: string | null; edition: EdView | null; editionId: string | null }) {
   const [phone, setPhone] = useState(true);
+  const qc = useQueryClient();
+  const draft = status === 'draft' && !!editionId;
+  const move = useMutation({
+    mutationFn: ({ item, action }: { item: string; action: EdAct }) => api(`/admin/editions/${editionId}/items/${item}`, { method: 'PATCH', body: { action } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
+  });
   if (!edition) return <p className="m-0 rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-muted">Nenhuma edição composta para esta data. Use “Compor rascunho”.</p>;
-  const rest = [...edition.secondary, ...edition.sections.flatMap((x) => x.items)];
+  const groups = [edition.secondary, ...edition.sections.map((x) => x.items)];
+  const rest = groups.flat();
+  const act = (c: ArticleCard) => (draft ? (action: EdAct) => move.mutate({ item: c.id, action }) : undefined);
   const blocked = [edition.headline, ...rest].filter((c) => !!c && (c.reviewStatus === 'ai_unreviewed' || c.retractionStatus === 'retracted')).length;
   const seg = (on: boolean) => `rounded-md px-3 py-1 text-sm ${on ? 'bg-surface font-semibold shadow-sm' : 'text-muted'}`;
+  let n = 1;
   return (
     <div className="grid gap-6">
       {blocked > 0 && <div className="rounded-xl bg-primary-soft px-5 py-4 text-sm"><strong className="text-primary">{blocked} bloqueio(s) obrigatório(s)</strong><p className="m-0">Há estudos sem revisão médica ou retratados nesta edição.</p></div>}
+      {move.error && <p role="alert" className="m-0 text-sm text-danger">{(move.error as ApiError).message}</p>}
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="grid content-start gap-4">
-          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Manchete</h3><span className="text-sm text-muted" title="Ainda não implementado no servidor">Trocar</span></div>
-          {edition.headline ? <ul className="m-0 grid list-none gap-2 p-0"><EdItem c={edition.headline} n={1} /></ul> : <p className="m-0 text-sm text-muted">Sem manchete.</p>}
+          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Manchete</h3><span className="text-xs text-muted">{draft ? 'Use “Manchete” num estudo abaixo para trocar' : 'Só o rascunho pode ser alterado'}</span></div>
+          {edition.headline ? <ul className="m-0 grid list-none gap-2 p-0"><EdItem c={edition.headline} n={1} act={act(edition.headline)} /></ul> : <p className="m-0 text-sm text-muted">Sem manchete.</p>}
           <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Ordem dos estudos</h3><span className="text-xs text-muted">{rest.length} estudo(s)</span></div>
-          {rest.length ? <ul className="m-0 grid list-none gap-2 p-0">{rest.map((c, i) => <EdItem key={c.id} c={c} n={i + 2} />)}</ul> : <p className="m-0 text-sm text-muted">Sem outros estudos.</p>}
+          {rest.length ? <ul className="m-0 grid list-none gap-2 p-0">{groups.flatMap((g) => g.map((c, i) => <EdItem key={c.id} c={c} n={++n} act={act(c)} first={i === 0} last={i === g.length - 1} />))}</ul> : <p className="m-0 text-sm text-muted">Sem outros estudos.</p>}
         </div>
         <div className="grid content-start gap-4">
           <section className="grid gap-4 rounded-xl border border-line bg-surface p-5">
@@ -236,7 +284,7 @@ function Editions() {
         <button type="button" className="btn btn-primary" onClick={() => act.mutate('publish')} disabled={act.isPending}>Publicar rascunho</button>
       </div>
       {act.error && <p role="alert" className="m-0 text-danger">{(act.error as ApiError).message}</p>}
-      <MountEdition date={date} status={preview.data?.status ?? null} edition={preview.data?.edition ?? null} />
+      <MountEdition date={date} status={preview.data?.status ?? null} edition={preview.data?.edition ?? null} editionId={preview.data?.editionId ?? null} />
     </div>
   );
 }

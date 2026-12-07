@@ -363,7 +363,7 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const today = new Date().toISOString().slice(0, 10);
     const TAB: Record<string, [string, string[]]> = {
       pendentes: ["a.status IN ('in_review','blocked')", []],
-      minhas: ['EXISTS (SELECT 1 FROM editorial_reviews er WHERE er.analysis_id = a.id AND er.reviewer_id = ?)', [u.id]],
+      minhas: ['(EXISTS (SELECT 1 FROM editorial_reviews er WHERE er.analysis_id = a.id AND er.reviewer_id = ?) OR EXISTS (SELECT 1 FROM analysis_assignments x WHERE x.analysis_id = a.id AND x.assigned_to = ?))', [u.id, u.id]],
       segunda: ['0', []], juridico: ['0', []],
       hoje: ['EXISTS (SELECT 1 FROM editorial_reviews er WHERE er.analysis_id = a.id AND er.created_at >= ?)', [today]],
     };
@@ -379,12 +379,34 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
          CASE WHEN a.is_demo = 1 THEN json_extract(a.payload, '$.editorialHeadline') ELSE COALESCE(ar.title_pt, ar.original_title) END AS headline,
          ar.publication_types, ar.retraction_status,
          (SELECT tp.label_pt FROM article_topics t JOIN topics tp ON tp.id = t.topic_id WHERE t.article_id = ar.id AND tp.level = 'area' LIMIT 1) AS area,
-         (SELECT COALESCE(us.display_name, us.email) FROM editorial_reviews er JOIN users us ON us.id = er.reviewer_id WHERE er.analysis_id = a.id ORDER BY er.created_at DESC LIMIT 1) AS reviewer
+         COALESCE((SELECT COALESCE(us.display_name, us.email) FROM analysis_assignments x JOIN users us ON us.id = x.assigned_to WHERE x.analysis_id = a.id),
+           (SELECT COALESCE(us.display_name, us.email) FROM editorial_reviews er JOIN users us ON us.id = er.reviewer_id WHERE er.analysis_id = a.id ORDER BY er.created_at DESC LIMIT 1)) AS reviewer
        ${FROM} ${w(q.tab)} ORDER BY CASE a.status WHEN 'blocked' THEN 0 ELSE 1 END, a.created_at ASC LIMIT 100`,
       ...TAB[q.tab]![1], ...args,
     );
     const areas = db.all("SELECT id, label_pt AS label FROM topics WHERE level = 'area' ORDER BY label_pt");
     return { items, counts, areas };
+  });
+
+  // Quem pode receber uma análise encaminhada (editor também vê; não expõe e-mail além do nome de exibição).
+  app.get('/admin/reviewers', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    return { items: db.all("SELECT id, COALESCE(display_name, email) AS name, role FROM users WHERE role IN ('editor','admin') AND status = 'active' ORDER BY name") };
+  });
+  // Encaminhar: atribui a análise em revisão a alguém da equipe (substitui a atribuição anterior). Fica na auditoria.
+  app.post('/admin/reviews/:id/assign', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const b = z.strictObject({ userId: z.string().min(1).max(64), note: z.string().trim().max(500).nullable().optional() }).parse(req.body);
+    const a = db.get<{ status: string }>('SELECT status FROM analyses WHERE id = ?', aid);
+    if (!a) throw new AppError(404, 'not_found', 'Análise não encontrada.');
+    if (!['in_review', 'blocked'].includes(a.status)) throw new AppError(409, 'not_in_review', 'Só análises em revisão podem ser encaminhadas.');
+    const to = db.get<{ display_name: string | null; email: string }>("SELECT display_name, email FROM users WHERE id = ? AND role IN ('editor','admin') AND status = 'active'", b.userId);
+    if (!to) throw new AppError(400, 'not_staff', 'Escolha alguém da equipe editorial.');
+    db.run('INSERT INTO analysis_assignments (analysis_id, assigned_to, assigned_by, note, created_at) VALUES (?,?,?,?,?) ON CONFLICT(analysis_id) DO UPDATE SET assigned_to = excluded.assigned_to, assigned_by = excluded.assigned_by, note = excluded.note, created_at = excluded.created_at',
+      aid, b.userId, u.id, b.note || null, nowIso());
+    audit(db, u.id, 'review.assigned', 'analysis', aid, { to: b.userId });
+    return { ok: true, assignedTo: to.display_name ?? to.email };
   });
 
   // Integridade científica (Figma "Integridade científica · Alertas"): junta retratações, erratas, relatos de leitores,

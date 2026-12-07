@@ -145,6 +145,42 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     if (!e) return { status: null, editionId: null, edition: null };
     return { status: e.status, editionId: e.id as string, edition: editionDto(db, e, u.id) };
   });
+  // Montar edição: só no rascunho. Sobe/desce dentro do mesmo bloco, vira manchete (a antiga desce para o topo dos secundários) ou sai da edição.
+  app.patch('/admin/editions/:id/items/:item', async (req) => {
+    const u = editor(req);
+    const { id: eid, item } = z.object({ id: z.string().max(64), item: z.string().max(64) }).parse(req.params);
+    const { action } = z.strictObject({ action: z.enum(['up', 'down', 'headline', 'remove']) }).parse(req.body);
+    const e = db.get<{ status: string }>('SELECT status FROM editions WHERE id = ?', eid);
+    if (!e) throw new AppError(404, 'not_found', 'Edição não encontrada.');
+    if (e.status !== 'draft') throw new AppError(409, 'not_draft', 'Só o rascunho pode ser alterado. Componha um novo rascunho para mudar uma edição publicada.');
+    type It = { article_id: string; slot: string; section_topic_id: string | null; position: number };
+    const items = db.all<It>('SELECT article_id, slot, section_topic_id, position FROM edition_items WHERE edition_id = ? ORDER BY position', eid);
+    const it = items.find((x) => x.article_id === item) ?? items.find((x) => x.article_id === db.get<{ article_id: string }>('SELECT article_id FROM analyses WHERE id = ?', item)?.article_id);
+    if (!it) throw new AppError(404, 'not_found', 'Estudo não está nesta edição.');
+    const setPos = (a: string, pos: number) => db.run('UPDATE edition_items SET position = ? WHERE edition_id = ? AND article_id = ?', pos, eid, a);
+    db.tx(() => {
+      if (action === 'remove') {
+        if (it.slot === 'headline') throw new AppError(400, 'headline', 'Troque a manchete antes de tirar este estudo.');
+        db.run('DELETE FROM edition_items WHERE edition_id = ? AND article_id = ?', eid, it.article_id);
+      } else if (action === 'headline') {
+        if (it.slot === 'headline') return;
+        const old = items.find((x) => x.slot === 'headline');
+        const min = Math.min(...items.map((x) => x.position));
+        if (old) db.run("UPDATE edition_items SET slot = 'secondary', section_topic_id = NULL WHERE edition_id = ? AND article_id = ?", eid, old.article_id);
+        db.run("UPDATE edition_items SET slot = 'headline', section_topic_id = NULL, position = ? WHERE edition_id = ? AND article_id = ?", min - 2, eid, it.article_id);
+        if (old) setPos(old.article_id, min - 1);
+      } else {
+        const group = items.filter((x) => x.slot === it.slot && x.section_topic_id === it.section_topic_id);
+        const k = group.indexOf(it);
+        const other = group[action === 'up' ? k - 1 : k + 1];
+        if (!other) return;
+        setPos(it.article_id, other.position);
+        setPos(other.article_id, it.position);
+      }
+    });
+    audit(db, u.id, `edition.item_${action}`, 'edition', eid, { article: it.article_id });
+    return { ok: true };
+  });
   app.post('/admin/editions/:date/publish', async (req) => {
     const u = editor(req);
     // editionId (opcional): o rascunho exibido na prévia. Sem ele, publica o rascunho mais novo da data
