@@ -49,10 +49,11 @@ export function decide(
 ) {
   if (reviewer.role !== 'editor' && reviewer.role !== 'admin') throw new AppError(403, 'forbidden', 'Apenas editores podem revisar.');
   return db.tx(() => {
-    const a = db.get('SELECT a.*, ar.retraction_status FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE a.id = ?', analysisId);
+    const a = db.get('SELECT a.*, ar.retraction_status, ar.blocked_at FROM analyses a JOIN articles ar ON ar.id = a.article_id WHERE a.id = ?', analysisId);
     if (!a) throw new AppError(404, 'not_found', 'Análise não encontrada.');
     if (!['in_review', 'blocked'].includes(a.status as string)) throw new AppError(409, 'not_reviewable', `Análise em estado '${a.status}' não pode ser revisada.`);
     if (input.decision === 'approve' && a.retraction_status === 'retracted') throw new AppError(409, 'retracted', 'Artigo retratado não pode ser publicado.');
+    if (input.decision === 'approve' && a.blocked_at) throw new AppError(409, 'blocked_article', 'Artigo bloqueado pela integridade científica: desbloqueie na investigação antes de publicar.');
     const now = nowIso();
     if (input.decision === 'approve') {
       let payload: AiAnalysis;
@@ -110,7 +111,7 @@ export function composeEdition(db: Db, date: string, opts: { maxItems?: number; 
       `SELECT a.id AS aid, a.article_id, a.editorial_priority AS priority,
               (SELECT t.parent_id FROM article_topics at JOIN topics t ON t.id = at.topic_id WHERE at.article_id = a.article_id ORDER BY at.confidence DESC LIMIT 1) AS topic_parent
          FROM analyses a JOIN articles ar ON ar.id = a.article_id
-        WHERE a.status = 'published' AND a.is_demo = 0 AND ar.retraction_status <> 'retracted' AND a.published_at >= ? AND a.published_at <= ?
+        WHERE a.status = 'published' AND a.is_demo = 0 AND ar.retraction_status <> 'retracted' AND ar.blocked_at IS NULL AND a.published_at >= ? AND a.published_at <= ?
           AND NOT EXISTS (SELECT 1 FROM edition_items i JOIN editions e ON e.id = i.edition_id
                            WHERE i.article_id = a.article_id AND e.status = 'published' AND e.is_demo = 0 AND e.edition_date <> ?)
         ORDER BY a.published_at DESC LIMIT 300`,

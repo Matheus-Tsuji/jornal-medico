@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AppError, id as newId, nowIso } from '../lib/util.ts';
 import { audit } from '../modules/audit.ts';
 import { reviewDetail } from '../modules/editorial.ts';
+import { sendMail } from '../modules/auth.ts';
 import { json } from '../db/index.ts';
 import { requireRole, requireUser, type Ctx } from './app.ts';
 
@@ -480,6 +481,61 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     if (!db.run('UPDATE coupons SET active = ? WHERE code = ?', Number(active), code).changes) throw new AppError(404, 'not_found', 'Campanha não encontrada.');
     audit(db, u.id, active ? 'coupon.activated' : 'coupon.deactivated', 'coupon', code);
     return { ok: true };
+  });
+  // ---------- Investigação de integridade: ações da resolução ----------
+  const articleOr404 = (aid: string) => {
+    const a = db.get<{ id: string; slug: string; title: string; blocked_at: string | null }>('SELECT id, slug, COALESCE(title_pt, original_title) AS title, blocked_at FROM articles WHERE id = ?', aid);
+    if (!a) throw new AppError(404, 'not_found', 'Artigo não encontrado.');
+    return a;
+  };
+  app.post('/admin/articles/:id/block', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const { blocked, reason } = z.strictObject({ blocked: z.boolean(), reason: z.string().trim().max(300).nullable().optional() }).parse(req.body);
+    articleOr404(aid);
+    db.run('UPDATE articles SET blocked_at = ? WHERE id = ?', blocked ? nowIso() : null, aid);
+    audit(db, u.id, blocked ? 'article.blocked' : 'article.unblocked', 'article', aid, { reason: reason ?? null });
+    return { ok: true };
+  });
+  app.get('/admin/articles/:id/internal-notes', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const readers = db.get<{ n: number }>(READERS_COUNT, aid, aid)!.n;
+    const last = db.get<{ created_at: string; recipients: number }>('SELECT created_at, recipients FROM article_reader_notices WHERE article_id = ? ORDER BY created_at DESC LIMIT 1', aid) ?? null;
+    return { items: db.all("SELECT n.id, n.body, n.created_at, COALESCE(u.display_name, u.email, 'Sistema') AS author FROM article_notes n LEFT JOIN users u ON u.id = n.author_id WHERE n.article_id = ? ORDER BY n.created_at DESC", aid), readers, lastNotice: last };
+  });
+  app.post('/admin/articles/:id/internal-notes', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const { body } = z.strictObject({ body: z.string().trim().min(2).max(2000) }).parse(req.body);
+    articleOr404(aid);
+    const nid = newId();
+    db.run('INSERT INTO article_notes (id, article_id, author_id, body, created_at) VALUES (?,?,?,?,?)', nid, aid, u.id, body, nowIso());
+    audit(db, u.id, 'article.internal_note', 'article', aid);
+    return { id: nid };
+  });
+  // Avisa por e-mail quem salvou ou marcou o estudo, repetindo a nota pública mais recente. Uma vez a cada 24 h por artigo.
+  const READERS_SQL = `SELECT DISTINCT us.id, us.email FROM users us WHERE us.is_guest = 0 AND us.status = 'active' AND us.anonymized_at IS NULL
+    AND (us.id IN (SELECT user_id FROM bookmarks WHERE article_id = ?) OR us.id IN (SELECT user_id FROM highlights WHERE article_id = ?))`;
+  const READERS_COUNT = `SELECT COUNT(*) AS n FROM (${READERS_SQL})`;
+  app.post('/admin/articles/:id/notify-readers', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const a = articleOr404(aid);
+    const note = db.get<{ kind: string; note: string }>('SELECT kind, note FROM article_corrections WHERE article_id = ? ORDER BY created_at DESC LIMIT 1', aid);
+    if (!note) throw new AppError(409, 'no_public_note', 'Publique antes um aviso público: é ele que vai no e-mail.');
+    if (db.get('SELECT 1 FROM article_reader_notices WHERE article_id = ? AND created_at > ?', aid, new Date(Date.now() - 86_400_000).toISOString())) throw new AppError(429, 'recently_sent', 'Os leitores deste estudo já foram avisados nas últimas 24 horas.');
+    if (cfg.AUTH_EMAIL_PROVIDER !== 'console' && (!cfg.AUTH_EMAIL_API_KEY || !cfg.APP_URL)) throw new AppError(503, 'email_unavailable', 'O envio de e-mail não está configurado no servidor.');
+    const to = db.all<{ id: string; email: string }>(READERS_SQL, aid, aid);
+    const kind = ({ correction: 'uma correção', retraction: 'uma retratação', update: 'uma atualização' } as Record<string, string>)[note.kind] ?? 'um aviso';
+    const link = `${cfg.APP_URL ?? ''}/artigos/${a.slug}`;
+    let sent = 0;
+    for (const r of to) {
+      try { await sendMail(db, cfg, r.email, `Aviso sobre um estudo que você salvou: ${a.title}`.slice(0, 180), `O estudo "${a.title}", que você salvou ou marcou no Index Discovery, recebeu ${kind}:\n\n${note.note}\n\nVeja no artigo: ${link}`); sent++; } catch { /* segue para os demais; o total enviado fica registrado */ }
+    }
+    db.run('INSERT INTO article_reader_notices (id, article_id, sent_by, recipients, created_at) VALUES (?,?,?,?,?)', newId(), aid, u.id, sent, nowIso());
+    audit(db, u.id, 'article.readers_notified', 'article', aid, { recipients: sent, total: to.length });
+    return { sent, total: to.length };
   });
   // Quem pode receber uma análise encaminhada (editor também vê; não expõe e-mail além do nome de exibição).
   app.get('/admin/reviewers', async (req) => {

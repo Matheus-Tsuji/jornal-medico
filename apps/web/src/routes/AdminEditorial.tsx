@@ -13,7 +13,6 @@ import { ErrorState, Loading } from '../components/ui';
 type Row = Record<string, string | number | null>;
 const int = (v: number) => new Intl.NumberFormat('pt-BR').format(v);
 const ddmm = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '—');
-const NOT_YET = 'Ainda não implementado no servidor';
 
 const TYPES: Record<string, string> = {
   'Randomized Controlled Trial': 'Ensaio clínico', 'Clinical Trial': 'Ensaio clínico', 'Meta-Analysis': 'Metanálise', 'Systematic Review': 'Revisão sistemática',
@@ -697,6 +696,44 @@ export function ArticleDetail({ id }: { id: string }) {
 
 // ---------- Integridade · Investigação (Figma 4528:5505) e Nota pública (4528:6255) ----------
 const ACTION_PT: Record<string, string> = { 'review.approve': 'Aprovou a análise', 'review.reject': 'Rejeitou a análise', 'review.request_changes': 'Pediu correção', 'article.public_note': 'Emitiu nota pública', 'edition.composed': 'Compôs edição' };
+// Resolução da investigação: cada ação vale na hora e fica na auditoria.
+function Resolution({ id, blocked, archived, onNote }: { id: string; blocked: boolean; archived: boolean; onNote: () => void }) {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ['admin'] });
+  const notes = useQuery({ queryKey: ['admin', 'article-notes', id], queryFn: () => api<{ readers: number; lastNotice: { created_at: string; recipients: number } | null }>(`/admin/articles/${id}/internal-notes`) });
+  const block = useMutation({ mutationFn: () => api(`/admin/articles/${id}/block`, { method: 'POST', body: { blocked: !blocked } }), onSuccess: () => { toast(blocked ? 'Artigo desbloqueado.' : 'Artigo bloqueado: não entra em edição nem pode ser publicado.'); void done(); } });
+  const unpub = useMutation({ mutationFn: () => api('/admin/library/bulk', { method: 'POST', body: { ids: [id], action: archived ? 'unarchive' : 'archive' } }), onSuccess: () => { toast(archived ? 'Artigo de volta ao ar.' : 'Artigo despublicado e arquivado.'); void done(); } });
+  const notify = useMutation({ mutationFn: () => api<{ sent: number; total: number }>(`/admin/articles/${id}/notify-readers`, { method: 'POST' }), onSuccess: (r) => { toast(`Aviso enviado para ${r.sent} de ${r.total} leitor(es).`); void done(); } });
+  const err = (block.error ?? unpub.error ?? notify.error) as ApiError | null;
+  const readers = notes.data?.readers ?? 0;
+  const row = 'flex items-center justify-between gap-3 text-sm';
+  const btn = 'shrink-0 rounded-md border border-line bg-transparent px-3 py-1.5 text-xs font-semibold hover:bg-[#EAE3D4] disabled:opacity-50';
+  return <>
+    <div className={row}><span>Bloquear artigo<span className="block text-xs text-muted">Não entra em edição nem pode ser publicado</span></span><button type="button" className={btn} disabled={block.isPending} onClick={() => block.mutate()}>{blocked ? 'Desbloquear' : 'Bloquear'}</button></div>
+    <div className={row}><span>Despublicar artigo<span className="block text-xs text-muted">Sai do ar e vai para Arquivados</span></span><button type="button" className={btn} disabled={unpub.isPending} onClick={() => unpub.mutate()}>{archived ? 'Republicar' : 'Despublicar'}</button></div>
+    <div className={row}><span>Adicionar aviso público<span className="block text-xs text-muted">Nota permanente no artigo</span></span><button type="button" className={btn} onClick={onNote}>Escrever</button></div>
+    <div className={row}><span>Notificar leitores afetados<span className="block text-xs text-muted">{readers} salvaram ou marcaram{notes.data?.lastNotice ? ` · último aviso ${fmtDateTime(notes.data.lastNotice.created_at)}` : ''}</span></span><button type="button" className={btn} disabled={notify.isPending || !readers} onClick={() => { if (confirm(`Enviar e-mail com o aviso público mais recente para ${readers} leitor(es)?`)) notify.mutate(); }}>Notificar</button></div>
+    {err && <p role="alert" className="m-0 text-xs text-danger">{err.message}</p>}
+  </>;
+}
+function ArticleNotes({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const key = ['admin', 'article-notes', id];
+  const r = useQuery({ queryKey: key, queryFn: () => api<{ items: { id: string; body: string; created_at: string; author: string }[] }>(`/admin/articles/${id}/internal-notes`) });
+  const [body, setBody] = useState('');
+  const add = useMutation({ mutationFn: () => api(`/admin/articles/${id}/internal-notes`, { method: 'POST', body: { body: body.trim() } }), onSuccess: () => { setBody(''); void qc.invalidateQueries({ queryKey: key }); } });
+  return (
+    <section className="grid gap-2 rounded-xl border border-line bg-surface p-5"><h3 className="m-0 text-[15px] font-semibold">Notas internas</h3>
+      <p className="m-0 text-xs text-muted">Só a equipe vê.</p>
+      <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (body.trim().length >= 2) add.mutate(); }}>
+        <textarea className="input min-h-16 py-2" placeholder="Escreva uma nota" maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} />
+        <button className="btn btn-ghost justify-self-end !min-h-9 text-sm" disabled={add.isPending || body.trim().length < 2}>Salvar nota</button>
+      </form>
+      {r.data?.items.map((n) => <div key={n.id} className="border-t border-line pt-2 text-sm"><p className="m-0 text-xs text-muted">{n.author} · {fmtDateTime(n.created_at)}</p><p className="m-0 whitespace-pre-wrap">{n.body}</p></div>)}
+    </section>
+  );
+}
+
 export function Investigation({ id }: { id: string }) {
   const qc = useQueryClient();
   const r = useQuery({ queryKey: ['admin', 'article', id], queryFn: () => api<ArticleDto>(`/admin/articles/${id}`) });
@@ -709,7 +746,6 @@ export function Investigation({ id }: { id: string }) {
   const { article: a, metrics, corrections, editions, timeline } = r.data;
   const retr = a.retraction_status === 'retracted';
   const notice = a.doi ? `https://doi.org/${a.doi}` : null;
-  const off = 'flex gap-2.5 text-sm opacity-50';
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
@@ -741,11 +777,11 @@ export function Investigation({ id }: { id: string }) {
         <div className="grid content-start gap-4">
           <section className="grid gap-3 rounded-xl border border-line bg-surface p-5">
             <h3 className="m-0 text-[15px] font-semibold">Resolução</h3>
-            {['Bloquear artigo', 'Despublicar artigo', 'Adicionar aviso público', 'Notificar leitores afetados'].map((x) => <label key={x} className={off} title={NOT_YET}><input type="checkbox" disabled />{x}</label>)}
+            <Resolution id={id} blocked={!!a.blocked_at} archived={!!a.archived_at} onNote={() => setNoteOpen(true)} />
             <button type="button" className="btn btn-primary" onClick={() => setNoteOpen(true)}>Emitir nota de correção</button>
             {r.data.detail && <Link to={`/admin/revisao/${txt(r.data.detail.analysis.id)}`} className="btn btn-ghost text-center no-underline">Corrigir conteúdo</Link>}
           </section>
-          <section className="grid gap-2 rounded-xl border border-line bg-surface p-5"><h3 className="m-0 text-[15px] font-semibold">Notas internas</h3><p className="m-0 text-xs text-muted">Ainda não salvas no servidor [PENDENTE].</p><textarea disabled className="input min-h-16 py-2" placeholder="Escreva uma nota" /></section>
+          <ArticleNotes id={id} />
         </div>
       </div>
       {noteOpen && (

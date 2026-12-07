@@ -82,4 +82,27 @@ describe('painel: montar edição e encaminhar', () => {
     await app.inject({ method: 'PATCH', url: '/api/v1/admin/coupons/RESIDENCIA', headers: H, cookies: adm, payload: { active: false } });
     expect(db.get<{ active: number }>("SELECT active FROM coupons WHERE code = 'RESIDENCIA'")!.active).toBe(0);
   });
+  it('integridade: bloquear impede aprovação e edição; notas internas; avisar leitores exige aviso público', async () => {
+    const { app, db } = await setup();
+    const ed = await login(app, db, 'ed-int@example.com');
+    const leitor = await login(app, db, 'leitor-int@example.com');
+    db.run("UPDATE users SET role = 'editor' WHERE email = 'ed-int@example.com'");
+    const art = db.get<{ id: string; slug: string }>("SELECT ar.id, ar.slug FROM articles ar LIMIT 1")!;
+    const uid = db.get<{ id: string }>("SELECT id FROM users WHERE email = 'leitor-int@example.com'")!.id;
+    db.run('INSERT INTO bookmarks (user_id, article_id, created_at) VALUES (?,?,?)', uid, art.id, '2026-12-01T00:00:00Z');
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/block`, headers: H, cookies: leitor, payload: { blocked: true } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/block`, headers: H, cookies: ed, payload: { blocked: true } })).statusCode).toBe(200);
+    expect(db.get<{ b: string | null }>('SELECT blocked_at AS b FROM articles WHERE id = ?', art.id)!.b).toBeTruthy();
+    await app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/internal-notes`, headers: H, cookies: ed, payload: { body: 'Conferir com a revista.' } });
+    const n = (await app.inject({ url: `/api/v1/admin/articles/${art.id}/internal-notes`, cookies: ed })).json();
+    expect(n.items[0].body).toBe('Conferir com a revista.');
+    expect(n.readers).toBe(1);
+    const notify = () => app.inject({ method: 'POST', url: `/api/v1/admin/articles/${art.id}/notify-readers`, headers: H, cookies: ed });
+    expect((await notify()).statusCode).toBe(409); // sem aviso público ainda
+    db.run("INSERT INTO article_corrections (id, article_id, kind, note, created_at) VALUES ('c-int', ?, 'correction', 'Tabela 2 corrigida pela revista.', '2026-12-02T00:00:00Z')", art.id);
+    const r = await notify();
+    expect(r.json()).toEqual({ sent: 1, total: 1 });
+    expect(db.get<{ body: string }>("SELECT body FROM dev_outbox WHERE to_email = 'leitor-int@example.com' ORDER BY created_at DESC LIMIT 1")!.body).toContain('Tabela 2 corrigida');
+    expect((await notify()).statusCode).toBe(429);
+  });
 });
