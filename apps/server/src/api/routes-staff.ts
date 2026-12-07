@@ -391,6 +391,19 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
 
   // Duplicar rascunho: copia a versão mais recente (texto, resultados e afirmações) para uma nova versão em revisão.
   // A publicada continua no ar até o editor aprovar a nova (aí ela vira 'superseded' e gera aviso de correção).
+  // Excluir só o rascunho (em revisão, bloqueado ou rejeitado) que nunca foi publicado nem entrou em edição.
+  app.delete('/admin/library/:id/draft', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: articleId } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const d = db.get<{ id: string; version: number }>("SELECT id, version FROM analyses WHERE article_id = ? AND status IN ('in_review','blocked','rejected') ORDER BY version DESC LIMIT 1", articleId);
+    if (!d) throw new AppError(404, 'not_found', 'Este artigo não tem rascunho para excluir.');
+    if (db.get('SELECT 1 FROM edition_items WHERE analysis_id = ?1 UNION SELECT 1 FROM analysis_seals WHERE analysis_id = ?1', d.id)) throw new AppError(409, 'was_published', 'Este rascunho já entrou em edição; não pode ser excluído.');
+    db.tx(() => {
+      db.run('DELETE FROM analyses WHERE id = ?', d.id);
+      audit(db, u.id, 'analysis.draft_deleted', 'analysis', d.id, { articleId, version: d.version });
+    });
+    return { ok: true };
+  });
   app.post('/admin/library/:id/duplicate', async (req) => {
     const u = requireRole(req, 'editor', 'admin');
     const { id: articleId } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);

@@ -652,12 +652,14 @@ export const congressInput = z.strictObject({
   startsOn: isoDay, endsOn: isoDay, location: z.string().trim().max(120).nullable(),
   siteUrl: httpsUrl, source: z.string().trim().max(200).nullable(),
   status: z.enum(congressStatuses).default('confirmado'), statusDocument: z.string().trim().max(500).nullable().optional(),
+  registrationUntil: isoDay.nullable().optional(), price: z.string().trim().max(80).nullable().optional(), featured: z.boolean().optional(),
 }).refine((c) => c.endsOn >= c.startsOn, { message: 'O fim precisa ser igual ou depois do início.', path: ['endsOn'] });
 /** Situação calculada pela data (America/Sao_Paulo) quando o evento não foi cancelado nem adiado. */
 export type CongressPhase = 'em_breve' | 'acontecendo' | 'encerrado';
 export interface CongressDto {
   id: string; name: string; area: string; startsOn: string; endsOn: string; location: string | null; siteUrl: string; source: string | null;
   status: (typeof congressStatuses)[number]; statusDocument: string | null; phase: CongressPhase;
+  registrationUntil: string | null; price: string | null; featured: boolean;
 }
 
 /** Imagem do artigo: arquivo enviado pela equipe, sempre com crédito e fonte (Figma "artigo com imagem"). Nunca gerada por IA. */

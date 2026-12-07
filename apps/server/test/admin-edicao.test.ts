@@ -105,4 +105,23 @@ describe('painel: montar edição e encaminhar', () => {
     expect(db.get<{ body: string }>("SELECT body FROM dev_outbox WHERE to_email = 'leitor-int@example.com' ORDER BY created_at DESC LIMIT 1")!.body).toContain('Tabela 2 corrigida');
     expect((await notify()).statusCode).toBe(429);
   });
+  it('congresso guarda destaque, prazo e preço; rascunho nunca publicado pode ser excluído', async () => {
+    const { app, db } = await setup();
+    const ed = await login(app, db, 'ed-cg@example.com');
+    db.run("UPDATE users SET role = 'editor' WHERE email = 'ed-cg@example.com'");
+    const c = (await app.inject({ method: 'POST', url: '/api/v1/admin/congresses', headers: H, cookies: ed, payload: { name: 'Congresso DEMO fictício', area: 'Cardiologia', startsOn: '2027-03-01', endsOn: '2027-03-03', location: null, siteUrl: 'https://example.com', source: null, registrationUntil: '2027-02-01', price: 'R$ 900 (fictício)' } })).json();
+    expect(c).toMatchObject({ registrationUntil: '2027-02-01', price: 'R$ 900 (fictício)', featured: false });
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/congresses/${c.id}/featured`, headers: H, cookies: ed, payload: { featured: true } })).statusCode).toBe(200);
+    expect(db.get<{ f: number }>('SELECT featured AS f FROM congresses WHERE id = ?', c.id)!.f).toBe(1);
+    const an = db.get<{ id: string; article_id: string }>('SELECT id, article_id FROM analyses WHERE id NOT IN (SELECT analysis_id FROM edition_items UNION SELECT analysis_id FROM analysis_seals) LIMIT 1');
+    if (an) db.run("UPDATE analyses SET status = 'in_review' WHERE id = ?", an.id);
+    expect(an).toBeTruthy();
+    if (an) {
+      expect((await app.inject({ method: 'DELETE', url: `/api/v1/admin/library/${an.article_id}/draft`, headers: H, cookies: ed })).statusCode).toBe(200);
+      expect(db.get('SELECT 1 FROM analyses WHERE id = ?', an.id)).toBeUndefined();
+    }
+    const pub = db.get<{ article_id: string }>("SELECT article_id FROM analyses WHERE article_id NOT IN (SELECT article_id FROM analyses WHERE status IN ('in_review','blocked','rejected')) LIMIT 1");
+    expect(pub).toBeTruthy();
+    if (pub) expect((await app.inject({ method: 'DELETE', url: `/api/v1/admin/library/${pub.article_id}/draft`, headers: H, cookies: ed })).statusCode).toBe(404);
+  });
 });

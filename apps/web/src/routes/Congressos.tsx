@@ -37,11 +37,13 @@ export default function Congressos() {
                   <span className="text-xs uppercase text-muted">{fmt(c.startsOn, { month: 'short' }).replace('.', '')}</span>
                 </div>
                 <div className="grid gap-1.5">
-                  <p className="kicker m-0 flex flex-wrap items-center gap-2 text-primary">{c.area}{c.status === 'confirmado' && c.phase === 'acontecendo' && <span className="chip chip-ok">{FASE[c.phase]}</span>}{c.status !== 'confirmado' && <NoticeChip label={c.status === 'cancelado' ? 'Cancelado' : 'Adiado'} notice={{ id: `congresso:${c.id}`, context: 'Congresso', title: c.status === 'cancelado' ? 'Este congresso foi cancelado' : 'Este congresso foi adiado', lead: `A organização divulgou o ${c.status === 'cancelado' ? 'cancelamento' : 'adiamento'} após a inclusão do evento no INDI.`, status: c.status === 'cancelado' ? 'Cancelado' : 'Adiado', document: c.statusDocument ?? 'Comunicado da organização.' }} />}</p>
+                  <p className="kicker m-0 flex flex-wrap items-center gap-2 text-primary">{c.area}{c.featured && <span className="chip">Destaque</span>}{c.status === 'confirmado' && c.phase === 'acontecendo' && <span className="chip chip-ok">{FASE[c.phase]}</span>}{c.status !== 'confirmado' && <NoticeChip label={c.status === 'cancelado' ? 'Cancelado' : 'Adiado'} notice={{ id: `congresso:${c.id}`, context: 'Congresso', title: c.status === 'cancelado' ? 'Este congresso foi cancelado' : 'Este congresso foi adiado', lead: `A organização divulgou o ${c.status === 'cancelado' ? 'cancelamento' : 'adiamento'} após a inclusão do evento no INDI.`, status: c.status === 'cancelado' ? 'Cancelado' : 'Adiado', document: c.statusDocument ?? 'Comunicado da organização.' }} />}</p>
                   <h3 className="m-0 font-serif text-lg font-bold leading-snug">{c.name}</h3>
                   <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
                     <span className="inline-flex items-center gap-1"><CalendarDays size={14} aria-hidden />{fmt(c.startsOn, { day: 'numeric', month: 'long' })} a {fmt(c.endsOn, { day: 'numeric', month: 'long', year: 'numeric' })}</span>
                     <span className="inline-flex items-center gap-1"><MapPin size={14} aria-hidden />{c.location ?? 'Local a confirmar'}</span>
+                    {c.registrationUntil && <span>Inscrição até {fmt(c.registrationUntil, { day: 'numeric', month: 'long' })}</span>}
+                    {c.price && <span>{c.price}</span>}
                   </p>
                   <p className="m-0 flex flex-wrap items-center gap-x-4 text-sm">
                     <a href={c.siteUrl} target="_blank" rel="noopener noreferrer" className="link inline-flex items-center gap-1">Site oficial <ExternalLink size={13} aria-hidden /></a>

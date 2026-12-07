@@ -305,6 +305,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
       id: r.id as string, name: r.name as string, area: r.area as string, startsOn, endsOn, location: (r.location as string) ?? null,
       siteUrl: r.site_url as string, source: (r.source as string) ?? null, status: r.status as CongressDto['status'],
       statusDocument: (r.status_document as string) ?? null, phase,
+      registrationUntil: (r.registration_until as string) ?? null, price: (r.price as string) ?? null, featured: !!r.featured,
     };
   };
   app.get('/congresses', async (req) => {
@@ -322,8 +323,8 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const b = congressInput.parse(req.body);
     const cid = id();
     const now = nowIso();
-    db.run('INSERT INTO congresses (id, name, area, starts_on, ends_on, location, site_url, source, status, status_document, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-      cid, b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, now, now);
+    db.run('INSERT INTO congresses (id, name, area, starts_on, ends_on, location, site_url, source, status, status_document, registration_until, price, featured, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      cid, b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, b.registrationUntil ?? null, b.price ?? null, b.featured ? 1 : 0, now, now);
     audit(db, u.id, 'congress.created', 'congress', cid);
     return congressDto(db.get('SELECT * FROM congresses WHERE id = ?', cid)!, localDate(cfg.APP_TIMEZONE));
   });
@@ -331,11 +332,19 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = editor(req);
     const { id: cid } = idParam.parse(req.params);
     const b = congressInput.parse(req.body);
-    const r = db.run('UPDATE congresses SET name = ?, area = ?, starts_on = ?, ends_on = ?, location = ?, site_url = ?, source = ?, status = ?, status_document = ?, updated_at = ? WHERE id = ?',
-      b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, nowIso(), cid);
+    const r = db.run('UPDATE congresses SET name = ?, area = ?, starts_on = ?, ends_on = ?, location = ?, site_url = ?, source = ?, status = ?, status_document = ?, registration_until = ?, price = ?, featured = COALESCE(?, featured), updated_at = ? WHERE id = ?',
+      b.name, b.area, b.startsOn, b.endsOn, b.location, b.siteUrl, b.source, b.status, b.statusDocument ?? null, b.registrationUntil ?? null, b.price ?? null, b.featured === undefined ? null : b.featured ? 1 : 0, nowIso(), cid);
     if (!r.changes) throw new AppError(404, 'not_found', 'Congresso não encontrado.');
     audit(db, u.id, 'congress.updated', 'congress', cid, { status: b.status });
     return congressDto(db.get('SELECT * FROM congresses WHERE id = ?', cid)!, localDate(cfg.APP_TIMEZONE));
+  });
+  app.patch('/admin/congresses/:id/featured', async (req) => {
+    const u = editor(req);
+    const { id: cid } = idParam.parse(req.params);
+    const { featured } = z.strictObject({ featured: z.boolean() }).parse(req.body);
+    if (!db.run('UPDATE congresses SET featured = ?, updated_at = ? WHERE id = ?', featured ? 1 : 0, nowIso(), cid).changes) throw new AppError(404, 'not_found', 'Congresso não encontrado.');
+    audit(db, u.id, 'congress.featured', 'congress', cid, { featured });
+    return { ok: true };
   });
   app.delete('/admin/congresses/:id', async (req) => {
     const u = editor(req);

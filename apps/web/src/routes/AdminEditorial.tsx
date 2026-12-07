@@ -226,6 +226,16 @@ function DuplicateAction({ id, className }: { id: string; className: string }) {
   return <button type="button" role="menuitem" className={`${className} bg-transparent`} disabled={m.isPending} onClick={() => m.mutate()}><Copy size={16} aria-hidden />Duplicar rascunho</button>;
 }
 
+function DeleteDraft({ id, className }: { id: string; className: string }) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api(`/admin/library/${id}/draft`, { method: 'DELETE' }),
+    onSuccess: () => { toast('Rascunho excluído.'); void qc.invalidateQueries({ queryKey: ['admin'] }); },
+    onError: (e) => toast((e as Error).message, { error: true }),
+  });
+  return <button type="button" role="menuitem" className={`${className} bg-transparent text-primary`} disabled={m.isPending} onClick={() => { if (confirm('Excluir o rascunho desta análise? Só vale para rascunho nunca publicado e não dá para desfazer.')) m.mutate(); }}><Trash2 size={16} aria-hidden />Excluir · só rascunho nunca publicado</button>;
+}
+
 function RowMenu({ a }: { a: Row }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -251,7 +261,7 @@ function RowMenu({ a }: { a: Row }) {
           <Link role="menuitem" to={`/admin/biblioteca/${a.id}?aba=versoes#comparar`} className={item}><Columns2 size={16} aria-hidden />Comparar versões</Link>
           <hr className="my-1.5 border-line" />
           <ArchiveAction id={String(a.id)} archived={!!a.archived_at} className={item} />
-          <span className={off} title="Só rascunho nunca publicado"><Trash2 size={16} aria-hidden />Excluir · só rascunho nunca publicado</span>
+          <DeleteDraft id={String(a.id)} className={item} />
         </div>
       )}
     </div>
@@ -508,7 +518,7 @@ export function EditionCalendar({ items, date, onPick }: { items: Ed[]; date: st
 const CSTATUS: Record<string, [string, string]> = { confirmado: ['Verificado', 'bg-success-soft text-success'], adiado: ['Adiado', 'bg-[#F6EACD] text-[#7C4E06]'], cancelado: ['Cancelado', 'bg-primary-soft text-primary'] };
 const MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const range = (a: string, b: string) => { const [ay, am, ad] = a.split('-').map(Number); const [by, bm, bd] = b.split('-').map(Number); return a === b ? `${ad} ${MON[am! - 1]} ${ay}` : am === bm && ay === by ? `${ad}–${bd} ${MON[am! - 1]} ${ay}` : `${ad} ${MON[am! - 1]} – ${bd} ${MON[bm! - 1]} ${by}`; };
-const blank = { name: '', area: '', startsOn: '', endsOn: '', location: '', siteUrl: '', source: '', status: 'confirmado', statusDocument: '' };
+const blank = { name: '', area: '', startsOn: '', endsOn: '', location: '', siteUrl: '', source: '', status: 'confirmado', statusDocument: '', registrationUntil: '', price: '' };
 
 export function CongressActions({ onNew }: { onNew: () => void }) {
   return <button type="button" className="btn btn-primary" onClick={onNew}><Plus size={16} aria-hidden /> Novo congresso</button>;
@@ -532,17 +542,18 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
   const hardClose = () => { setLeaving(false); setEdit(null); onDone(); };
   const close = () => (changed ? setLeaving(true) : hardClose());
   const save = useMutation({
-    mutationFn: () => { const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null }; return edit ? api(`/admin/congresses/${edit.id}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body }); },
+    mutationFn: () => { const body = { ...f, location: f.location.trim() || null, source: f.source.trim() || null, statusDocument: f.statusDocument.trim() || null, registrationUntil: f.registrationUntil || null, price: f.price.trim() || null }; return edit ? api(`/admin/congresses/${edit.id}`, { method: 'PUT', body }) : api('/admin/congresses', { method: 'POST', body }); },
     onSuccess: () => { close(); void qc.invalidateQueries(); },
   });
   const del = useMutation({ mutationFn: (id: string) => api(`/admin/congresses/${id}`, { method: 'DELETE' }), onSuccess: () => { close(); void qc.invalidateQueries(); } });
+  const feat = useMutation({ mutationFn: (c: CongressDto) => api(`/admin/congresses/${c.id}/featured`, { method: 'PATCH', body: { featured: !c.featured } }), onSuccess: () => void qc.invalidateQueries() });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorState error={q.error} />;
   const all = q.data!.items;
   const inTab = (c: CongressDto, t: string) => (t === 'proximos' ? c.endsOn >= now && c.status !== 'cancelado' : t === 'passados' ? c.endsOn < now : c.status !== 'confirmado');
   const rows = all.filter((c) => inTab(c, tab) && (!area || c.area === area)).sort((a, b) => (tab === 'passados' ? b.startsOn.localeCompare(a.startsOn) : a.startsOn.localeCompare(b.startsOn)));
   const field = (k: keyof typeof blank, label: string, type = 'text') => <label className="grid gap-1 text-sm font-medium">{label}<input type={type} className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
-  const startEdit = (c: CongressDto) => { setEdit(c); setF({ name: c.name, area: c.area, startsOn: c.startsOn, endsOn: c.endsOn, location: c.location ?? '', siteUrl: c.siteUrl, source: c.source ?? '', status: c.status, statusDocument: c.statusDocument ?? '' }); };
+  const startEdit = (c: CongressDto) => { setEdit(c); setF({ name: c.name, area: c.area, startsOn: c.startsOn, endsOn: c.endsOn, location: c.location ?? '', siteUrl: c.siteUrl, source: c.source ?? '', status: c.status, statusDocument: c.statusDocument ?? '', registrationUntil: c.registrationUntil ?? '', price: c.price ?? '' }); };
   const byMonth = rows.reduce<Record<string, CongressDto[]>>((acc, c) => { (acc[c.startsOn.slice(0, 7)] ??= []).push(c); return acc; }, {});
   return (
     <div className="grid gap-6">
@@ -570,10 +581,10 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
                   <td className="py-3.5 pr-3">{c.area}</td>
                   <td className="tnum py-3.5 pr-3 whitespace-nowrap">{range(c.startsOn, c.endsOn)}</td>
                   <td className="py-3.5 pr-3 text-muted">{c.location ?? 'A confirmar'}</td>
-                  <td className="py-3.5 pr-3 text-muted" title="Campo ainda não existe no cadastro">—</td>
-                  <td className="py-3.5 pr-3 text-muted" title="Campo ainda não existe no cadastro">—</td>
+                  <td className="tnum py-3.5 pr-3 text-muted">{c.registrationUntil ? c.registrationUntil.split('-').reverse().join('/') : '—'}</td>
+                  <td className="py-3.5 pr-3 text-muted">{c.price ?? '—'}</td>
                   <td className="py-3.5 pr-3"><Pill c={CSTATUS[c.status] ?? [c.status, '']} /></td>
-                  <td className="py-3.5"><span role="switch" aria-checked="false" aria-disabled="true" title="Destaque ainda não existe no servidor" className="inline-flex h-5 w-9 items-center rounded-full bg-[#D9D1C2] p-0.5 opacity-60"><span className="size-4 rounded-full bg-white" /></span></td>
+                  <td className="py-3.5"><button type="button" role="switch" aria-checked={c.featured} aria-label={`Destaque: ${c.name}`} disabled={feat.isPending} onClick={(e) => { e.stopPropagation(); feat.mutate(c); }} className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${c.featured ? 'justify-end bg-[#7A1E2C]' : 'bg-[#D9D1C2]'}`}><span className="size-4 rounded-full bg-white" /></button></td>
                 </tr>
               ))}
             </tbody>
@@ -589,6 +600,7 @@ export function Congresses({ creating, onDone }: { creating: boolean; onDone: ()
             {field('name', 'Nome')}{field('area', 'Especialidade')}
             <div className="grid grid-cols-2 gap-3">{field('startsOn', 'Início', 'date')}{field('endsOn', 'Fim', 'date')}</div>
             {field('location', 'Local (vazio = a confirmar)')}{field('siteUrl', 'Site oficial (https://)')}{field('source', 'Onde a data foi conferida')}
+            <div className="grid grid-cols-2 gap-3">{field('registrationUntil', 'Inscrição até', 'date')}{field('price', 'Preço (como no site oficial)')}</div>
             <label className="grid gap-1 text-sm font-medium">Verificação<select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{Object.entries(CSTATUS).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select></label>
             {f.status !== 'confirmado' && field('statusDocument', 'Comunicado da organização')}
             {(save.error || del.error) && <p role="alert" className="m-0 text-sm text-danger">{(save.error ?? del.error)!.message}</p>}
