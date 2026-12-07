@@ -1,10 +1,10 @@
 // Comunidade (Figma 18.1 · Conversas em cartas): cada carta mostra quem comentou, o artigo de contexto e o comentário.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, X } from 'lucide-react';
-import type { ArticleCard, CommunityFeed, ProfileListItem } from '@jm/contracts';
+import { PUBLIC_HEALTH_TOPIC, type ArticleCard, type CommunityFeed, type ProfileListItem } from '@jm/contracts';
 import { api, useMe, useTopics } from '../lib/api';
 import { Loading } from '../components/ui';
 
@@ -81,6 +81,7 @@ export default function Comunidade() {
         <select aria-label="Tópico" className="input !min-h-11 flex-1" value={topic} onChange={(e) => setTopic(e.target.value)}>
           <option value="">Todos os tópicos</option>
           {areas.map((a) => <optgroup key={a.slug} label={a.label}><option value={a.slug}>{a.label} (todos)</option>{subs(a.slug).map((x) => <option key={x.slug} value={x.slug}>{x.label}</option>)}</optgroup>)}
+          <option value={PUBLIC_HEALTH_TOPIC.slug}>{PUBLIC_HEALTH_TOPIC.label}</option>
         </select>
         <select aria-label="Seu espaço" className="input !min-h-11 w-[9.5rem]" value={view} onChange={(e) => setView(e.target.value as View)}>
           {VIEWS.map(([k, l]) => <option key={k} value={k}>{k ? l : 'Meu espaço'}</option>)}
@@ -105,12 +106,13 @@ export default function Comunidade() {
               {openArea === a.slug && subs(a.slug).map((x) => <button key={x.slug} type="button" aria-pressed={topic === x.slug} onClick={() => setTopic(x.slug)} className={`side-link !min-h-8 pl-5 text-left text-[0.75rem] text-white/80 ${topic === x.slug ? 'is-active !bg-white/15' : ''}`}>{x.label}</button>)}
             </div>
           ))}
+          <button type="button" aria-pressed={topic === PUBLIC_HEALTH_TOPIC.slug} onClick={() => setTopic(topic === PUBLIC_HEALTH_TOPIC.slug ? '' : PUBLIC_HEALTH_TOPIC.slug)} className={`side-link !min-h-9 text-left text-[0.8rem] font-semibold ${topic === PUBLIC_HEALTH_TOPIC.slug ? 'is-active !bg-white/15' : ''}`}>{PUBLIC_HEALTH_TOPIC.label}</button>
         </nav>
 
         <section aria-label="Conversas">
           {q.isLoading ? <Loading /> : !d?.items.length ? (
             <p className="rounded-xl border border-line bg-surface p-6 text-sm text-muted">
-              {topic ? 'Nenhuma conversa neste tópico ainda.' : tab === 'sem-resposta' ? 'Toda conversa já recebeu resposta.' : 'Ainda não há conversas. Abra um artigo e deixe o primeiro comentário.'}
+              {topic ? 'Nenhuma conversa neste tópico ainda.' : tab === 'sem-resposta' ? 'Toda conversa já recebeu resposta.' : 'Ainda não há conversas. Inicie a primeira.'}
             </p>
           ) : (
             <ul className="m-0 grid list-none gap-3 p-0 lg:grid-cols-2 xl:grid-cols-3">
@@ -125,18 +127,21 @@ export default function Comunidade() {
                       <span className="truncate text-[11px] text-muted">{[p.author.headline, ago(p.createdAt)].filter(Boolean).join(' · ')}</span>
                     </span>
                   </div>
-                  <div className="grid gap-1 rounded-md bg-line/40 p-3">
-                    <p className="kicker m-0 text-[0.6rem] text-primary">{[p.article.topic, p.article.design].filter(Boolean).join(' · ')}</p>
-                    <p className="m-0 font-serif text-lg leading-snug font-semibold">{p.article.headline}</p>
-                    <Link to={`/artigos/${p.article.slug}`} className="text-[11px] font-semibold text-primary no-underline">Ver artigo</Link>
-                  </div>
+                  {p.title && <p className="m-0 font-serif text-lg leading-snug font-semibold"><Link to={`/comunidade/conversas/${p.id}`} className="text-ink no-underline hover:text-primary">{p.title}</Link></p>}
+                  {p.article ? (
+                    <div className="grid gap-1 rounded-md bg-line/40 p-3">
+                      <p className="kicker m-0 text-[0.6rem] text-primary">{[p.article.topic, p.article.design].filter(Boolean).join(' · ')}</p>
+                      <p className={`m-0 font-serif leading-snug font-semibold ${p.title ? 'text-[15px]' : 'text-lg'}`}>{p.article.headline}</p>
+                      <Link to={`/artigos/${p.article.slug}`} className="text-[11px] font-semibold text-primary no-underline">Ver artigo</Link>
+                    </div>
+                  ) : p.topic && <p className="kicker m-0 text-[0.6rem] text-primary">{p.topic}</p>}
                   <div className="grid gap-1">
-                    <p className="kicker m-0 text-[0.6rem] text-muted">Comentário</p>
-                    <p className="m-0 text-sm leading-relaxed">{p.body}</p>
+                    <p className="kicker m-0 text-[0.6rem] text-muted">{p.kind === 'thread' ? 'Mensagem' : 'Comentário'}</p>
+                    <p className="m-0 line-clamp-5 text-sm leading-relaxed">{p.body}</p>
                   </div>
                   <div className="mt-auto flex items-center justify-between border-t border-line pt-2.5 text-[11px]">
                     <span className="text-muted">{p.replies} {p.replies === 1 ? 'resposta' : 'respostas'}</span>
-                    <Link to={`/artigos/${p.article.slug}#comentarios`} className="font-semibold text-primary no-underline">Conversar</Link>
+                    <Link to={p.kind === 'thread' ? `/comunidade/conversas/${p.id}` : `/artigos/${p.article!.slug}#comentarios`} className="font-semibold text-primary no-underline">Conversar</Link>
                   </div>
                 </li>
               ))}
@@ -149,7 +154,7 @@ export default function Comunidade() {
           <section className="grid gap-2">
             <h2 className="m-0 font-serif text-xl font-semibold">Em discussão hoje</h2>
             {d?.inDiscussion.length ? d.inDiscussion.map((t) => (
-              <Link key={t.slug} to={`/artigos/${t.articleSlug}#comentarios`} className="grid border-b border-line pb-2 no-underline">
+              <Link key={t.slug} to={t.href} className="grid border-b border-line pb-2 no-underline">
                 <span className="text-sm font-semibold text-primary">{t.label}</span>
                 <span className="text-[11px] text-muted">{t.replies} {t.replies === 1 ? 'mensagem' : 'mensagens'}</span>
               </Link>
@@ -172,61 +177,92 @@ export default function Comunidade() {
       </div>
       {/* Portal: a página entra com transform, que prenderia o fixed. */}
       {createPortal(<button type="button" aria-label="Iniciar conversa" onClick={() => setComposing(true)} className="fixed right-4 bottom-20 z-30 grid size-14 md:!hidden place-items-center rounded-xl bg-primary text-on-primary shadow-lg"><Plus size={26} aria-hidden /></button>, document.body)}
-      <NewConversation open={composing} onClose={() => setComposing(false)} />
+      <NewConversation open={composing} onClose={() => setComposing(false)} topic={topic} />
     </div>
   );
 }
 
-// Iniciar conversa: escolher o artigo (busca nos publicados) e escrever o primeiro comentário dele.
-function NewConversation({ open, onClose }: { open: boolean; onClose: () => void }) {
+const isRef = (v: string) => /^10\.\d{4,9}\/\S+$/.test(v) || /^https:\/\/\S+$/.test(v);
+const field = 'min-h-11 w-full rounded-md border border-line bg-surface px-3 text-[13px] text-ink placeholder:text-muted focus:border-primary focus:outline-none';
+const label = 'grid gap-2 text-xs font-semibold text-ink';
+
+// Iniciar conversa (Figma 18.8–18.10): título, tópico, mensagem e publicação de referência opcional (artigo do INDI, DOI ou link).
+function NewConversation({ open, onClose, topic: preset }: { open: boolean; onClose: () => void; topic: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [title, setTitle] = useState('');
+  const [topic, setTopic] = useState('');
+  const [body, setBody] = useState('');
   const [q, setQ] = useState('');
   const [art, setArt] = useState<ArticleCard | null>(null);
-  const [body, setBody] = useState('');
   const me = useMe();
+  const topics = useTopics();
+  const nav = useNavigate();
   const qc = useQueryClient();
-  useEffect(() => { if (open) { setQ(''); setArt(null); setBody(''); ref.current?.showModal(); } else ref.current?.close(); }, [open]);
-  const found = useQuery({ queryKey: ['/articles', 'conversa', q.trim()], enabled: open && !art, queryFn: () => api<{ items: ArticleCard[] }>(`/articles?limit=8${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`) });
+  useEffect(() => { if (open) { setTitle(''); setTopic(preset); setBody(''); setQ(''); setArt(null); ref.current?.showModal(); } else ref.current?.close(); }, [open, preset]);
+  const term = q.trim();
+  const found = useQuery({ queryKey: ['/articles', 'conversa', term], enabled: open && !art && term.length >= 3 && !isRef(term), queryFn: () => api<{ items: ArticleCard[] }>(`/articles?limit=6&q=${encodeURIComponent(term)}`) });
   const send = useMutation({
-    mutationFn: () => api(`/articles/${art!.slug}/comments`, { method: 'POST', body: { body: body.trim() } }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['community'] }); ref.current?.close(); },
+    mutationFn: () => api<{ id: string }>('/community/threads', { method: 'POST', body: { title: title.trim(), topic, body: body.trim(), articleSlug: art?.slug ?? null, ref: !art && isRef(term) ? term : null } }),
+    onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['community'] }); ref.current?.close(); void nav(`/comunidade/conversas/${r.id}`); },
   });
   const guest = !me.data || me.data.isGuest;
+  const areas = (topics.data ?? []).filter((t) => t.level === 'area' && t.enabled);
+  const badRef = !art && term.length > 0 && !isRef(term) && /^(10\.|https?:)/.test(term);
   return (
     <dialog ref={ref} aria-labelledby="nova-conversa-t" onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}
-      className="modal-pop m-auto open:flex max-h-[min(640px,calc(100dvh-2rem))] w-[min(560px,calc(100%-2rem))] max-w-none flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-ink backdrop:bg-black/55">
-      <div className="flex items-start justify-between gap-3">
-        <div><h2 id="nova-conversa-t" className="m-0 font-serif text-2xl font-semibold">Iniciar conversa</h2><p className="m-0 mt-1 text-sm text-muted">Toda conversa parte de um artigo. Escolha o estudo e traga sua pergunta.</p></div>
-        <button type="button" aria-label="Fechar" className="grid size-9 shrink-0 place-items-center rounded-md bg-transparent text-muted hover:text-ink" onClick={() => ref.current?.close()}><X size={18} aria-hidden /></button>
-      </div>
+      className="modal-pop m-auto open:flex max-h-[min(720px,calc(100dvh-2rem))] w-[min(640px,calc(100%-2rem))] max-w-none flex-col overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink backdrop:bg-black/55">
+      <header className="grid gap-2 px-7 pt-6 pb-4 max-md:px-5">
+        <div className="flex items-center gap-4">
+          <h2 id="nova-conversa-t" className="m-0 flex-1 font-serif text-[30px] leading-9 font-bold">Iniciar conversa</h2>
+          <button type="button" className="h-9 w-14 rounded-md bg-transparent text-[11px] font-medium text-primary hover:bg-line/40" onClick={() => ref.current?.close()}>Fechar</button>
+        </div>
+        <p className="m-0 text-xs text-muted">Compartilhe uma dúvida ou uma ideia com a comunidade.</p>
+      </header>
       {guest ? (
-        <p className="m-0 text-sm">Entre na sua conta para conversar. <Link to="/entrar" className="link" onClick={() => ref.current?.close()}>Entrar</Link></p>
-      ) : !art ? (
-        <>
-          <input type="search" aria-label="Buscar artigo" placeholder="Buscar artigo por título, tema ou DOI" value={q} onChange={(e) => setQ(e.target.value)} className="input !min-h-11" />
-          <ul className="m-0 grid min-h-0 flex-1 list-none gap-2 overflow-y-auto p-0">
-            {found.isLoading ? <li><Loading lines={3} /></li> : !found.data?.items.length ? <li className="py-4 text-center text-sm text-muted">Nenhum artigo encontrado.</li> : found.data.items.map((a) => (
-              <li key={a.id}><button type="button" onClick={() => setArt(a)} className="grid w-full gap-0.5 rounded-lg border border-line bg-transparent p-3 text-left text-ink hover:border-primary">
-                <span className="text-[0.68rem] font-semibold tracking-wide text-primary uppercase">{a.topics[0]?.label ?? 'Artigo'}</span>
-                <span className="font-serif font-semibold">{a.headline}</span>
-              </button></li>
-            ))}
-          </ul>
-        </>
+        <p className="m-0 px-7 pb-6 text-sm">Entre na sua conta para conversar. <Link to="/entrar" className="link" onClick={() => ref.current?.close()}>Entrar</Link></p>
       ) : (
-        <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send.mutate(); }}>
-          <div className="rounded-lg bg-line/40 p-3">
-            <p className="m-0 text-[0.68rem] font-semibold tracking-wide text-primary uppercase">{art.topics[0]?.label ?? 'Artigo'}</p>
-            <p className="m-0 font-serif font-semibold">{art.headline}</p>
-            <button type="button" className="mt-1 bg-transparent p-0 text-xs font-semibold text-primary" onClick={() => setArt(null)}>Trocar artigo</button>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+          <div className="grid min-h-0 flex-1 gap-[18px] overflow-y-auto px-7 pt-1 pb-5 max-md:px-5">
+            <label className={label}>Título da conversa *
+              <input required minLength={5} maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Qual dúvida você quer discutir?" className={`${field} font-normal`} />
+            </label>
+            <label className={label}>Tópico *
+              <select required value={topic} onChange={(e) => setTopic(e.target.value)} className={`${field} font-normal ${topic ? '' : 'text-muted'}`}>
+                <option value="">Selecione uma área ou tema</option>
+                {areas.map((a) => <optgroup key={a.slug} label={a.label}><option value={a.slug}>{a.label}</option>{(topics.data ?? []).filter((t) => t.parentSlug === a.slug && t.enabled).map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}</optgroup>)}
+                <option value={PUBLIC_HEALTH_TOPIC.slug}>{PUBLIC_HEALTH_TOPIC.label}</option>
+              </select>
+            </label>
+            <label className={label}>Sua mensagem *
+              <textarea required minLength={10} maxLength={4000} rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder={'Compartilhe sua dúvida e o contexto.\nSe citar um resultado, inclua a fonte.'} className={`${field} h-[140px] resize-y py-3 font-normal`} />
+            </label>
+            <div className={label}>
+              <span id="ref-t">Publicação de referência · opcional</span>
+              {art ? (
+                <div className="flex items-start gap-3 rounded-md border border-line bg-line/30 p-3 font-normal">
+                  <span className="grid min-w-0 flex-1"><span className="text-[0.68rem] font-semibold tracking-wide text-primary uppercase">{art.topics[0]?.label ?? 'Artigo'}</span><span className="font-serif text-[15px] font-semibold">{art.headline}</span></span>
+                  <button type="button" className="bg-transparent text-xs font-semibold text-primary" onClick={() => { setArt(null); setQ(''); }}>Trocar</button>
+                </div>
+              ) : <>
+                <input type="search" aria-labelledby="ref-t" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busque no INDI ou cole um DOI / link" className={`${field} font-normal`} />
+                {badRef && <span className="text-[11px] font-normal text-danger">Cole o DOI (10.xxxx/...) ou um link que comece com https://.</span>}
+                {isRef(term) && <span className="text-[11px] font-normal text-muted">Referência colada. Ela aparece na conversa como link.</span>}
+                {found.data?.items.length ? (
+                  <ul className="m-0 grid list-none gap-1 rounded-md border border-line p-1">
+                    {found.data.items.map((a) => <li key={a.id}><button type="button" onClick={() => setArt(a)} className="grid w-full rounded-md bg-transparent p-2 text-left font-normal text-ink hover:bg-line/40"><span className="text-[0.65rem] font-semibold text-primary uppercase">{a.topics[0]?.label ?? 'Artigo'}</span><span className="text-sm">{a.headline}</span></button></li>)}
+                  </ul>
+                ) : term.length >= 3 && !isRef(term) && !found.isLoading && !badRef ? <span className="text-[11px] font-normal text-muted">Nenhum artigo do INDI com esse termo.</span> : null}
+              </>}
+            </div>
+            <p className="m-0 text-[11px] text-muted">Conversa pública. Não inclua dados que identifiquem pacientes.</p>
+            {send.isError && <p role="alert" className="m-0 text-sm text-danger">{(send.error as Error).message}</p>}
           </div>
-          <label className="grid gap-1 text-sm font-semibold">Seu comentário
-            <textarea required maxLength={2000} rows={5} value={body} onChange={(e) => setBody(e.target.value)} className="input font-normal" placeholder="Traga uma pergunta, cite a fonte e explique seu raciocínio. Não compartilhe dados de pacientes." />
-          </label>
-          {send.isError && <p role="alert" className="m-0 text-sm text-danger">{(send.error as Error).message}</p>}
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn btn-ghost" onClick={() => setArt(null)}>Voltar</button>
-            <button type="submit" className="btn btn-primary" disabled={send.isPending || !body.trim()}>Publicar conversa</button>
+          <div className="grid gap-4 px-7 pb-6 max-md:px-5">
+            <div className="h-px bg-line" />
+            <div className="flex justify-end gap-3">
+              <button type="button" className="h-11 w-[108px] rounded-md border border-line bg-transparent text-[13px] font-medium text-ink hover:bg-line/40" onClick={() => ref.current?.close()}>Cancelar</button>
+              <button type="submit" className="h-11 w-[172px] rounded-md bg-primary text-[13px] font-semibold text-on-primary disabled:opacity-60" disabled={send.isPending || badRef}>Publicar conversa</button>
+            </div>
           </div>
         </form>
       )}

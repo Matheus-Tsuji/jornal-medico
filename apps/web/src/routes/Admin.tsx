@@ -644,7 +644,7 @@ function ComentariosAdmin() {
             <li key={s(r.id)} className="flex gap-4 border-t border-line py-5">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold text-muted">{initials(s(r.author) || '?')}</span>
               <div className="grid min-w-0 flex-1 gap-1 text-sm">
-                <p className="m-0"><strong>{s(r.author) || 'Leitor'}</strong> <span className="text-muted">{ago(r.created_at as string)} · em <Link to={`/artigos/${s(r.article_slug)}`} className="text-muted">{s(r.article_title)}</Link></span></p>
+                <p className="m-0"><strong>{s(r.author) || 'Leitor'}</strong> <span className="text-muted">{ago(r.created_at as string)} · {r.article_slug ? <>em <Link to={`/artigos/${s(r.article_slug)}`} className="text-muted">{s(r.article_title)}</Link></> : s(r.article_title)}</span></p>
                 <p className="m-0">{s(r.body)}</p>
                 {r.hidden_reason ? <span className="w-fit rounded bg-[#EAE3D4] px-2 py-0.5 text-xs text-muted">{s(r.hidden_reason)}</span> : null}
               </div>

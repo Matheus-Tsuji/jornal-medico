@@ -4,7 +4,7 @@ import { requirePro } from '../modules/plan.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
-  adminCommentInput, articleImageInput, communityTabs, designLabels, ARTICLE_IMAGE_MAX_BYTES, commentInput, commentVoteInput, congressInput, signupProfileSchema, supportAttachmentInput,
+  adminCommentInput, articleImageInput, PUBLIC_HEALTH_TOPIC, threadInput, threadReplyInput, type CommunityThread, communityTabs, designLabels, ARTICLE_IMAGE_MAX_BYTES, commentInput, commentVoteInput, congressInput, signupProfileSchema, supportAttachmentInput,
   type CommentDto, type CommunityFeed, type CommunityPost, type CongressDto, type CongressPhase, type SignupProfile,
 } from '@jm/contracts';
 import { AppError, id, localDate, nowIso } from '../lib/util.ts';
@@ -57,6 +57,14 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   });
 
   // ---------- Comentários (respostas em um nível; útil / não útil) ----------
+  // Tópico de conversa: área/especialidade ativa ou "Saúde pública e regulação".
+  const topicOf = (slug: string) => {
+    if (slug === PUBLIC_HEALTH_TOPIC.slug) return { slug, label: PUBLIC_HEALTH_TOPIC.label };
+    const t = db.get<{ label: string }>('SELECT label FROM topics WHERE slug = ? AND enabled = 1', slug);
+    return { slug, label: t?.label ?? slug };
+  };
+  const validTopic = (slug: string) => slug === PUBLIC_HEALTH_TOPIC.slug || !!db.get('SELECT 1 FROM topics WHERE slug = ? AND enabled = 1', slug);
+
   type CRow = { id: string; parent_id: string | null; body: string; user_id: string | null; display_name: string | null; profile_public: number | null; avatar_updated_at: string | null; created_at: string; likes: number; dislikes: number; my_vote: number | null };
   const commentDto = (r: CRow, viewer?: string): CommentDto => {
     const pub = r.profile_public === 1;
@@ -109,44 +117,132 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const bySlug = new Map(cards(db, [...vis.values()], viewer).map((c) => [c.slug, c]));
     const prefs = new Set(viewer ? db.all<{ slug: string }>('SELECT t.slug FROM user_preferences p JOIN topics t ON t.id = p.topic_id WHERE p.user_id = ?', viewer).map((x) => x.slug) : []);
     const headlineOf = (raw: string | null) => { try { const h = raw ? (JSON.parse(raw) as { headline?: unknown }).headline : null; return typeof h === 'string' && h ? h : null; } catch { return null; } };
-    let posts = rows.filter((r) => bySlug.has(r.slug)).map((r) => {
-      const c = bySlug.get(r.slug)!;
+    const authorOf = (r: { user_id: string | null; display_name: string | null; profile_public: number | null; profile_details: string | null; avatar_updated_at: string | null }) => {
       const pub = r.profile_public === 1;
+      return { id: r.user_id, name: r.display_name ?? 'Leitor do Indi', headline: pub ? headlineOf(r.profile_details) : null, avatarUrl: pub && r.avatar_updated_at ? `/api/v1/users/${r.user_id}/avatar?v=${encodeURIComponent(r.avatar_updated_at)}` : null };
+    };
+    type Entry = { post: CommunityPost; slugs: string[]; topic: { slug: string; label: string } | null; href: string };
+    let posts: Entry[] = rows.filter((r) => bySlug.has(r.slug)).map((r) => {
+      const c = bySlug.get(r.slug)!;
       return {
         post: {
-          id: r.id, body: r.body, createdAt: r.created_at, replies: r.replies,
-          author: { id: r.user_id, name: r.display_name ?? 'Leitor do Indi', headline: pub ? headlineOf(r.profile_details) : null, avatarUrl: pub && r.avatar_updated_at ? `/api/v1/users/${r.user_id}/avatar?v=${encodeURIComponent(r.avatar_updated_at)}` : null },
+          id: r.id, kind: 'comment', title: null, topic: c.topics[0]?.label ?? null, body: r.body, createdAt: r.created_at, replies: r.replies, author: authorOf(r), ref: null,
           article: { slug: c.slug, headline: c.headline, topic: c.topics[0]?.label ?? null, design: designLabels[c.studyDesign] },
-        } satisfies CommunityPost,
-        card: c,
+        },
+        slugs: c.topics.map((t) => t.slug), topic: c.topics[0] ? { slug: c.topics[0].slug, label: c.topics[0].label } : null, href: `/artigos/${c.slug}#comentarios`,
       };
     });
+    // Conversas abertas pelo leitor (com ou sem publicação de referência).
+    type TRow = { id: string; title: string; topic: string; body: string; created_at: string; user_id: string | null; ref_text: string | null; article_id: string | null; display_name: string | null; profile_public: number | null; profile_details: string | null; avatar_updated_at: string | null; replies: number };
+    const trows = db.all<TRow>(`SELECT t.id, t.title, t.topic, t.body, t.created_at, t.user_id, t.ref_text, t.article_id, u.display_name, u.profile_public, u.profile_details, u.avatar_updated_at,
+        (SELECT COUNT(*) FROM community_replies r WHERE r.thread_id = t.id AND r.status = 'visible') AS replies
+      FROM community_threads t LEFT JOIN users u ON u.id = t.user_id WHERE t.status = 'visible' ORDER BY t.created_at DESC LIMIT 200`);
+    const tvis = visibleAnalysisIdsForArticles(db, [...new Set(trows.flatMap((r) => (r.article_id ? [r.article_id] : [])))]);
+    const tcards = new Map(cards(db, [...tvis.values()], viewer).map((c) => [c.id, c]));
+    for (const r of trows) {
+      const c = r.article_id ? tcards.get(r.article_id) : undefined;
+      const t = topicOf(r.topic);
+      posts.push({
+        post: {
+          id: r.id, kind: 'thread', title: r.title, topic: t.label, body: r.body, createdAt: r.created_at, replies: r.replies, author: authorOf(r), ref: r.ref_text,
+          article: c ? { slug: c.slug, headline: c.headline, topic: c.topics[0]?.label ?? null, design: designLabels[c.studyDesign] } : null,
+        },
+        slugs: [r.topic], topic: t, href: `/comunidade/conversas/${r.id}`,
+      });
+    }
+    posts.sort((x, y) => y.post.createdAt.localeCompare(x.post.createdAt));
     if (view) { // Seu espaço: conversas em que comentou ou respondeu, as que abriu, ou de quem segue. Sem login, nenhuma.
-      const ids = new Set(!viewer ? [] : db.all<{ id: string }>(
-        view === 'acompanhando' ? "SELECT DISTINCT COALESCE(parent_id, id) AS id FROM article_comments WHERE user_id = ? AND status = 'visible'"
-          : view === 'minhas' ? "SELECT id FROM article_comments WHERE user_id = ? AND parent_id IS NULL AND status = 'visible'"
-            : "SELECT c.id FROM article_comments c JOIN user_follows f ON f.followed_id = c.user_id WHERE f.follower_id = ? AND c.parent_id IS NULL AND c.status = 'visible'", viewer).map((x) => x.id));
+      const q = (sql: string) => (viewer ? db.all<{ id: string }>(sql, viewer).map((x) => x.id) : []);
+      const ids = new Set(view === 'acompanhando'
+        ? [...q("SELECT DISTINCT COALESCE(parent_id, id) AS id FROM article_comments WHERE user_id = ? AND status = 'visible'"), ...q("SELECT id FROM community_threads WHERE user_id = ?1 AND status = 'visible' UNION SELECT thread_id FROM community_replies WHERE user_id = ?1 AND status = 'visible'")]
+        : view === 'minhas' ? [...q("SELECT id FROM article_comments WHERE user_id = ? AND parent_id IS NULL AND status = 'visible'"), ...q("SELECT id FROM community_threads WHERE user_id = ? AND status = 'visible'")]
+          : [...q("SELECT c.id FROM article_comments c JOIN user_follows f ON f.followed_id = c.user_id WHERE f.follower_id = ? AND c.parent_id IS NULL AND c.status = 'visible'"), ...q("SELECT t.id FROM community_threads t JOIN user_follows f ON f.followed_id = t.user_id WHERE f.follower_id = ? AND t.status = 'visible'")]);
       posts = posts.filter((p) => ids.has(p.post.id));
     }
     if (tab === 'sem-resposta') posts = posts.filter((p) => p.post.replies === 0);
     if (topic) { // tópico e seus subtópicos (uma área inclui as especialidades dela)
-      const within = new Set(db.all<{ slug: string }>('SELECT slug FROM topics WHERE slug = ? OR parent_id = (SELECT id FROM topics WHERE slug = ?)', topic, topic).map((x) => x.slug));
-      posts = posts.filter((p) => p.card.topics.some((t) => within.has(t.slug)));
+      const within = new Set([topic, ...db.all<{ slug: string }>('SELECT slug FROM topics WHERE parent_id = (SELECT id FROM topics WHERE slug = ?)', topic).map((x) => x.slug)]);
+      posts = posts.filter((p) => p.slugs.some((s) => within.has(s)));
     }
-    if (tab === 'para-voce' && prefs.size) posts = [...posts].sort((a, b) => Number(b.card.topics.some((t) => prefs.has(t.slug))) - Number(a.card.topics.some((t) => prefs.has(t.slug))));
-    const topics = new Map<string, { slug: string; label: string; replies: number; articleSlug: string }>();
+    if (tab === 'para-voce' && prefs.size) posts = [...posts].sort((a, b) => Number(b.slugs.some((t) => prefs.has(t))) - Number(a.slugs.some((t) => prefs.has(t))));
+    const topics = new Map<string, { slug: string; label: string; replies: number; href: string }>();
     for (const p of posts) {
-      const t = p.card.topics[0];
-      if (!t) continue;
-      const cur = topics.get(t.slug) ?? { slug: t.slug, label: t.label, replies: 0, articleSlug: p.card.slug };
+      if (!p.topic) continue;
+      const cur = topics.get(p.topic.slug) ?? { ...p.topic, replies: 0, href: p.href };
       cur.replies += p.post.replies + 1;
-      topics.set(t.slug, cur);
+      topics.set(p.topic.slug, cur);
     }
     const participation = viewer ? {
-      following: db.get<{ n: number }>("SELECT COUNT(DISTINCT article_id) AS n FROM article_comments WHERE user_id = ? AND status = 'visible'", viewer)!.n,
-      replies: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM article_comments WHERE user_id = ? AND parent_id IS NOT NULL AND status = 'visible'", viewer)!.n,
+      following: db.get<{ n: number }>("SELECT COUNT(DISTINCT article_id) AS n FROM article_comments WHERE user_id = ? AND status = 'visible'", viewer)!.n
+        + db.get<{ n: number }>("SELECT COUNT(*) AS n FROM (SELECT id FROM community_threads WHERE user_id = ?1 AND status = 'visible' UNION SELECT thread_id FROM community_replies WHERE user_id = ?1 AND status = 'visible')", viewer)!.n,
+      replies: db.get<{ n: number }>("SELECT COUNT(*) AS n FROM article_comments WHERE user_id = ? AND parent_id IS NOT NULL AND status = 'visible'", viewer)!.n
+        + db.get<{ n: number }>("SELECT COUNT(*) AS n FROM community_replies WHERE user_id = ? AND status = 'visible'", viewer)!.n,
     } : null;
     return { items: posts.slice(0, 30).map((p) => p.post), inDiscussion: [...topics.values()].sort((a, b) => b.replies - a.replies).slice(0, 3), participation } satisfies CommunityFeed;
+  });
+
+  // ---------- Conversas abertas pelo leitor (Figma "Iniciar conversa") ----------
+  type ARow = { user_id: string | null; display_name: string | null; profile_public: number | null; avatar_updated_at: string | null };
+  const authorDto = (r: ARow) => {
+    const pub = r.profile_public === 1;
+    return { id: r.user_id, name: r.display_name ?? 'Leitor do Indi', headline: null, avatarUrl: pub && r.avatar_updated_at ? `/api/v1/users/${r.user_id}/avatar?v=${encodeURIComponent(r.avatar_updated_at)}` : null };
+  };
+  const commentLimit = (uid: string) => {
+    if (!takeSlot(db, `comment:${uid}`, cfg.NODE_ENV === 'test' ? 1000 : MAX_COMMENTS_PER_DAY, 86_400_000)) throw new AppError(429, 'rate_limited', 'Limite diário de mensagens atingido. Tente amanhã.');
+  };
+  app.post('/community/threads', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para conversar, entre com sua conta.');
+    const b = threadInput.parse(req.body);
+    if (!validTopic(b.topic)) throw new AppError(400, 'bad_topic', 'Escolha um tópico da lista.');
+    const aid = b.articleSlug ? visibleArticle(b.articleSlug) : null;
+    commentLimit(u.id);
+    const tid = id();
+    const now = nowIso();
+    db.run('INSERT INTO community_threads (id, user_id, title, topic, body, article_id, ref_text, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)', tid, u.id, b.title, b.topic, b.body, aid, aid ? null : (b.ref ?? null), now, now);
+    audit(db, u.id, 'thread.created', 'community_thread', tid);
+    return { id: tid };
+  });
+  app.get('/community/threads/:id', async (req) => {
+    const { id: tid } = idParam.parse(req.params);
+    const viewer = req.user?.id;
+    const t = db.get<ARow & { id: string; title: string; topic: string; body: string; created_at: string; article_id: string | null; ref_text: string | null }>(
+      "SELECT t.*, u.display_name, u.profile_public, u.avatar_updated_at FROM community_threads t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.status = 'visible'", tid);
+    if (!t) throw new AppError(404, 'not_found', 'Conversa não encontrada.');
+    const vis = t.article_id ? visibleAnalysisIdsForArticles(db, [t.article_id]) : new Map();
+    const card = vis.size ? cards(db, [...vis.values()], viewer ?? null)[0] : undefined;
+    const replies = db.all<ARow & { id: string; body: string; created_at: string }>(
+      "SELECT r.id, r.body, r.created_at, r.user_id, u.display_name, u.profile_public, u.avatar_updated_at FROM community_replies r LEFT JOIN users u ON u.id = r.user_id WHERE r.thread_id = ? AND r.status = 'visible' ORDER BY r.created_at LIMIT 500", tid);
+    return {
+      id: t.id, title: t.title, body: t.body, createdAt: t.created_at, mine: !!viewer && t.user_id === viewer, topic: topicOf(t.topic), author: authorDto(t),
+      article: card ? { slug: card.slug, headline: card.headline } : null, ref: t.ref_text,
+      replies: replies.map((r) => ({ id: r.id, body: r.body, createdAt: r.created_at, mine: !!viewer && r.user_id === viewer, author: authorDto(r) })),
+    } satisfies CommunityThread;
+  });
+  app.post('/community/threads/:id/replies', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest_needs_email', 'Para responder, entre com sua conta.');
+    const { id: tid } = idParam.parse(req.params);
+    const { body } = threadReplyInput.parse(req.body);
+    if (!db.get("SELECT 1 FROM community_threads WHERE id = ? AND status = 'visible'", tid)) throw new AppError(404, 'not_found', 'Conversa não encontrada.');
+    commentLimit(u.id);
+    const rid = id();
+    const now = nowIso();
+    db.run('INSERT INTO community_replies (id, thread_id, user_id, body, created_at, updated_at) VALUES (?,?,?,?,?,?)', rid, tid, u.id, body, now, now);
+    return { id: rid };
+  });
+  // O autor apaga a própria conversa (as respostas saem junto) ou a própria resposta.
+  app.delete('/community/threads/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: tid } = idParam.parse(req.params);
+    if (!db.run('DELETE FROM community_threads WHERE id = ? AND user_id = ?', tid, u.id).changes) throw new AppError(404, 'not_found', 'Conversa não encontrada.');
+    return { ok: true };
+  });
+  app.delete('/community/replies/:id', async (req) => {
+    const u = requireUser(req);
+    const { id: rid } = idParam.parse(req.params);
+    if (!db.run('DELETE FROM community_replies WHERE id = ? AND user_id = ?', rid, u.id).changes) throw new AppError(404, 'not_found', 'Resposta não encontrada.');
+    return { ok: true };
   });
 
   // Útil (+1), não útil (-1) ou tirar o voto (0). Um voto por leitor; não vale no próprio comentário.
@@ -175,20 +271,27 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     editor(req);
     const { status } = z.object({ status: z.enum(['visible', 'hidden']).optional() }).parse(req.query);
     return {
+      // Comentários de artigo, conversas abertas pelo leitor e respostas delas, numa fila só.
       items: db.all(
-        `SELECT c.id, c.body, c.status, c.hidden_reason, c.created_at, a.slug AS article_slug, a.original_title AS article_title, u.display_name AS author
-         FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
-         ${status ? 'WHERE c.status = ?' : ''} ORDER BY c.created_at DESC LIMIT 200`, ...(status ? [status] : []),
+        `SELECT * FROM (
+           SELECT c.id, c.body, c.status, c.hidden_reason, c.created_at, a.slug AS article_slug, a.original_title AS article_title, u.display_name AS author, 'comment' AS kind
+             FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
+           UNION ALL SELECT t.id, t.body, t.status, t.hidden_reason, t.created_at, NULL, 'Conversa: ' || t.title, u.display_name, 'thread'
+             FROM community_threads t LEFT JOIN users u ON u.id = t.user_id
+           UNION ALL SELECT r.id, r.body, r.status, r.hidden_reason, r.created_at, NULL, 'Resposta em: ' || t.title, u.display_name, 'reply'
+             FROM community_replies r JOIN community_threads t ON t.id = r.thread_id LEFT JOIN users u ON u.id = r.user_id
+         ) ${status ? 'WHERE status = ?' : ''} ORDER BY created_at DESC LIMIT 200`, ...(status ? [status] : []),
       ),
-      counts: Object.fromEntries(db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM article_comments GROUP BY status').map((r) => [r.status, r.n])),
+      counts: Object.fromEntries(db.all<{ status: string; n: number }>(`SELECT status, COUNT(*) AS n FROM (SELECT status FROM article_comments UNION ALL SELECT status FROM community_threads UNION ALL SELECT status FROM community_replies) GROUP BY status`).map((r) => [r.status, r.n])),
     };
   });
   app.patch('/admin/comments/:id', async (req) => {
     const u = editor(req);
     const { id: cid } = idParam.parse(req.params);
     const b = adminCommentInput.parse(req.body);
-    const r = db.run('UPDATE article_comments SET status = ?, hidden_reason = ?, updated_at = ? WHERE id = ?', b.status, b.status === 'hidden' ? (b.reason ?? null) : null, nowIso(), cid);
-    if (!r.changes) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
+    const args = [b.status, b.status === 'hidden' ? (b.reason ?? null) : null, nowIso(), cid] as const;
+    const r = ['article_comments', 'community_threads', 'community_replies'].reduce((n, tb) => n || db.run(`UPDATE ${tb} SET status = ?, hidden_reason = ?, updated_at = ? WHERE id = ?`, ...args).changes, 0);
+    if (!r) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
     audit(db, u.id, `comment.${b.status}`, 'comment', cid, { reason: b.reason ?? null });
     return { ok: true };
   });

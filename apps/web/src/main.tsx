@@ -34,6 +34,7 @@ import { ApiError } from './lib/api';
 import { Loading } from './components/ui';
 
 const Monitor = lazy(() => import('./routes/Monitor'));
+const Conversa = lazy(() => import('./routes/Conversa'));
 const Admin = lazy(() => import('./routes/Admin'));
 const Avaliacao = lazy(() => import('./routes/Avaliacao'));
 
@@ -77,6 +78,7 @@ const router = createBrowserRouter([
       { path: '/perfil/interesses', element: <InteressesCientificos /> },
       { path: '/perfil/:id', element: <PerfilPublico /> },
       { path: '/comunidade', element: <Comunidade /> },
+      { path: '/comunidade/conversas/:id', element: <Suspense fallback={<Loading />}><Conversa /></Suspense> },
       { path: '/perfis', element: <ListaPerfis /> },
       { path: '/salvos', element: <Salvos /> },
       { path: '/historico', element: <Historico /> },

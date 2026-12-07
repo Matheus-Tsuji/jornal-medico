@@ -610,17 +610,38 @@ export interface CommentDto {
   createdAt: string; mine: boolean; likes: number; dislikes: number; myVote: -1 | 0 | 1;
 }
 /** Comunidade (Figma 18 · Conversas em cartas): comentário principal com o artigo de contexto. */
+export interface CommunityAuthor { id: string | null; name: string; headline: string | null; avatarUrl: string | null }
+/** Carta da Comunidade: comentário principal de um artigo (kind 'comment') ou conversa aberta pelo leitor (kind 'thread'). */
 export interface CommunityPost {
-  id: string; body: string; createdAt: string; replies: number;
-  author: { id: string | null; name: string; headline: string | null; avatarUrl: string | null };
-  article: { slug: string; headline: string; topic: string | null; design: string };
+  id: string; kind: 'comment' | 'thread'; title: string | null; topic: string | null; body: string; createdAt: string; replies: number;
+  author: CommunityAuthor;
+  article: { slug: string; headline: string; topic: string | null; design: string } | null;
+  ref: string | null;
 }
 export interface CommunityFeed {
   items: CommunityPost[];
-  inDiscussion: { slug: string; label: string; replies: number; articleSlug: string }[];
+  inDiscussion: { slug: string; label: string; replies: number; href: string }[];
   participation: { following: number; replies: number } | null;
 }
 export const communityTabs = ['para-voce', 'recentes', 'sem-resposta'] as const;
+/** Tópico da Comunidade que não é área de artigo (Figma: "Saúde pública e regulação"). */
+export const PUBLIC_HEALTH_TOPIC = { slug: 'saude-publica-regulacao', label: 'Saúde pública e regulação' } as const;
+/** Referência colada pelo leitor: DOI ou link https. Só é exibida; o servidor nunca a busca. */
+export const communityRef = z.string().trim().max(300).refine((v) => /^10\.\d{4,9}\/\S+$/.test(v) || /^https:\/\/[^\s]+$/.test(v), 'Cole um DOI (10.xxxx/...) ou um link https.');
+export const threadInput = z.strictObject({
+  title: z.string().trim().min(5, 'Dê um título à conversa.').max(140, 'Use até 140 caracteres no título.'),
+  topic: z.string().min(1, 'Escolha um tópico.').max(80),
+  body: z.string().trim().min(10, 'Escreva a mensagem.').max(4000, 'Use até 4.000 caracteres.'),
+  articleSlug: z.string().max(200).nullable().optional(),
+  ref: communityRef.nullable().optional(),
+});
+export const threadReplyInput = z.strictObject({ body: z.string().trim().min(2, 'Escreva a resposta.').max(2000, 'Use até 2.000 caracteres.') });
+export interface CommunityThread {
+  id: string; title: string; body: string; createdAt: string; mine: boolean;
+  topic: { slug: string; label: string }; author: CommunityAuthor;
+  article: { slug: string; headline: string } | null; ref: string | null;
+  replies: { id: string; body: string; createdAt: string; mine: boolean; author: CommunityAuthor }[];
+}
 
 export const adminCommentInput = z.strictObject({ status: z.enum(['visible', 'hidden']), reason: z.string().trim().max(300).nullable().optional() });
 
