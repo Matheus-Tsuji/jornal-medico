@@ -124,4 +124,23 @@ describe('painel: montar edição e encaminhar', () => {
     expect(pub).toBeTruthy();
     if (pub) expect((await app.inject({ method: 'DELETE', url: `/api/v1/admin/library/${pub.article_id}/draft`, headers: H, cookies: ed })).statusCode).toBe(404);
   });
+  it('leitor denuncia conversa de outra pessoa; vai para Denunciados e sai quando a equipe decide', async () => {
+    const { app, db } = await setup();
+    const a = await login(app, db, 'autor-den@example.com');
+    const b = await login(app, db, 'leitor-den@example.com');
+    const ed = await login(app, db, 'ed-den@example.com');
+    db.run("UPDATE users SET role = 'editor' WHERE email = 'ed-den@example.com'");
+    const t = await app.inject({ method: 'POST', url: '/api/v1/community/threads', headers: H, cookies: a, payload: { title: 'Conversa DEMO fictícia', topic: 'saude-publica-regulacao', body: 'Texto fictício para testar denúncia.' } });
+    expect(t.statusCode).toBe(200);
+    const tid = t.json().id as string;
+    const report = (ck: Record<string, string>, reason = 'publicidade') => app.inject({ method: 'POST', url: '/api/v1/community/report', headers: H, cookies: ck, payload: { id: tid, reason } });
+    expect((await report(a)).statusCode).toBe(400); // o próprio conteúdo
+    expect((await report(b)).statusCode).toBe(200);
+    expect((await report(b, 'ofensa')).statusCode).toBe(200); // repetir só troca o motivo
+    const list = (await app.inject({ url: '/api/v1/admin/comments?status=reported', cookies: ed })).json();
+    expect(list.counts.reported).toBe(1);
+    expect(list.items[0]).toMatchObject({ id: tid, reports: 1, report_reasons: 'ofensa' });
+    await app.inject({ method: 'PATCH', url: `/api/v1/admin/comments/${tid}`, headers: H, cookies: ed, payload: { status: 'visible' } });
+    expect((await app.inject({ url: '/api/v1/admin/comments?status=reported', cookies: ed })).json().items).toHaveLength(0);
+  });
 });

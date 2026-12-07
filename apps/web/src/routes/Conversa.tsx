@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CommunityAuthor, CommunityThread } from '@jm/contracts';
 import { api, useMe } from '../lib/api';
 import { Loading } from '../components/ui';
+import { ReportButton } from '../components/ReportButton';
 
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const refHref = (r: string) => (r.startsWith('10.') ? `https://doi.org/${r}` : r);
@@ -47,6 +48,7 @@ export default function Conversa() {
         {t.article && <Link to={`/artigos/${t.article.slug}`} className="grid gap-0.5 rounded-md bg-line/40 p-3 text-ink no-underline"><span className="kicker text-[0.6rem] text-primary">Publicação de referência</span><span className="font-serif font-semibold">{t.article.headline}</span></Link>}
         {t.ref && <p className="m-0 text-sm"><span className="text-muted">Referência citada: </span><a href={refHref(t.ref)} target="_blank" rel="noopener noreferrer nofollow ugc" className="link break-all">{t.ref}</a></p>}
         {t.mine && <button type="button" className="justify-self-start bg-transparent p-0 text-xs text-muted hover:text-danger" onClick={() => { if (confirm('Apagar esta conversa e as respostas?')) delThread.mutate(); }}>Apagar conversa</button>}
+        {!t.mine && !guest && <ReportButton id={t.id} />}
       </article>
       <section aria-labelledby="respostas-t" className="grid gap-3">
         <h2 id="respostas-t" className="m-0 font-serif text-xl font-semibold">{t.replies.length} {t.replies.length === 1 ? 'resposta' : 'respostas'}</h2>
@@ -55,6 +57,7 @@ export default function Conversa() {
             <Author a={r.author} at={r.createdAt} />
             <p className="m-0 text-sm leading-relaxed whitespace-pre-wrap">{r.body}</p>
             {r.mine && <button type="button" className="justify-self-start bg-transparent p-0 text-xs text-muted hover:text-danger" onClick={() => delReply.mutate(r.id)}>Apagar</button>}
+            {!r.mine && !guest && <ReportButton id={r.id} />}
           </div>
         ))}
         {guest ? <p className="m-0 text-sm text-muted"><Link to="/entrar" className="link">Entre</Link> para responder.</p> : (

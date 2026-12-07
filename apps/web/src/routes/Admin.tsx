@@ -673,10 +673,12 @@ function Reports() {
             <td className="py-3"><select aria-label="Decisão" className="h-8 rounded-md border border-[#C8BEAA] bg-surface px-2 text-sm" value={s(r.status)} disabled={m.isPending} onChange={(e) => m.mutate({ id: s(r.id), st: e.target.value })}>{Object.entries(REP).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select></td>
           </tr>))}
           {!rows.length && <tr><td colSpan={5} className="py-12 text-center text-muted">Nenhum relato aqui.</td></tr>}</tbody></table>
-      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><span aria-hidden>ⓘ</span><div><strong>Denúncia de comentário ainda não existe</strong><p className="m-0 text-muted">Aqui entram os relatos de erro nos estudos. Leitores ainda não conseguem denunciar comentários; a moderação é feita em Comentários.</p></div></div>
+      <div className="flex gap-3 rounded-xl bg-[#EAE3D4] px-5 py-4 text-sm"><span aria-hidden>ⓘ</span><div><strong>Denúncias de comentário ficam em Comentários</strong><p className="m-0 text-muted">Aqui entram os relatos de erro nos estudos. Comentários, conversas e respostas denunciados pelos leitores aparecem na aba Denunciados de <Link to="/admin/comentarios">Comentários</Link>.</p></div></div>
     </div>
   );
 }
+
+const MOTIVO: Record<string, string> = { paciente: 'dado de paciente', publicidade: 'publicidade', ofensa: 'ofensa ou assédio', desinformacao: 'desinformação', outro: 'outro motivo' };
 
 function ComentariosAdmin() {
   const qc = useQueryClient();
@@ -687,14 +689,14 @@ function ComentariosAdmin() {
   const m = useMutation({ mutationFn: ({ id, st }: { id: string; st: string }) => api(`/admin/comments/${id}`, { method: 'PATCH', body: { status: st, reason: st === 'hidden' ? 'Moderação da equipe' : null } }),
     onSuccess: (_d, v) => { qc.invalidateQueries({ queryKey: ['admin'] }); const back = status; if (v.st !== back) toast(v.st === 'hidden' ? 'Comentário ocultado' : v.st === 'visible' ? 'Comentário publicado' : 'Comentário atualizado', { undo: () => m.mutate({ id: v.id, st: back }) }); },
     onError: (e) => toast(`Falha ao salvar. Nada foi perdido. ${(e as ApiError).message}`, { error: true }) });
-  const tabs: [string, string, number | null][] = [['waiting', 'Aguardando', null], ['visible', 'Publicados', q.data?.counts.visible ?? 0], ['hidden', 'Ocultos', q.data?.counts.hidden ?? 0], ['removed', 'Removidos', null]];
+  const tabs: [string, string, number | null][] = [['reported', 'Denunciados', q.data?.counts.reported ?? 0], ['visible', 'Publicados', q.data?.counts.visible ?? 0], ['hidden', 'Ocultos', q.data?.counts.hidden ?? 0], ['removed', 'Removidos', null]];
   const rows = [...(q.data?.items ?? [])].sort((a, b) => (order === 'new' ? -1 : 1) * String(a.created_at).localeCompare(String(b.created_at)));
   const ago = (iso: string) => { const h = Math.round((now - Date.parse(iso)) / 3_600_000); return h < 1 ? 'agora há pouco' : h < 48 ? `há ${h} h` : `há ${Math.round(h / 24)} dias`; };
   const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={status === k} type="button" disabled={n === null} title={n === null ? 'Os comentários entram publicados e a remoção definitiva ainda não existe no servidor' : undefined} onClick={() => setStatus(k)} className={`rounded-md px-3 py-1.5 text-sm ${status === k ? 'bg-surface font-semibold shadow-sm' : 'text-muted'} disabled:opacity-50`}>{l} <span className="text-muted">{n ?? 0}</span></button>)}</div>
+        <div role="tablist" className="flex gap-1 rounded-lg bg-[#EAE3D4] p-1">{tabs.map(([k, l, n]) => <button key={k} role="tab" aria-selected={status === k} type="button" disabled={n === null} title={n === null ? 'Remoção definitiva ainda não existe no servidor; use Ocultar' : undefined} onClick={() => setStatus(k)} className={`rounded-md px-3 py-1.5 text-sm ${status === k ? 'bg-surface font-semibold shadow-sm' : 'text-muted'} disabled:opacity-50`}>{l} <span className="text-muted">{n ?? 0}</span></button>)}</div>
         <select aria-label="Ordenar" className="h-9 rounded-lg border border-[#C8BEAA] bg-surface px-3 text-sm" value={order} onChange={(e) => setOrder(e.target.value as 'new' | 'old')}><option value="new">Ordenar: mais recentes</option><option value="old">Ordenar: mais antigos</option></select>
       </div>
       {q.isLoading ? <Loading /> : q.error ? <ErrorState error={q.error} /> : (
@@ -705,8 +707,10 @@ function ComentariosAdmin() {
               <div className="grid min-w-0 flex-1 gap-1 text-sm">
                 <p className="m-0"><strong>{s(r.author) || 'Leitor'}</strong> <span className="text-muted">{ago(r.created_at as string)} · {r.article_slug ? <>em <Link to={`/artigos/${s(r.article_slug)}`} className="text-muted">{s(r.article_title)}</Link></> : s(r.article_title)}</span></p>
                 <p className="m-0">{s(r.body)}</p>
+                {Number(r.reports) > 0 && <span className="w-fit rounded bg-[#F6EACD] px-2 py-0.5 text-xs font-medium text-[#7C4E06]">{Number(r.reports)} {Number(r.reports) === 1 ? 'denúncia' : 'denúncias'}: {s(r.report_reasons).split(',').map((k) => MOTIVO[k] ?? k).join(', ')}</span>}
                 {r.hidden_reason ? <span className="w-fit rounded bg-[#EAE3D4] px-2 py-0.5 text-xs text-muted">{s(r.hidden_reason)}</span> : null}
               </div>
+              {Number(r.reports) > 0 && r.status !== 'hidden' && <button type="button" className="btn btn-ghost h-9 shrink-0" disabled={m.isPending} onClick={() => m.mutate({ id: r.id as string, st: 'visible' })}>Manter</button>}
               <button type="button" className="btn btn-ghost h-9 shrink-0" disabled={m.isPending} onClick={() => m.mutate({ id: r.id as string, st: r.status === 'hidden' ? 'visible' : 'hidden' })}>{r.status === 'hidden' ? 'Publicar' : 'Ocultar'}</button>
             </li>
           ))}

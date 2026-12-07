@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CornerUpLeft, MoreHorizontal, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import type { CommentDto } from '@jm/contracts';
 import { api, useMe } from '../lib/api';
+import { ReportButton } from './ReportButton';
 
 const rtf = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
 /** "Há 2 h", "Ontem", "Há 3 dias"; acima de 30 dias, a data. */
@@ -104,6 +105,7 @@ function CommentCard({ c, replies, slug, canWrite }: { c: CommentDto; replies: C
             className={`comment-act ${x.myVote === 1 ? 'is-on' : ''}`}><ThumbsUp size={16} aria-hidden /><span className="tnum">{x.likes}</span></button>
           <button type="button" aria-pressed={x.myVote === -1} aria-label={`Não útil (${x.dislikes})`} disabled={!canVote || vote.isPending} onClick={() => press(-1)}
             className={`comment-act ${x.myVote === -1 ? 'is-on' : ''}`}><ThumbsDown size={16} aria-hidden /><span className="tnum">{x.dislikes}</span></button>
+          {canWrite && !x.mine && <span className="ml-auto order-last"><ReportButton id={x.id} /></span>}
           {!reply && canWrite && (
             <button type="button" aria-expanded={replying} onClick={() => setReplying((r) => !r)} className="comment-act ml-1 font-semibold !text-primary">
               <CornerUpLeft size={16} aria-hidden /> Responder

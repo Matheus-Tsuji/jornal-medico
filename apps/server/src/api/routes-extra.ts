@@ -267,22 +267,37 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     db.run('DELETE FROM article_comments WHERE id = ?', cid);
     return { ok: true };
   });
+  // Denúncia: qualquer leitor com conta denuncia conteúdo visível de outra pessoa; vai para a fila de Comentários.
+  app.post('/community/report', async (req) => {
+    const u = requireUser(req);
+    if (u.isGuest) throw new AppError(403, 'guest', 'Entre com seu e-mail para denunciar.');
+    const b = z.strictObject({ id: z.string().min(1).max(64), reason: z.enum(['paciente', 'publicidade', 'ofensa', 'desinformacao', 'outro']) }).parse(req.body);
+    const owner = ['article_comments', 'community_threads', 'community_replies'].map((t) => db.get<{ user_id: string }>(`SELECT user_id FROM ${t} WHERE id = ? AND status = 'visible'`, b.id)).find(Boolean);
+    if (!owner) throw new AppError(404, 'not_found', 'Conteúdo não encontrado.');
+    if (owner.user_id === u.id) throw new AppError(400, 'own_content', 'Não dá para denunciar o próprio conteúdo.');
+    if (!takeSlot(db, `report:${u.id}`, 20, 86_400_000)) throw new AppError(429, 'rate_limited', 'Limite diário de denúncias atingido.');
+    db.run('INSERT INTO content_reports (content_id, user_id, reason, created_at) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET reason = excluded.reason, resolved_at = NULL', b.id, u.id, b.reason, nowIso());
+    return { ok: true };
+  });
   app.get('/admin/comments', async (req) => {
     editor(req);
-    const { status } = z.object({ status: z.enum(['visible', 'hidden']).optional() }).parse(req.query);
+    const { status } = z.object({ status: z.enum(['visible', 'hidden', 'reported']).optional() }).parse(req.query);
+    const REP = `(SELECT COUNT(*) FROM content_reports cr WHERE cr.content_id = x.id AND cr.resolved_at IS NULL)`;
+    const REASONS = `(SELECT GROUP_CONCAT(DISTINCT cr.reason) FROM content_reports cr WHERE cr.content_id = x.id AND cr.resolved_at IS NULL)`;
     return {
       // Comentários de artigo, conversas abertas pelo leitor e respostas delas, numa fila só.
       items: db.all(
-        `SELECT * FROM (
+        `SELECT * FROM (SELECT x.*, ${REP} AS reports, ${REASONS} AS report_reasons FROM (
            SELECT c.id, c.body, c.status, c.hidden_reason, c.created_at, a.slug AS article_slug, a.original_title AS article_title, u.display_name AS author, 'comment' AS kind
              FROM article_comments c JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
            UNION ALL SELECT t.id, t.body, t.status, t.hidden_reason, t.created_at, NULL, 'Conversa: ' || t.title, u.display_name, 'thread'
              FROM community_threads t LEFT JOIN users u ON u.id = t.user_id
            UNION ALL SELECT r.id, r.body, r.status, r.hidden_reason, r.created_at, NULL, 'Resposta em: ' || t.title, u.display_name, 'reply'
              FROM community_replies r JOIN community_threads t ON t.id = r.thread_id LEFT JOIN users u ON u.id = r.user_id
-         ) ${status ? 'WHERE status = ?' : ''} ORDER BY created_at DESC LIMIT 200`, ...(status ? [status] : []),
+         ) x) y ${status === 'reported' ? 'WHERE reports > 0' : status ? 'WHERE status = ?' : ''} ORDER BY reports > 0 DESC, created_at DESC LIMIT 200`, ...(status && status !== 'reported' ? [status] : []),
       ),
-      counts: Object.fromEntries(db.all<{ status: string; n: number }>(`SELECT status, COUNT(*) AS n FROM (SELECT status FROM article_comments UNION ALL SELECT status FROM community_threads UNION ALL SELECT status FROM community_replies) GROUP BY status`).map((r) => [r.status, r.n])),
+      counts: { ...Object.fromEntries(db.all<{ status: string; n: number }>(`SELECT status, COUNT(*) AS n FROM (SELECT status FROM article_comments UNION ALL SELECT status FROM community_threads UNION ALL SELECT status FROM community_replies) GROUP BY status`).map((r) => [r.status, r.n])),
+        reported: db.get<{ n: number }>('SELECT COUNT(DISTINCT content_id) AS n FROM content_reports WHERE resolved_at IS NULL')!.n },
     };
   });
   app.patch('/admin/comments/:id', async (req) => {
@@ -292,6 +307,7 @@ export async function extraRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const args = [b.status, b.status === 'hidden' ? (b.reason ?? null) : null, nowIso(), cid] as const;
     const r = ['article_comments', 'community_threads', 'community_replies'].reduce((n, tb) => n || db.run(`UPDATE ${tb} SET status = ?, hidden_reason = ?, updated_at = ? WHERE id = ?`, ...args).changes, 0);
     if (!r) throw new AppError(404, 'not_found', 'Comentário não encontrado.');
+    db.run('UPDATE content_reports SET resolved_at = ? WHERE content_id = ? AND resolved_at IS NULL', nowIso(), cid);
     audit(db, u.id, `comment.${b.status}`, 'comment', cid, { reason: b.reason ?? null });
     return { ok: true };
   });
