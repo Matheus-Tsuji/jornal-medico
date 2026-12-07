@@ -388,6 +388,99 @@ export async function staffRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return { items, counts, areas };
   });
 
+  // Duplicar rascunho: copia a versão mais recente (texto, resultados e afirmações) para uma nova versão em revisão.
+  // A publicada continua no ar até o editor aprovar a nova (aí ela vira 'superseded' e gera aviso de correção).
+  app.post('/admin/library/:id/duplicate', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: articleId } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const last = db.get<Record<string, unknown> & { id: string; version: number }>('SELECT * FROM analyses WHERE article_id = ? ORDER BY version DESC LIMIT 1', articleId);
+    if (!last) throw new AppError(404, 'not_found', 'Este artigo ainda não tem análise para duplicar.');
+    if (db.get("SELECT 1 FROM analyses WHERE article_id = ? AND status IN ('in_review','blocked')", articleId)) throw new AppError(409, 'draft_exists', 'Já existe uma versão em revisão deste artigo. Revise ou rejeite essa antes.');
+    const nid = newId();
+    const copy = (table: string) => {
+      const cols = db.all<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name).filter((c) => c !== 'id' && c !== 'analysis_id');
+      db.run(`INSERT INTO ${table} (id, analysis_id, ${cols.join(', ')}) SELECT lower(hex(randomblob(16))), ?, ${cols.join(', ')} FROM ${table} WHERE analysis_id = ?`, nid, last.id);
+    };
+    db.tx(() => {
+      db.run("INSERT INTO analyses (id, article_id, version, model, prompt_version, language, input_scope, input_hash, status, payload, validation, editorial_priority, is_demo, created_at) SELECT ?, article_id, ?, model, prompt_version, language, input_scope, input_hash, 'in_review', payload, validation, editorial_priority, is_demo, ? FROM analyses WHERE id = ?",
+        nid, last.version + 1, nowIso(), last.id);
+      copy('evidence_results');
+      copy('claims');
+    });
+    audit(db, u.id, 'analysis.duplicated', 'analysis', nid, { from: last.id, version: last.version + 1 });
+    return { id: nid, version: last.version + 1 };
+  });
+  // Checklist da revisão: itens ativos com a marcação desta análise. Marcar/desmarcar fica salvo (não vale em versão publicada).
+  app.get('/admin/reviews/:id/checklist', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    const { id: aid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    return { items: db.all("SELECT c.id, c.label, CASE WHEN k.item_id IS NULL THEN 0 ELSE 1 END AS checked FROM review_checklist c LEFT JOIN review_checks k ON k.item_id = c.id AND k.analysis_id = ? WHERE c.active = 1 ORDER BY c.position", aid) };
+  });
+  app.put('/admin/reviews/:id/checklist/:item', async (req) => {
+    const u = requireRole(req, 'editor', 'admin');
+    const { id: aid, item } = z.object({ id: z.string().min(1).max(64), item: z.string().min(1).max(64) }).parse(req.params);
+    const { checked } = z.strictObject({ checked: z.boolean() }).parse(req.body);
+    const a = db.get<{ status: string }>('SELECT status FROM analyses WHERE id = ?', aid);
+    if (!a) throw new AppError(404, 'not_found', 'Análise não encontrada.');
+    if (!['in_review', 'blocked'].includes(a.status)) throw new AppError(409, 'not_in_review', 'O checklist só muda enquanto a análise está em revisão.');
+    if (!db.get('SELECT 1 FROM review_checklist WHERE id = ? AND active = 1', item)) throw new AppError(404, 'not_found', 'Item do checklist não encontrado.');
+    if (checked) db.run('INSERT OR IGNORE INTO review_checks (analysis_id, item_id, checked_by, checked_at) VALUES (?,?,?,?)', aid, item, u.id, nowIso());
+    else db.run('DELETE FROM review_checks WHERE analysis_id = ? AND item_id = ?', aid, item);
+    return { ok: true };
+  });
+  // Regras do checklist (administrador): lista completa, criar, renomear, ligar/desligar e mudar a ordem.
+  app.get('/admin/checklist', async (req) => {
+    requireRole(req, 'editor', 'admin');
+    return { items: db.all('SELECT id, label, position, active FROM review_checklist ORDER BY position') };
+  });
+  app.post('/admin/checklist', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { label } = z.strictObject({ label: z.string().trim().min(3).max(160) }).parse(req.body);
+    const cid = newId();
+    const pos = Number(db.get<{ p: number }>('SELECT COALESCE(MAX(position), 0) AS p FROM review_checklist')?.p ?? 0) + 1;
+    db.run('INSERT INTO review_checklist (id, label, position, created_at) VALUES (?,?,?,?)', cid, label, pos, nowIso());
+    audit(db, u.id, 'checklist.created', 'checklist', cid, { label });
+    return { id: cid };
+  });
+  app.patch('/admin/checklist/:id', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id: cid } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    const b = z.strictObject({ label: z.string().trim().min(3).max(160).optional(), active: z.boolean().optional(), move: z.enum(['up', 'down']).optional() }).parse(req.body);
+    const it = db.get<{ position: number }>('SELECT position FROM review_checklist WHERE id = ?', cid);
+    if (!it) throw new AppError(404, 'not_found', 'Item não encontrado.');
+    db.tx(() => {
+      if (b.label !== undefined) db.run('UPDATE review_checklist SET label = ? WHERE id = ?', b.label, cid);
+      if (b.active !== undefined) db.run('UPDATE review_checklist SET active = ? WHERE id = ?', Number(b.active), cid);
+      if (b.move) {
+        const other = db.get<{ id: string; position: number }>(`SELECT id, position FROM review_checklist WHERE position ${b.move === 'up' ? '<' : '>'} ? ORDER BY position ${b.move === 'up' ? 'DESC' : 'ASC'} LIMIT 1`, it.position);
+        if (other) { db.run('UPDATE review_checklist SET position = ? WHERE id = ?', other.position, cid); db.run('UPDATE review_checklist SET position = ? WHERE id = ?', it.position, other.id); }
+      }
+    });
+    audit(db, u.id, 'checklist.updated', 'checklist', cid, b);
+    return { ok: true };
+  });
+  // Campanhas = cupons de desconto (o checkout já aplica). Criar e encerrar/reativar; nada se apaga.
+  app.post('/admin/coupons', async (req) => {
+    const u = requireRole(req, 'admin');
+    const b = z.strictObject({
+      code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,20}$/, 'Use de 3 a 20 letras ou números, sem espaço.'),
+      discountCents: z.number().int().min(100).max(100_000),
+      duration: z.enum(['forever', 'once']),
+      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    }).parse(req.body);
+    if (db.get('SELECT 1 FROM coupons WHERE code = ?', b.code)) throw new AppError(409, 'exists', 'Já existe uma campanha com esse código.');
+    db.run('INSERT INTO coupons (code, discount_cents, duration, active, valid_until, created_at) VALUES (?,?,?,1,?,?)', b.code, b.discountCents, b.duration, b.validUntil ? `${b.validUntil}T23:59:59.999Z` : null, nowIso());
+    audit(db, u.id, 'coupon.created', 'coupon', b.code, { discountCents: b.discountCents, duration: b.duration });
+    return { code: b.code };
+  });
+  app.patch('/admin/coupons/:code', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { code } = z.object({ code: z.string().min(1).max(20) }).parse(req.params);
+    const { active } = z.strictObject({ active: z.boolean() }).parse(req.body);
+    if (!db.run('UPDATE coupons SET active = ? WHERE code = ?', Number(active), code).changes) throw new AppError(404, 'not_found', 'Campanha não encontrada.');
+    audit(db, u.id, active ? 'coupon.activated' : 'coupon.deactivated', 'coupon', code);
+    return { ok: true };
+  });
   // Quem pode receber uma análise encaminhada (editor também vê; não expõe e-mail além do nome de exibição).
   app.get('/admin/reviewers', async (req) => {
     requireRole(req, 'editor', 'admin');

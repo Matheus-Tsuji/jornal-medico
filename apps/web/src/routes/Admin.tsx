@@ -52,7 +52,6 @@ function Table({ rows, cols }: { rows: Row[]; cols: [string, string, ((r: Row) =
 
 type Check = 'ok' | 'diff' | 'none';
 const CHECK: Record<Check, [string, string]> = { ok: ['Confere', 'bg-success-soft text-success'], diff: ['Divergente', 'bg-primary-soft text-primary'], none: ['Não conferido', 'bg-[#EAE3D4] text-muted'] };
-const CHECKLIST = ['Números conferidos com a fonte', 'Desenho e população descritos sem exagero', 'Conclusão respeita o desfecho medido', 'Limitações citadas', 'Financiamento e conflitos informados', 'Referências existem na fonte', 'Imagens com licença compatível', 'Sem recomendação clínica individual'];
 const DECISIONS = [['approve', 'Aprovar', 'Publica esta versão da análise.'], ['request_changes', 'Solicitar correção', 'Volta para edição com os pontos marcados.'], ['reject', 'Rejeitar', 'Sai do fluxo. O artigo fica na biblioteca como rejeitado.'], ['block', 'Bloquear publicação', 'Ainda não implementado no servidor.']] as const;
 
 function ReviewDetail({ id }: { id: string }) {
@@ -64,7 +63,6 @@ function ReviewDetail({ id }: { id: string }) {
   const [marks, setMarks] = useState<Record<string, Check>>({});
   const [filter, setFilter] = useState<'all' | 'diff' | 'none'>('all');
   const [view, setView] = useState<'tabela' | 'texto'>('tabela');
-  const [checks, setChecks] = useState<boolean[]>(CHECKLIST.map(() => false));
   const [choice, setChoice] = useState<string>('');
   const [editing, setEditing] = useState(false);
   const decide = useMutation({
@@ -140,9 +138,7 @@ function ReviewDetail({ id }: { id: string }) {
       )}
       <div className="grid gap-8 lg:grid-cols-2">
         <section className="grid content-start gap-3">
-          <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Checklist obrigatório</h3><span className="text-xs text-muted">{checks.filter(Boolean).length} de {CHECKLIST.length} itens</span></div>
-          {CHECKLIST.map((c, i) => <label key={c} className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="accent-[#7A1E2C]" checked={checks[i]} onChange={() => setChecks(checks.map((v, j) => (j === i ? !v : v)))} />{c}</label>)}
-          <p className="m-0 text-xs text-muted">Os critérios definitivos da empresa ainda não foram definidos [PENDENTE]. A marcação não fica salva.</p>
+          <ReviewChecklist id={id} editable={reviewable} />
         </section>
         {reviewable ? (
           <form className="grid content-start gap-3" onSubmit={(e) => { e.preventDefault(); if (choice && choice !== 'block') decide.mutate(choice); }}>
@@ -169,6 +165,21 @@ function ReviewDetail({ id }: { id: string }) {
       </section>
     </div>
   );
+}
+
+// Checklist obrigatório: itens definidos em "Regras do checklist"; cada marcação fica salva na análise.
+function ReviewChecklist({ id, editable }: { id: string; editable: boolean }) {
+  const qc = useQueryClient();
+  const key = ['admin', 'checklist', id];
+  const r = useQuery({ queryKey: key, queryFn: () => api<{ items: { id: string; label: string; checked: number }[] }>(`/admin/reviews/${id}/checklist`) });
+  const m = useMutation({ mutationFn: ({ item, checked }: { item: string; checked: boolean }) => api(`/admin/reviews/${id}/checklist/${item}`, { method: 'PUT', body: { checked } }), onSuccess: () => qc.invalidateQueries({ queryKey: key }) });
+  const items = r.data?.items ?? [];
+  return <>
+    <div className="flex items-end justify-between border-b border-ink pb-2"><h3 className="m-0 font-serif text-[22px] font-semibold">Checklist obrigatório</h3><span className="text-xs text-muted">{items.filter((x) => x.checked).length} de {items.length} itens</span></div>
+    {items.map((c) => <label key={c.id} className="flex items-center gap-2.5 text-sm"><input type="checkbox" className="accent-[#7A1E2C]" disabled={!editable || m.isPending} checked={!!c.checked} onChange={(e) => m.mutate({ item: c.id, checked: e.target.checked })} />{c.label}</label>)}
+    {m.error && <p role="alert" className="m-0 text-xs text-danger">{(m.error as ApiError).message}</p>}
+    <p className="m-0 text-xs text-muted">A marcação fica salva. Os itens são definidos em “Regras do checklist”, na fila da revisão.</p>
+  </>;
 }
 
 // Encaminhar a análise em revisão para alguém da equipe, com um recado opcional.

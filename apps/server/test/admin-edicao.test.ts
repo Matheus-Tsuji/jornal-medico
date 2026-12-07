@@ -47,4 +47,39 @@ describe('painel: montar edição e encaminhar', () => {
     const q = (await app.inject({ url: '/api/v1/admin/review-queue?tab=pendentes', cookies: ed })).json();
     expect(q.items.find((r: { id: string }) => r.id === a!.id).reviewer).toBe('colega-enc@example.com');
   });
+  it('duplicar rascunho cria nova versão em revisão com resultados; checklist e campanhas', async () => {
+    const { app, db } = await setup();
+    const adm = await login(app, db, 'adm-dup@example.com');
+    db.run("UPDATE users SET role = 'admin' WHERE email = 'adm-dup@example.com'");
+    const base = db.get<{ id: string; article_id: string; version: number }>("SELECT id, article_id, version FROM analyses WHERE id IN (SELECT analysis_id FROM evidence_results) ORDER BY version DESC LIMIT 1")!;
+    db.run("UPDATE analyses SET status = 'rejected' WHERE article_id = ? AND status IN ('in_review','blocked')", base.article_id);
+    const last = db.get<{ id: string; version: number }>('SELECT id, version FROM analyses WHERE article_id = ? ORDER BY version DESC LIMIT 1', base.article_id)!;
+    const d = await app.inject({ method: 'POST', url: `/api/v1/admin/library/${base.article_id}/duplicate`, headers: H, cookies: adm });
+    expect(d.statusCode).toBe(200);
+    expect(d.json().version).toBe(last.version + 1);
+    const nv = db.get<{ status: string; payload: string }>('SELECT status, payload FROM analyses WHERE id = ?', d.json().id)!;
+    expect(nv.status).toBe('in_review');
+    expect(nv.payload).toBe(db.get<{ payload: string }>('SELECT payload FROM analyses WHERE id = ?', last.id)!.payload);
+    const n = (aid: string) => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM evidence_results WHERE analysis_id = ?', aid)!.n;
+    expect(n(d.json().id)).toBe(n(last.id));
+    expect((await app.inject({ method: 'POST', url: `/api/v1/admin/library/${base.article_id}/duplicate`, headers: H, cookies: adm })).statusCode).toBe(409);
+    // Checklist: marca na versão em revisão; regra nova aparece; desligada some.
+    const ck = (await app.inject({ url: `/api/v1/admin/reviews/${d.json().id}/checklist`, cookies: adm })).json().items;
+    expect(ck).toHaveLength(8);
+    expect((await app.inject({ method: 'PUT', url: `/api/v1/admin/reviews/${d.json().id}/checklist/${ck[0].id}`, headers: H, cookies: adm, payload: { checked: true } })).statusCode).toBe(200);
+    const nid = (await app.inject({ method: 'POST', url: '/api/v1/admin/checklist', headers: H, cookies: adm, payload: { label: 'Item de teste' } })).json().id;
+    await app.inject({ method: 'PATCH', url: `/api/v1/admin/checklist/${ck[1].id}`, headers: H, cookies: adm, payload: { active: false } });
+    const ck2 = (await app.inject({ url: `/api/v1/admin/reviews/${d.json().id}/checklist`, cookies: adm })).json().items;
+    expect(ck2.map((x: { id: string }) => x.id)).toContain(nid);
+    expect(ck2.map((x: { id: string }) => x.id)).not.toContain(ck[1].id);
+    expect(ck2.find((x: { id: string }) => x.id === ck[0].id).checked).toBe(1);
+    // Campanhas: cria cupom que o checkout aceita; código repetido e formato inválido são recusados; encerrar desliga.
+    const c = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/admin/coupons', headers: H, cookies: adm, payload });
+    expect((await c({ code: 'residencia', discountCents: 500, duration: 'once' })).statusCode).toBe(200);
+    expect((await c({ code: 'RESIDENCIA', discountCents: 500, duration: 'once' })).statusCode).toBe(409);
+    expect((await c({ code: 'com espaço', discountCents: 500, duration: 'once' })).statusCode).toBe(400);
+    expect(db.get<{ active: number }>("SELECT active FROM coupons WHERE code = 'RESIDENCIA'")!.active).toBe(1);
+    await app.inject({ method: 'PATCH', url: '/api/v1/admin/coupons/RESIDENCIA', headers: H, cookies: adm, payload: { active: false } });
+    expect(db.get<{ active: number }>("SELECT active FROM coupons WHERE code = 'RESIDENCIA'")!.active).toBe(0);
+  });
 });

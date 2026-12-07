@@ -1,7 +1,7 @@
 // Seção 02 — Editorial, copiada do Figma "Telas Jornal Médico (Copy Tsuji)", página Dashboard.
 // Layout fixo; só os dados mudam. Ação sem backend aparece desabilitada com o motivo, nunca finge que funcionou.
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type CongressDto } from '@jm/contracts';
@@ -215,6 +215,18 @@ function Select({ label, value, onChange, options }: { label: string; value: str
   );
 }
 
+// Nova versão em revisão a partir da mais recente; abre a revisão dela.
+function DuplicateAction({ id, className }: { id: string; className: string }) {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api<{ id: string }>(`/admin/library/${id}/duplicate`, { method: 'POST' }),
+    onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['admin'] }); void nav(`/admin/revisao/${r.id}`); },
+    onError: (e) => toast((e as Error).message, { error: true }),
+  });
+  return <button type="button" role="menuitem" className={`${className} bg-transparent`} disabled={m.isPending} onClick={() => m.mutate()}><Copy size={16} aria-hidden />Duplicar rascunho</button>;
+}
+
 function RowMenu({ a }: { a: Row }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -235,9 +247,9 @@ function RowMenu({ a }: { a: Row }) {
           <Link role="menuitem" to={`/admin/biblioteca/${a.id}`} className={item}><ArrowRight size={16} aria-hidden />Abrir</Link>
           <Link role="menuitem" to={`/artigos/${a.slug}`} className={item}><Eye size={16} aria-hidden />Ver como leitor</Link>
           {original ? <a role="menuitem" href={original} target="_blank" rel="noreferrer" className={item}><ExternalLink size={16} aria-hidden />Artigo original</a> : <span className={off}><ExternalLink size={16} aria-hidden />Artigo original</span>}
-          <span className={off} title={NOT_YET}><Copy size={16} aria-hidden />Duplicar rascunho</span>
-          <span className={off} title={NOT_YET}><History size={16} aria-hidden />Histórico de versões</span>
-          <span className={off} title={NOT_YET}><Columns2 size={16} aria-hidden />Comparar versões</span>
+          <DuplicateAction id={String(a.id)} className={item} />
+          <Link role="menuitem" to={`/admin/biblioteca/${a.id}?aba=versoes`} className={item}><History size={16} aria-hidden />Histórico de versões</Link>
+          <Link role="menuitem" to={`/admin/biblioteca/${a.id}?aba=versoes#comparar`} className={item}><Columns2 size={16} aria-hidden />Comparar versões</Link>
           <hr className="my-1.5 border-line" />
           <ArchiveAction id={String(a.id)} archived={!!a.archived_at} className={item} />
           <span className={off} title="Só rascunho nunca publicado"><Trash2 size={16} aria-hidden />Excluir · só rascunho nunca publicado</span>
@@ -257,7 +269,49 @@ const age = (iso: string, now: number) => { const h = Math.floor((now - Date.par
 const STATE: Record<string, [string, string]> = { blocked: ['Bloqueada', 'bg-primary-soft text-primary'], in_review: ['Em revisão', 'bg-[#F6EACD] text-[#7C4E06]'], published: ['Publicada', 'bg-success-soft text-success'], rejected: ['Rejeitada', 'bg-[#EAE3D4] text-muted'], superseded: ['Substituída', 'bg-[#EAE3D4] text-muted'], demo: ['Demonstração', 'bg-[#EAE3D4] text-muted'] };
 
 export function ReviewActions() {
-  return <button type="button" className="btn btn-ghost" disabled title={NOT_YET}><SlidersHorizontal size={16} aria-hidden /> Regras do checklist</button>;
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}><SlidersHorizontal size={16} aria-hidden /> Regras do checklist</button>
+    {open && <Drawer title="Regras do checklist" onClose={() => setOpen(false)}><ChecklistRules /></Drawer>}
+  </>;
+}
+// Itens que aparecem no checklist obrigatório de cada revisão. Só o administrador muda; desligar tira das próximas revisões.
+function ChecklistRules() {
+  const qc = useQueryClient();
+  const r = useQuery({ queryKey: ['admin', 'checklist'], queryFn: () => api<{ items: { id: string; label: string; position: number; active: number }[] }>('/admin/checklist') });
+  const [label, setLabel] = useState('');
+  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
+  const done = () => qc.invalidateQueries({ queryKey: ['admin'] });
+  const add = useMutation({ mutationFn: () => api('/admin/checklist', { method: 'POST', body: { label: label.trim() } }), onSuccess: () => { setLabel(''); void done(); } });
+  const patch = useMutation({ mutationFn: ({ id, ...body }: { id: string; label?: string; active?: boolean; move?: 'up' | 'down' }) => api(`/admin/checklist/${id}`, { method: 'PATCH', body }), onSuccess: () => { setEditing(null); void done(); } });
+  const err = (add.error ?? patch.error) as ApiError | null;
+  if (r.isLoading) return <Loading />;
+  const items = r.data?.items ?? [];
+  const ib = 'grid size-7 place-items-center rounded-md text-muted hover:bg-[#EAE3D4] disabled:opacity-30';
+  return (
+    <div className="grid gap-4">
+      <p className="m-0 text-sm text-muted">Cada revisão mostra os itens ligados. A marcação de cada item fica salva na análise.</p>
+      <ul className="m-0 grid list-none gap-2 p-0">
+        {items.map((it, i) => (
+          <li key={it.id} className={`flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 ${it.active ? '' : 'opacity-60'}`}>
+            <span className="grid"><button type="button" aria-label="Subir" className={ib} disabled={i === 0} onClick={() => patch.mutate({ id: it.id, move: 'up' })}><ChevronDown size={14} aria-hidden className="rotate-180" /></button><button type="button" aria-label="Descer" className={ib} disabled={i === items.length - 1} onClick={() => patch.mutate({ id: it.id, move: 'down' })}><ChevronDown size={14} aria-hidden /></button></span>
+            {editing?.id === it.id ? (
+              <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); patch.mutate({ id: it.id, label: editing.label }); }}>
+                <input className="input !min-h-9 flex-1" autoFocus value={editing.label} maxLength={160} onChange={(e) => setEditing({ id: it.id, label: e.target.value })} />
+                <button className="btn btn-primary !min-h-9 text-sm">Salvar</button>
+              </form>
+            ) : <button type="button" className="flex-1 bg-transparent text-left text-sm" onClick={() => setEditing({ id: it.id, label: it.label })}>{it.label}</button>}
+            <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" className="accent-[#7A1E2C]" checked={!!it.active} onChange={(e) => patch.mutate({ id: it.id, active: e.target.checked })} />ligado</label>
+          </li>
+        ))}
+      </ul>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (label.trim().length >= 3) add.mutate(); }}>
+        <input className="input !min-h-10 flex-1" placeholder="Novo item do checklist" maxLength={160} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <button className="btn btn-primary !min-h-10 text-sm" disabled={add.isPending || label.trim().length < 3}>Adicionar</button>
+      </form>
+      {err && <p role="alert" className="m-0 text-sm text-danger">{err.message}</p>}
+    </div>
+  );
 }
 
 export function ReviewQueue() {
@@ -569,7 +623,8 @@ const Card = ({ title, children, meta }: { title: string; children: React.ReactN
 const Nada = ({ children = 'Sem dados para este artigo.' }: { children?: React.ReactNode }) => <p className="m-0 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>;
 
 export function ArticleDetail({ id }: { id: string }) {
-  const [tab, setTab] = useState<(typeof ART_TABS)[number]>('Visão geral');
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState<(typeof ART_TABS)[number]>(sp.get('aba') === 'versoes' ? 'Versões' : 'Visão geral');
   const r = useQuery({ queryKey: ['admin', 'article', id], queryFn: () => api<ArticleDto>(`/admin/articles/${id}`) });
   if (r.isLoading) return <Loading />;
   if (r.error || !r.data) return <ErrorState error={r.error} />;
@@ -1145,6 +1200,38 @@ export function GeneralSettings() {
   );
 }
 
+// + Nova campanha: cria um cupom de desconto que o checkout já aceita.
+function NewCampaign() {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ code: '', reais: '10', duration: 'forever' as 'forever' | 'once', validUntil: '' });
+  const m = useMutation({
+    mutationFn: () => api('/admin/coupons', { method: 'POST', body: { code: f.code.trim().toUpperCase(), discountCents: Math.round(Number(f.reais.replace(',', '.')) * 100), duration: f.duration, validUntil: f.validUntil || null } }),
+    onSuccess: () => { setOpen(false); setF({ code: '', reais: '10', duration: 'forever', validUntil: '' }); toast('Campanha criada.'); void qc.invalidateQueries({ queryKey: ['admin'] }); },
+  });
+  return <>
+    <button type="button" className="btn btn-primary font-sans text-sm" onClick={() => setOpen(true)}>+ Nova campanha</button>
+    {open && <Drawer title="Nova campanha" onClose={() => setOpen(false)}>
+      <form className="grid gap-4 font-sans text-base font-normal" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <label className="grid gap-1 text-sm font-semibold">Código do cupom<input className="input !min-h-10 font-normal uppercase" required pattern="[A-Za-z0-9]{3,20}" maxLength={20} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="EX.: RESIDENCIA" /></label>
+        <label className="grid gap-1 text-sm font-semibold">Desconto por mês (R$)<input className="input !min-h-10 font-normal" required inputMode="decimal" value={f.reais} onChange={(e) => setF({ ...f, reais: e.target.value })} /></label>
+        <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm"><legend className="mb-1 font-semibold">Duração</legend>
+          <label className="flex items-center gap-2"><input type="radio" name="dur" className="accent-[#7A1E2C]" checked={f.duration === 'forever'} onChange={() => setF({ ...f, duration: 'forever' })} />Enquanto a assinatura durar</label>
+          <label className="flex items-center gap-2"><input type="radio" name="dur" className="accent-[#7A1E2C]" checked={f.duration === 'once'} onChange={() => setF({ ...f, duration: 'once' })} />Só na primeira cobrança</label>
+        </fieldset>
+        <label className="grid gap-1 text-sm font-semibold">Válida até (opcional)<input type="date" className="input !min-h-10 font-normal" value={f.validUntil} onChange={(e) => setF({ ...f, validUntil: e.target.value })} /></label>
+        {m.error && <p role="alert" className="m-0 text-sm text-danger">{(m.error as ApiError).message}</p>}
+        <button className="btn btn-primary justify-self-end" disabled={m.isPending}>Criar campanha</button>
+      </form>
+    </Drawer>}
+  </>;
+}
+function CouponToggle({ code, active }: { code: string; active: boolean }) {
+  const qc = useQueryClient();
+  const m = useMutation({ mutationFn: () => api(`/admin/coupons/${code}`, { method: 'PATCH', body: { active: !active } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }) });
+  return <button type="button" className="bg-transparent text-xs font-semibold text-primary" disabled={m.isPending} onClick={() => m.mutate()}>{active ? 'Encerrar' : 'Reativar'}</button>;
+}
+
 // ---------- 08 · Marketing (Figma 4544:8195) ----------
 export function Marketing() {
   const r = useQuery({ queryKey: ['admin', 'marketing'], queryFn: () => api<{ paid: number; origins: { source: string; n: number }[]; coupons: { code: string; active: number; valid_until: string | null; created_at: string; subs: number; activeSubs: number }[] }>('/admin/marketing') });
@@ -1162,9 +1249,9 @@ export function Marketing() {
           <Dl rows={[['Investimento em mídia', '[PENDENTE · informar no parâmetro]'], ['Assinaturas pagas', d.paid.toLocaleString('pt-BR')], ['Custo por assinante', 'não calculado sem investimento']]} />
           <p className="m-0 text-xs text-muted">Não estimamos gasto. O valor entra quando o marketing registrar o investimento real.</p></section>
       </div>
-      <section className="grid gap-3"><h3 className="m-0 flex items-center justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Campanhas<button type="button" className="btn btn-primary font-sans text-sm" disabled title="Criar campanha ainda não implementado. Cupons são criados em Planos e cupons">+ Nova campanha</button></h3>
+      <section className="grid gap-3"><h3 className="m-0 flex items-center justify-between border-b border-ink pb-2 font-serif text-[22px] font-semibold">Campanhas<NewCampaign /></h3>
         {d.coupons.length === 0 ? <Nada>Nenhum cupom criado.</Nada> : <table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted">{['Campanha', 'Canal', 'Período', 'Assinaturas', 'Ativas', 'Estado'].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
-          <tbody>{d.coupons.map((c) => { const [e, cls] = estado(c); return <tr key={c.code} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{c.code}</strong><span className="text-xs text-muted">cupom {c.code}</span></td><td className="py-3 pr-4 text-muted">—</td><td className="py-3 pr-4">{fmtDateTime(c.created_at).split(' ')[0]}{c.valid_until ? ` – ${fmtDateTime(c.valid_until).split(' ')[0]}` : ''}</td><td className="py-3 pr-4 tabular-nums">{c.subs}</td><td className="py-3 pr-4 tabular-nums">{c.activeSubs}</td><td className="py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${cls}`}>{e}</span></td></tr>; })}</tbody></table>}
+          <tbody>{d.coupons.map((c) => { const [e, cls] = estado(c); return <tr key={c.code} className="border-b border-line"><td className="py-3 pr-4"><strong className="block">{c.code}</strong><span className="text-xs text-muted">cupom {c.code}</span></td><td className="py-3 pr-4 text-muted">—</td><td className="py-3 pr-4">{fmtDateTime(c.created_at).split(' ')[0]}{c.valid_until ? ` – ${fmtDateTime(c.valid_until).split(' ')[0]}` : ''}</td><td className="py-3 pr-4 tabular-nums">{c.subs}</td><td className="py-3 pr-4 tabular-nums">{c.activeSubs}</td><td className="py-3"><span className="flex items-center gap-3"><span className={`rounded-full px-2 py-0.5 text-xs ${cls}`}>{e}</span><CouponToggle code={c.code} active={!!c.active} /></span></td></tr>; })}</tbody></table>}
       </section>
     </div>
   );
