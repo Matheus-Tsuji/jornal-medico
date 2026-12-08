@@ -6,11 +6,15 @@ import { json } from '../db/index.ts';
 import { safeFetch, type FetchLike } from '../lib/net.ts';
 import { nowIso, sha256 } from '../lib/util.ts';
 
-const journals = [
+const journals: { id: string; name: string; issn: string; field?: 'odontologia' }[] = [
   { id: 'nejm', name: 'New England Journal of Medicine', issn: '0028-4793' },
   { id: 'jama', name: 'JAMA', issn: '0098-7484' },
   { id: 'lancet', name: 'The Lancet', issn: '0140-6736' },
   { id: 'bmj', name: 'The BMJ', issn: '1756-1833' },
+  { id: 'jdr', name: 'Journal of Dental Research', issn: '0022-0345', field: 'odontologia' },
+  { id: 'bor', name: 'Brazilian Oral Research', issn: '1806-8324', field: 'odontologia' },
+  { id: 'jdent', name: 'Journal of Dentistry', issn: '0300-5712', field: 'odontologia' },
+  { id: 'jada', name: 'The Journal of the American Dental Association', issn: '0002-8177', field: 'odontologia' },
 ];
 type Source = Omit<MonitorSource, 'lastSuccessAt' | 'error'>;
 const monitorSources: Source[] = [
@@ -22,7 +26,9 @@ const monitorSources: Source[] = [
   { id: 'planalto', name: 'Planalto — legislação federal', kind: 'regulation', url: 'https://www.planalto.gov.br/', mode: 'reference', scope: 'Leis e decretos federais. Consulta oficial e cadastro editorial.' },
   { id: 'senado', name: 'Senado Federal', kind: 'regulation', url: 'https://www25.senado.leg.br/web/atividade/materias', mode: 'reference', scope: 'Propostas e tramitação no Senado. Consulta oficial e cadastro editorial.' },
   { id: 'anvisa', name: 'Anvisa', kind: 'regulation', url: 'https://www.gov.br/anvisa/pt-br/assuntos/regulamentacao/legislacao', mode: 'reference', scope: 'Regulação sanitária e tecnologias em saúde. Consulta oficial e cadastro editorial.' },
-  ...journals.map((j): Source => ({ id: j.id, name: j.name, kind: 'publication', url: `https://api.crossref.org/journals/${j.issn}/works`, mode: 'automatic', scope: '30 registros recentes via Crossref. Metadados bibliográficos, sem texto integral nem análise; podem incluir editoriais e cartas.' })),
+  { id: 'camara-odonto', name: 'Câmara dos Deputados — Odontologia e saúde bucal', kind: 'regulation', field: 'odontologia', url: 'https://dadosabertos.camara.leg.br/', mode: 'automatic', scope: 'Proposições mais recentes que citam odontologia, saúde bucal ou cirurgião-dentista na busca da Câmara. Situação atual deve ser conferida na ficha oficial.' },
+  { id: 'cfo', name: 'Conselho Federal de Odontologia', kind: 'regulation', field: 'odontologia', url: 'https://website.cfo.org.br/codigos/', mode: 'reference', scope: 'Código de Ética Odontológica e resoluções do CFO. Consulta oficial e cadastro editorial; coleta automática ainda não disponível.' },
+  ...journals.map((j): Source => ({ id: j.id, name: j.name, kind: 'publication', field: j.field, url: `https://api.crossref.org/journals/${j.issn}/works`, mode: 'automatic', scope: '30 registros recentes via Crossref. Metadados bibliográficos, sem texto integral nem análise; podem incluir editoriais e cartas.' })),
 ];
 export const automaticSources = monitorSources.filter((s) => s.mode === 'automatic').map((s) => s.id);
 
@@ -37,13 +43,17 @@ const crossrefSchema = z.object({ message: z.object({ items: z.array(z.object({
 })) }) });
 
 export async function fetchMonitor(source: string, f: FetchLike = fetch): Promise<MonitoredDocument[]> {
-  if (source === 'camara') {
-    const u = 'https://dadosabertos.camara.leg.br/api/v2/proposicoes?codTema=56&itens=100&ordem=DESC&ordenarPor=id';
-    const res = await safeFetch(u, { headers: { Accept: 'application/json' } }, f);
-    if (!res.ok) throw new Error(`Câmara: HTTP ${res.status}`);
-    const data = camaraSchema.parse(await res.json());
-    return data.dados.map((r) => ({
-      id: `camara:${r.id}`, source, kind: 'regulation', title: `${r.siglaTipo} ${r.numero}/${r.ano}`,
+  if (source === 'camara' || source === 'camara-odonto') {
+    // Odontologia: a Câmara não tem tema próprio; busca por palavra-chave e junta sem repetir.
+    const queries = source === 'camara' ? ['codTema=56'] : ['odontologia', 'saude%20bucal', 'cirurgiao-dentista'].map((k) => `keywords=${k}`);
+    const dados = new Map<number, z.infer<typeof camaraSchema>['dados'][number]>();
+    for (const qs of queries) {
+      const res = await safeFetch(`https://dadosabertos.camara.leg.br/api/v2/proposicoes?${qs}&itens=100&ordem=DESC&ordenarPor=id`, { headers: { Accept: 'application/json' } }, f);
+      if (!res.ok) throw new Error(`Câmara: HTTP ${res.status}`);
+      for (const r of camaraSchema.parse(await res.json()).dados) dados.set(r.id, r);
+    }
+    return [...dados.values()].map((r) => ({
+      id: `${source}:${r.id}`, source, kind: 'regulation', title: `${r.siglaTipo} ${r.numero}/${r.ano}`,
       identifier: `${r.siglaTipo} ${r.numero}/${r.ano}`, description: r.ementa,
       date: r.dataApresentacao?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null, dateLabel: 'Apresentação',
       url: `https://www.camara.leg.br/propostas-legislativas/${r.id}`,
@@ -97,14 +107,14 @@ export function listMonitor(db: Db, kind: MonitoredDocument['kind']): MonitorDto
 }
 
 export const officialInput = z.strictObject({
-  source: z.enum(['ms', 'digital', 'conitec', 'dou', 'planalto', 'senado', 'anvisa']),
+  source: z.enum(['ms', 'digital', 'conitec', 'dou', 'planalto', 'senado', 'anvisa', 'cfo']),
   title: z.string().trim().min(5).max(500), identifier: z.string().trim().min(2).max(150),
   description: z.string().trim().min(10).max(6000),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s).nullable(),
   url: z.string().url().max(2000), confirmedVerbatim: z.literal(true),
 }).superRefine((r, ctx) => {
   const u = new URL(r.url);
-  const hosts: Record<string, string[]> = { ms: ['www.gov.br', 'bvsms.saude.gov.br', 'saudelegis.saude.gov.br'], digital: ['www.gov.br'], conitec: ['www.gov.br'], dou: ['www.in.gov.br', 'in.gov.br'], planalto: ['www.planalto.gov.br', 'planalto.gov.br'], senado: ['www25.senado.leg.br', 'www12.senado.leg.br', 'legis.senado.leg.br'], anvisa: ['www.gov.br', 'anvisalegis.datalegis.net'] };
+  const hosts: Record<string, string[]> = { ms: ['www.gov.br', 'bvsms.saude.gov.br', 'saudelegis.saude.gov.br'], digital: ['www.gov.br'], conitec: ['www.gov.br'], dou: ['www.in.gov.br', 'in.gov.br'], planalto: ['www.planalto.gov.br', 'planalto.gov.br'], senado: ['www25.senado.leg.br', 'www12.senado.leg.br', 'legis.senado.leg.br'], anvisa: ['www.gov.br', 'anvisalegis.datalegis.net'], cfo: ['website.cfo.org.br', 'sistemas.cfo.org.br'] };
   const root = r.source === 'conitec' ? '/conitec/' : r.source === 'anvisa' ? '/anvisa/' : '/saude/';
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443') || !hosts[r.source]!.includes(u.hostname) || (u.hostname === 'www.gov.br' && !u.pathname.startsWith(root))) {
     ctx.addIssue({ code: 'custom', message: 'Use um link HTTPS do órgão oficial selecionado.', path: ['url'] });

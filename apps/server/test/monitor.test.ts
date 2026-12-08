@@ -70,7 +70,7 @@ describe('documentos oficiais e publicações', () => {
     const { db, cfg } = await setup();
     schedule(db, cfg);
     schedule(db, cfg);
-    expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE type='monitor'")!.n).toBe(5);
+    expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE type='monitor'")!.n).toBe(10);
     expect(enqueue(db, 'monitor', 'manual-test', { source: 'camara' }).created).toBe(true);
   });
 });

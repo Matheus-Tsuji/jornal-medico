@@ -459,6 +459,8 @@ export interface MonitoredDocument {
 export interface MonitorSource {
   id: string; name: string; kind: 'regulation' | 'publication';
   url: string; mode: 'automatic' | 'reference'; scope: string;
+  /** Campo da fonte; ausente = Medicina/saúde em geral. */
+  field?: 'odontologia';
   lastSuccessAt: string | null; error: string | null;
 }
 export interface MonitorDto { items: MonitoredDocument[]; sources: MonitorSource[] }

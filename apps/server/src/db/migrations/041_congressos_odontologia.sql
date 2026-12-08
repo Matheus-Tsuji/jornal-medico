@@ -1,0 +1,9 @@
+-- Congressos de Odontologia (campo Odontologia da agenda). Datas e locais conferidos em 2026-12-08 no site oficial
+-- de cada evento (source). O 44º CIOSP teve a data conferida no site da APCD, organizadora. Nada estimado.
+INSERT OR IGNORE INTO congresses (id, name, area, starts_on, ends_on, location, site_url, source, created_at, updated_at) VALUES
+  ('cg-ciosp-2027', '44º CIOSP — Congresso Internacional de Odontologia de São Paulo', 'Odontologia', '2027-01-27', '2027-01-30', 'São Paulo (SP) · Expo Center Norte', 'https://www.ciosp.com.br/', 'ciosp.com.br', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+  ('cg-endofoco-2027', 'XI Congresso Internacional Endodontia em Foco', 'Odontologia · Endodontia', '2027-04-08', '2027-04-10', 'Rio de Janeiro (RJ)', 'https://www.endodontiaemfoco.com/', 'endodontiaemfoco.com', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+  ('cg-cioce-2027', 'IX CIOCE — Congresso Internacional de Odontologia do Ceará', 'Odontologia', '2027-04-17', '2027-04-20', 'Fortaleza (CE) · Centro de Eventos do Ceará', 'https://cioce.com.br/', 'cioce.com.br', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+  ('cg-coi-2027', 'COI — Congresso de Odontologia do Interior', 'Odontologia', '2027-06-03', '2027-06-04', 'Ribeirão Preto (SP) · AORP', 'https://www.coi.aorp.org.br/', 'coi.aorp.org.br', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+  ('cg-sbpqo-2027', '44ª Reunião Anual da SBPqO', 'Odontologia · Pesquisa', '2027-09-08', '2027-09-11', 'São Paulo (SP) · Centro de Convenções Rebouças', 'https://sbpqo.org.br/', 'sbpqo.org.br', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z'),
+  ('cg-abor-2027', '15º Congresso Internacional de Ortodontia da ABOR', 'Odontologia · Ortodontia', '2027-10-13', '2027-10-16', 'Goiânia (GO) · Centro de Convenções de Goiânia', 'https://congresso.abor.org.br/', 'congresso.abor.org.br', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z');
