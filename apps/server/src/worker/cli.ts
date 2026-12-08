@@ -2,13 +2,10 @@
 import { loadConfig } from '../config.ts';
 import { openDb } from '../db/index.ts';
 import { localDate } from '../lib/util.ts';
-import { PROMPT_VERSION, analyzeArticle, buildDocument } from '../ai/analysis.ts';
-import { validateAnalysis } from '../ai/validator.ts';
-import { resultRow } from '../modules/content.ts';
-import { claimsOf } from '../modules/analyses.ts';
+import { PROMPT_VERSION, analyzeArticle } from '../ai/analysis.ts';
 import { json } from '../db/index.ts';
 import type { AiAnalysis } from '@jm/contracts';
-import { composeEdition } from '../modules/editorial.ts';
+import { composeEdition, revalidateStored } from '../modules/editorial.ts';
 import { defaultDeps, runCycle, schedule, workOnce } from './runner.ts';
 import { enqueue, requeue } from '../modules/jobs.ts';
 import { automaticSources, importOfficialBatch, syncMonitor } from '../modules/monitor.ts';
@@ -80,21 +77,12 @@ switch (cmd) {
   }
   case 'revalidate': {
     // Reaplica o validador atual às análises pendentes (sem chamar a IA). Útil quando o validador melhora.
-    const rows = db.all<{ id: string; payload: string; article_id: string }>("SELECT id, payload, article_id FROM analyses WHERE status IN ('in_review','blocked') AND is_demo = 0");
+    const rows = db.all<{ id: string; payload: string }>("SELECT id, payload FROM analyses WHERE status IN ('in_review','blocked') AND is_demo = 0");
     let changed = 0;
     for (const r of rows) {
-      const art = db.get<{ original_title: string; journal: string | null; publication_types: string; pub_date: string | null }>(
-        'SELECT ar.original_title, j.title AS journal, ar.publication_types, ar.pub_date FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id WHERE ar.id = ?', r.article_id)!;
-      const abs = db.get<{ abstract_text: string | null }>('SELECT abstract_text FROM article_sources WHERE article_id = ? ORDER BY retrieved_at DESC LIMIT 1', r.article_id)?.abstract_text;
-      if (!abs) continue;
+      const rep = revalidateStored(db, r.id);
+      if (rep.errors.some((e) => e.startsWith('Sem abstract'))) continue;
       const p = json<AiAnalysis>(r.payload, {} as AiAnalysis);
-      const full: AiAnalysis = {
-        ...p,
-        reviewFlags: p.reviewFlags.filter((f) => f !== 'numeric_uncertainty' && f !== 'possible_prompt_injection'),
-        results: db.all('SELECT * FROM evidence_results WHERE analysis_id = ? ORDER BY ord', r.id).map(resultRow),
-        claims: claimsOf(db, r.id),
-      };
-      const rep = validateAnalysis(full, buildDocument(art, abs), p.inputScope);
       db.run('UPDATE analyses SET validation = ?, payload = ? WHERE id = ?', JSON.stringify([...rep.errors, ...rep.warnings]), JSON.stringify({ ...p, reviewFlags: rep.flags }), r.id);
       changed++;
     }

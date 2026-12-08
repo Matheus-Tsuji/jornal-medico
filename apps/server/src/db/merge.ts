@@ -11,6 +11,7 @@
 //   porque os ids deles são gerados em cada banco;
 // - repetir a fusão não muda nada (idempotente).
 import type { Db, Params, Row } from './index.ts';
+import { revalidateStored } from '../modules/editorial.ts';
 
 const BATCH = 50;
 const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
@@ -18,6 +19,8 @@ const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
 export interface MergeResult {
   articles: number; articlesUpdated: number; articleSources: number; analyses: number; superseded: number;
   documents: number; skipped: string[];
+  /** Rascunhos que chegaram 'em revisão' mas reprovaram no validador do destino: entram bloqueados. */
+  revalidatedBlocked: number;
 }
 
 function insertIgnore(dst: Db, table: string, rows: Row[]): number {
@@ -60,7 +63,7 @@ export function syncTopics(src: Db, dst: Db, dstTopics: Map<string, string>): nu
 }
 
 export function mergeContent(src: Db, dst: Db): MergeResult {
-  const res: MergeResult = { articles: 0, articlesUpdated: 0, articleSources: 0, analyses: 0, superseded: 0, documents: 0, skipped: [] };
+  const res: MergeResult = { articles: 0, articlesUpdated: 0, articleSources: 0, analyses: 0, superseded: 0, documents: 0, skipped: [], revalidatedBlocked: 0 };
 
   // ---- Leitura do destino e mapas de ids (tudo em memória: poucas idas e voltas na rede) ----
   const bySlug = (table: 'topics' | 'sources') => new Map(dst.all<{ id: string; slug: string }>(`SELECT id, slug FROM ${table}`).map((r) => [r.slug, r.id]));
@@ -178,6 +181,16 @@ export function mergeContent(src: Db, dst: Db): MergeResult {
     res.analyses = insertIgnore(dst, 'analyses', newAnalyses);
     insertIgnore(dst, 'evidence_results', childRows('evidence_results'));
     insertIgnore(dst, 'claims', childRows('claims'));
+    // O status vindo da vitrine não é prova (o arquivo é escrito fora do servidor): todo rascunho importado 'em revisão'
+    // é revalidado aqui, contra o abstract que ficou no banco de produção. Reprovou → entra bloqueado, com o motivo.
+    for (const an of newAnalyses) {
+      if (an.status !== 'in_review') continue;
+      const rep = revalidateStored(dst, an.id as string);
+      if (!rep.errors.length) continue;
+      dst.run("UPDATE analyses SET status = 'blocked', validation = ? WHERE id = ? AND status = 'in_review'",
+        JSON.stringify(rep.errors.map((e) => `Revalidação na fusão: ${e}`)), an.id as string);
+      res.revalidatedBlocked++;
+    }
     insertIgnore(dst, 'journal_classifications', classifications);
     insertIgnore(dst, 'article_corrections', corrections);
     for (let i = 0; i < docs.length; i += BATCH) {

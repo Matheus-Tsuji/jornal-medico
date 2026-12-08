@@ -7,7 +7,8 @@ import { audit } from './audit.ts';
 import { rankBest } from './grade.ts';
 import { resultRow } from './content.ts';
 import { buildDocument } from '../ai/analysis.ts';
-import { validateEditorial } from '../ai/validator.ts';
+import { type ValidationReport, validateAnalysis, validateEditorial } from '../ai/validator.ts';
+import { claimsOf } from './analyses.ts';
 
 export function reviewQueue(db: Db, status?: string) {
   const statuses = status ? [status] : ['in_review', 'blocked'];
@@ -41,6 +42,31 @@ export function reviewDetail(db: Db, analysisId: string) {
   };
 }
 
+/** Reaplica o validador determinístico à análise GRAVADA (payload + resultados + afirmações) contra o abstract do
+ *  artigo. O status gravado não é prova: a análise pode ter chegado pela fusão da vitrine ou sido alterada no banco.
+ *  Sem abstract não há o que conferir: devolve um erro, nunca "aprovado por omissão". */
+export function revalidateStored(db: Db, analysisId: string): ValidationReport {
+  const r = db.get<{ payload: string; article_id: string }>('SELECT payload, article_id FROM analyses WHERE id = ?', analysisId);
+  if (!r) return { errors: ['Análise inexistente.'], warnings: [], flags: [] };
+  const art = db.get<{ original_title: string; journal: string | null; publication_types: string; pub_date: string | null }>(
+    'SELECT ar.original_title, j.title AS journal, ar.publication_types, ar.pub_date FROM articles ar LEFT JOIN journals j ON j.id = ar.journal_id WHERE ar.id = ?', r.article_id);
+  const abs = db.get<{ abstract_text: string | null }>('SELECT abstract_text FROM article_sources WHERE article_id = ? ORDER BY retrieved_at DESC LIMIT 1', r.article_id)?.abstract_text;
+  const p = json<AiAnalysis | null>(r.payload, null);
+  if (!art || !abs) return { errors: ['Sem abstract da fonte para conferir a extração.'], warnings: [], flags: [] };
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return { errors: ['Conteúdo da análise corrompido.'], warnings: [], flags: [] };
+  const full: AiAnalysis = {
+    ...p,
+    reviewFlags: (p.reviewFlags ?? []).filter((f) => f !== 'numeric_uncertainty' && f !== 'possible_prompt_injection'),
+    results: db.all('SELECT * FROM evidence_results WHERE analysis_id = ? ORDER BY ord', analysisId).map(resultRow) as unknown as AiAnalysis['results'],
+    claims: claimsOf(db, analysisId),
+  };
+  try {
+    return validateAnalysis(full, buildDocument(art, abs), p.inputScope);
+  } catch (e) {
+    return { errors: [`Extração ilegível para o validador: ${(e as Error).message.slice(0, 200)}`], warnings: [], flags: [] };
+  }
+}
+
 export function decide(
   db: Db,
   reviewer: { id: string; role: string },
@@ -65,6 +91,11 @@ export function decide(
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new AppError(409, 'corrupt_payload', 'Conteúdo da análise corrompido: reprocesse o artigo antes de aprovar.');
       if (a.status === 'blocked' && !(input.overrideBlocked && input.justification.trim().length >= 30)) {
         throw new AppError(409, 'blocked_needs_override', 'Análise bloqueada pelo validador: confirme a liberação (overrideBlocked) com justificativa de 30+ caracteres.');
+      }
+      if (a.is_demo !== 1 && a.status !== 'blocked') {
+        // Barreira final: a extração gravada ainda precisa passar no validador (bloqueada só passa com liberação justificada acima).
+        const rep = revalidateStored(db, analysisId);
+        if (rep.errors.length) throw new AppError(409, 'extraction_invalid', `Extração reprovada pelo validador: ${rep.errors.join('; ').slice(0, 400)}`);
       }
       if (input.edits) payload = { ...payload, ...input.edits };
       if (a.is_demo !== 1) {

@@ -15,6 +15,7 @@ import { defaultDeps, workOnce } from '../worker/runner.ts';
 import { upsertRecord } from '../worker/ingestion.ts';
 import { pubmedAdapter } from '../sources/pubmed.ts';
 import { requireRole, type Ctx } from './app.ts';
+import { getReceipt, receiveBatch } from '../modules/intake.ts';
 
 const dateParam = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 
@@ -361,5 +362,12 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = editor(req);
     staffSetStatus(db, ticketParam.parse(req.params).id, u.id, z.strictObject({ status: statusEnum }).parse(req.body).status);
     return { ok: true };
+  });
+  // Lotes de agentes externos (contrato ${INTAKE_SCHEMA_VERSION} em @jm/contracts). Intercâmbio por arquivo: quem envia é o admin
+  // autenticado; o agente declarado no lote é só proveniência. Recebido ≠ processado ≠ publicado.
+  app.post('/admin/intake/batches', { bodyLimit: 2 * 1024 * 1024 }, async (req) => receiveBatch(db, admin(req), req.body));
+  app.get('/admin/intake/batches/:batchId', async (req) => {
+    const u = admin(req);
+    return getReceipt(db, u, z.object({ batchId: z.string().min(1).max(128) }).parse(req.params).batchId);
   });
 }

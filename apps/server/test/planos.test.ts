@@ -1,6 +1,7 @@
 // Planos Grátis e Pro (Matheus, 2026-12-04): o servidor aplica cada limite.
 import { describe, expect, it } from 'vitest';
 import { H, login, setup } from './helpers.ts';
+import { visibleAnalysisIdsForArticles } from '../src/modules/content.ts';
 
 const proFor = (db: Awaited<ReturnType<typeof setup>>['db'], email: string) => {
   const uid = db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', email)!.id;
@@ -43,7 +44,8 @@ describe('plano Grátis', () => {
     db.run('PRAGMA foreign_keys = OFF');
     for (let i = 0; i < 20; i++) db.run("INSERT INTO bookmarks (user_id, article_id, created_at) VALUES (?, ?, datetime('now'))", uid, `fict-${i}`);
     db.run('PRAGMA foreign_keys = ON');
-    const art = db.get<{ article_id: string }>('SELECT article_id FROM analyses LIMIT 1')!.article_id;
+    // Um artigo visível ao leitor (a ordem de `analyses` sem ORDER BY não é garantida).
+    const art = arts.find((a) => visibleAnalysisIdsForArticles(db, [a]).size > 0)!;
     expect(arts.length).toBeGreaterThan(0);
     const r = await app.inject({ method: 'POST', url: '/api/v1/bookmarks', headers: H, cookies: ck, payload: { articleId: art } });
     expect(r.statusCode).toBe(403);

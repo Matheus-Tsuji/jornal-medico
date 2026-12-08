@@ -726,3 +726,69 @@ export const evaluationReminderInput = z.strictObject({
   trigger: z.enum(['saiu_do_artigo', 'voltou_para_hoje', 'intervalo_10min']),
   action: z.enum(['mostrado', 'aceito', 'dispensado']),
 });
+
+// ---- Lotes de agentes externos (Dot, ChatGPT agendado) — contrato único, versionado (prompt INDI v3.1 §9–10) ----
+// O servidor é a única autoridade: o lote PROPÕE itens, licença e checkpoint; nada aqui aprova, publica ou ativa fonte.
+// Objetos estritos: campos de escalada (status, approved, published, metadata livre…) fazem o lote ou o item ser recusado.
+export const INTAKE_SCHEMA_VERSION = 'indi.intake.v1';
+export const intakeCategories = ['article', 'guideline', 'institutional_news', 'legal_act', 'event'] as const;
+export const intakeAgents = ['dot', 'chatgpt_agendado'] as const;
+const intakeId = z.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/, 'Use só letras, dígitos, ".", "_", ":" e "-".');
+const intakeSlug = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/);
+const intakeHttps = z.string().max(2048).pipe(z.url()).refine((u) => u.startsWith('https://'), 'Só https.');
+const isoDateTime = z.iso.datetime({ offset: true });
+
+export const intakeItemSchema = z.strictObject({
+  itemId: intakeId,
+  sourceSlug: intakeSlug,
+  channel: intakeSlug,
+  category: z.enum(intakeCategories),
+  identifiers: z.strictObject({
+    doi: z.string().max(256).optional(),
+    pmid: z.string().regex(/^\d{1,10}$/).optional(),
+    pmcid: z.string().regex(/^PMC\d{1,10}$/i).optional(),
+    official: z.string().max(256).optional(),
+  }),
+  canonicalUrl: intakeHttps,
+  title: z.string().trim().min(1).max(500),
+  publishedAt: isoDay.nullable(),
+  retrievedAt: isoDateTime,
+  queryVersion: z.string().min(1).max(64),
+  evidence: z.array(z.strictObject({ url: intakeHttps, note: z.string().max(500) })).max(10).default([]),
+  /** Declaração do agente: evidência a verificar, nunca autorização. */
+  license: z.strictObject({ declared: z.string().max(200), evidenceUrl: intakeHttps.optional() }).nullable(),
+  content: z.strictObject({ abstract: z.string().max(20_000).optional(), summary: z.string().max(5_000).optional() }),
+});
+export type IntakeItem = z.infer<typeof intakeItemSchema>;
+
+/** Envelope: inválido = lote inteiro recusado, sem efeito. Itens são validados um a um depois (resultado por item). */
+export const intakeEnvelopeSchema = z.strictObject({
+  schemaVersion: z.literal(INTAKE_SCHEMA_VERSION),
+  batchId: intakeId,
+  runId: intakeId,
+  generatedAt: isoDateTime,
+  catalogVersion: z.string().min(1).max(64),
+  operation: z.literal('item_collection'),
+  /** Só informativo: quem envia é o usuário autenticado; este campo não concede autoridade. */
+  agent: z.enum(intakeAgents),
+  assignment: z.strictObject({
+    sourceSlug: intakeSlug, channel: intakeSlug, queryVersion: z.string().min(1).max(64), category: z.enum(intakeCategories),
+    window: z.strictObject({ from: isoDay, to: isoDay }),
+  }),
+  items: z.array(z.unknown()).min(1).max(200),
+  /** Proposta de retomada: guardada como proposta, nunca avança a rotina canônica. */
+  checkpoint: z.strictObject({ cursor: z.string().max(500), windowEnd: isoDay }).optional(),
+});
+
+export const intakeItemStatuses = ['rejected', 'received', 'duplicate', 'conflict', 'pending_homologation'] as const;
+export interface IntakeReceipt {
+  schemaVersion: typeof INTAKE_SCHEMA_VERSION;
+  batchId: string;
+  receiptId: string;
+  receivedAt: string;
+  /** true quando o mesmo lote (mesmo conteúdo) já tinha sido recebido: o recibo é o original. */
+  replayed: boolean;
+  checkpoint: 'none' | 'proposed';
+  counts: Record<(typeof intakeItemStatuses)[number], number>;
+  items: { itemId: string; status: (typeof intakeItemStatuses)[number]; reasons: string[]; canonicalArticleId?: string }[];
+}
