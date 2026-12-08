@@ -38,12 +38,34 @@ function insertIgnore(dst: Db, table: string, rows: Row[]): number {
 const journalKey = (j: { issn: string | null; title: string }) => (j.issn ? `i:${j.issn}` : `t:${j.title}`);
 const maxVersion = (m: Map<string, Set<number>>, article: string) => Math.max(0, ...(m.get(article) ?? []));
 
+/** Taxonomia: temas novos do código (ex.: subáreas acrescentadas ao seed) entram no destino; os que já existem não mudam.
+ *  O seed não roda em produção, então sem isto um tema novo nunca apareceria no Turso. Atualiza `dstTopics` (slug → id). */
+export function syncTopics(src: Db, dst: Db, dstTopics: Map<string, string>): number {
+  const all = src.all<Row & { id: string; slug: string; parent_id: string | null }>('SELECT * FROM topics ORDER BY sort');
+  const slugById = new Map(all.map((t) => [t.id, t.slug]));
+  let n = 0;
+  let sort = Number(dst.get<{ m: number | null }>('SELECT MAX(sort) m FROM topics')?.m ?? -1) + 1; // vão para o fim da lista
+  for (const t of all) {
+    if (dstTopics.has(t.slug)) continue;
+    const parent = t.parent_id ? dstTopics.get(slugById.get(t.parent_id)!) ?? null : null;
+    dst.run(
+      'INSERT OR IGNORE INTO topics (id, parent_id, slug, level, label_pt, label_en, synonyms, mesh_terms, source_query, color, enabled, sort) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      t.id, parent, t.slug, t.level as string, t.label_pt as string, t.label_en as string | null, t.synonyms as string, t.mesh_terms as string,
+      t.source_query as string | null, t.color as string | null, t.enabled as number, sort++,
+    );
+    dstTopics.set(t.slug, t.id);
+    n++;
+  }
+  return n;
+}
+
 export function mergeContent(src: Db, dst: Db): MergeResult {
   const res: MergeResult = { articles: 0, articlesUpdated: 0, articleSources: 0, analyses: 0, superseded: 0, documents: 0, skipped: [] };
 
   // ---- Leitura do destino e mapas de ids (tudo em memória: poucas idas e voltas na rede) ----
   const bySlug = (table: 'topics' | 'sources') => new Map(dst.all<{ id: string; slug: string }>(`SELECT id, slug FROM ${table}`).map((r) => [r.slug, r.id]));
   const dstTopics = bySlug('topics');
+  syncTopics(src, dst, dstTopics);
   const dstSources = bySlug('sources');
   const topicMap = new Map<string, string>();
   for (const t of src.all<{ id: string; slug: string }>('SELECT id, slug FROM topics')) if (dstTopics.has(t.slug)) topicMap.set(t.id, dstTopics.get(t.slug)!);

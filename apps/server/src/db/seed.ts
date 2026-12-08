@@ -13,7 +13,7 @@ export function seed(db: Db, cfg: Config): { demoArticles: number } {
   const now = nowIso();
   db.tx(() => {
     // Taxonomia
-    let sort = 0;
+    let sort = Number(db.get<{ m: number | null }>('SELECT MAX(sort) m FROM topics')?.m ?? -1) + 1; // tema novo vai para o fim, não para o começo
     const slugToId = new Map<string, string>(db.all<{ id: string; slug: string }>('SELECT id, slug FROM topics').map((r) => [r.slug, r.id]));
     const walk = (nodes: typeof taxonomy, parent: string | null, level: number) => {
       for (const n of nodes) {
