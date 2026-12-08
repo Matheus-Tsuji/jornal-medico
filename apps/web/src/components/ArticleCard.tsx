@@ -99,7 +99,7 @@ export function CapaCard({ a, reasons, summary = false }: { a: Card; reasons?: s
       <Link to={`/artigos/${a.slug}`} className="headline-link">
         <h3 id={`h-${a.id}`} className="m-0 font-serif text-lg leading-snug font-semibold text-balance">{a.headline}</h3>
       </Link>
-      {summary ? (a.inShort && <p className="m-0 text-sm leading-relaxed text-muted">{a.inShort}</p>) : a.keyResult && <div className="max-sm:rounded-md max-sm:bg-[#ece5d6] max-sm:p-3"><ResultLine k={a.keyResult} /></div>}
+      {summary ? (a.inShort && <p className="m-0 text-sm leading-relaxed text-muted">{a.inShort}</p>) : a.keyResult && <div className="max-sm:hidden"><ResultLine k={a.keyResult} /></div>}
       <StatusChips a={a} />
       <Reasons r={reasons} />
       <Meta a={a} />
