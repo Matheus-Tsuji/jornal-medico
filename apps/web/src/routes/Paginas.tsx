@@ -4,28 +4,104 @@ import { api, fmtDateTime } from '../lib/api';
 import { ErrorState, Loading, PageTitle } from '../components/ui';
 import { ErrorPage } from '../components/ErrorPage';
 
-const Wrap = ({ children }: { children: React.ReactNode }) => <div className="prose-jm mx-auto max-w-3xl px-4 pb-10">{children}</div>;
+
+// Figma 14.3 (Metodologia e fontes · texto integral · computador): índice "Nesta página" + 11 seções.
+const METODOLOGIA: [string, string, string[]][] = [
+  ['descoberta', 'Descoberta e monitoramento científico', [
+    'A metodologia do INDI contempla o monitoramento de bases bibliográficas, periódicos científicos, sociedades científicas, instituições de ensino e pesquisa e demais fontes institucionais nacionais e internacionais previamente selecionadas.',
+    'A identificação das publicações ocorre prioritariamente por meio de integrações oficiais e outros mecanismos autorizados de consulta. A cobertura das fontes está condicionada à disponibilidade técnica das integrações, às condições de acesso e às respectivas políticas de utilização.',
+    'O monitoramento não pressupõe cobertura integral de toda a produção científica existente.',
+  ]],
+  ['selecao', 'Seleção e elegibilidade das publicações', [
+    'A seleção das publicações considera critérios de pertinência temática, natureza científica, situação editorial, identificação bibliográfica e disponibilidade das informações.',
+    'O feed de artigos científicos é destinado a publicações submetidas à revisão por pares. Documentos institucionais, diretrizes, comunicados oficiais e outras modalidades de conteúdo são considerados de acordo com sua natureza e apresentados em categorias apropriadas.',
+    'Resultados negativos, inconclusivos ou divergentes não constituem, por si só, critérios de exclusão.',
+    'A inclusão de uma publicação no INDI não representa certificação de sua qualidade metodológica, validade científica ou aplicabilidade clínica.',
+  ]],
+  ['acesso', 'Acesso, propriedade intelectual e licenciamento', [
+    'A disponibilidade pública de uma publicação não implica autorização irrestrita para sua reprodução, adaptação, tradução, processamento automatizado ou exploração comercial.',
+    'A política de utilização de conteúdo do INDI considera as condições de licenciamento, os direitos dos respectivos titulares e as hipóteses legalmente permitidas.',
+    'Quando não houver autorização compatível com o uso pretendido, ou quando sua situação jurídica não puder ser suficientemente determinada, a disponibilização fica limitada aos metadados bibliográficos cuja utilização seja permitida e aos direcionamentos para as fontes originais.',
+    'A presença de uma publicação na plataforma não implica a disponibilização de seu texto integral nem a substituição dos serviços oferecidos pelos respectivos periódicos e editoras.',
+  ]],
+  ['processamento', 'Processamento e organização das informações', [
+    'O INDI utiliza recursos computacionais e modelos de inteligência artificial como instrumentos auxiliares de extração, organização e apresentação das informações científicas.',
+    'O processamento considera a natureza da publicação, seus objetivos, características metodológicas, população estudada, resultados e limitações, de acordo com o material efetivamente disponível e autorizado para essa finalidade.',
+    'A extensão das informações apresentadas depende da fonte utilizada, distinguindo-se conteúdos elaborados a partir de metadados, resumos científicos ou textos integrais autorizados.',
+    'A ausência de informações na fonte consultada não deve ser interpretada como ausência dessas informações na publicação original.',
+  ]],
+  ['validacao', 'Validação e controle das informações', [
+    'A metodologia prevê verificações automatizadas destinadas a identificar inconsistências, divergências e possíveis erros nas informações processadas.',
+    'Essas verificações abrangem, quando aplicáveis, a correspondência entre os resultados apresentados e suas respectivas fontes, a coerência das medidas estatísticas e a preservação do contexto em que os dados foram originalmente reportados.',
+    'Os mecanismos automatizados de verificação não equivalem à revisão por pares, à validação metodológica independente ou à revisão integral realizada por especialistas.',
+    'Informações produzidas com auxílio de inteligência artificial estão sujeitas a limitações e imprecisões.',
+  ]],
+  ['compreensao', 'Compreensão científica multidimensional', [
+    'A organização científica das publicações considera diferentes dimensões de análise, respeitando as particularidades de cada delineamento de pesquisa e a disponibilidade das informações.',
+    'Entre essas dimensões estão as características metodológicas, a população estudada, os resultados apresentados, a magnitude dos efeitos, a precisão estatística, as potenciais fontes de viés, as limitações e os aspectos relacionados à aplicabilidade dos resultados.',
+    'Essas informações são apresentadas de maneira contextualizada, sem atribuição de uma classificação global própria de qualidade ou força da evidência.',
+    'O delineamento, o tamanho amostral, a significância estatística e os indicadores bibliométricos não constituem, isoladamente, critérios suficientes para estabelecer a validade científica de uma publicação.',
+    'Quando disponibilizadas, classificações formais da certeza da evidência devem ser identificadas de acordo com sua origem e metodologia.',
+  ]],
+  ['perfil', 'Perfil da publicação', [
+    'O Perfil da publicação reúne informações bibliográficas, bibliométricas e editoriais destinadas a contextualizar a produção científica e seus respectivos veículos de publicação.',
+    'Podem ser apresentados dados de identificação, indexação, citações, indicadores de impacto, referências bibliográficas, condições de acesso, licenciamento e situação editorial, conforme a disponibilidade e as permissões de utilização de cada fonte.',
+    'Os indicadores apresentados possuem caráter informativo e não representam uma avaliação individual da qualidade metodológica, da confiabilidade ou da relevância clínica dos estudos.',
+  ]],
+  ['organizacao', 'Organização editorial e personalização', [
+    'A organização das publicações considera critérios de atualidade, pertinência temática, relevância editorial e preferências dos usuários.',
+    'A seleção de publicações em destaque tem como finalidade facilitar a descoberta de conteúdos potencialmente relevantes aos interesses acadêmicos e profissionais do usuário.',
+    'A posição de uma publicação na plataforma não representa superioridade metodológica, maior certeza científica ou recomendação de aplicação de seus resultados.',
+  ]],
+  ['integridade', 'Integridade editorial, correções e retratações', [
+    'O acompanhamento da situação editorial das publicações considera as informações disponibilizadas pelas fontes originais e pelas bases de dados consultadas.',
+    'A política de integridade editorial prevê a identificação e a sinalização de correções, erratas, expressões de preocupação e retratações, quando reconhecidas pelas fontes monitoradas.',
+    'Publicações retratadas não devem permanecer entre as recomendações científicas regulares. Sua identificação poderá ser preservada para fins de transparência, contextualização e rastreabilidade.',
+    'Eventuais inconsistências nos conteúdos disponibilizados pelo INDI poderão ser comunicadas por meio dos canais institucionais da plataforma.',
+  ]],
+  ['transparencia', 'Transparência e responsabilidade', [
+    'O INDI reconhece a importância da identificação das fontes, da atribuição das informações aos seus respectivos autores e da distinção entre dados originalmente publicados e conteúdos elaborados pela plataforma.',
+    'O processamento automatizado não implica a realização de revisão humana individual de todas as publicações. Quando realizada, a revisão humana deverá ser identificada de acordo com sua natureza e abrangência.',
+    'A disponibilidade, a atualização e a abrangência das informações estão condicionadas às limitações das fontes consultadas e dos mecanismos de processamento utilizados.',
+  ]],
+  ['finalidade', 'Finalidade e limites de atuação', [
+    'O Index Discovery (INDI) possui finalidade exclusivamente informativa, científica e educacional. Seus conteúdos podem ser elaborados com auxílio de inteligência artificial e estão sujeitos a limitações, imprecisões e atualizações. As informações disponibilizadas não constituem aconselhamento médico, orientação diagnóstica, prescrição terapêutica ou recomendação de conduta clínica, tampouco substituem a consulta às fontes originais, a avaliação crítica das evidências científicas ou o julgamento profissional. As decisões clínicas permanecem sob responsabilidade dos profissionais de saúde habilitados.',
+  ]],
+];
 
 export function Metodologia() {
   return (
-    <Wrap>
-      <PageTitle kicker="Como trabalhamos" title="Metodologia e fontes" />
-      <h2 className="font-serif text-2xl font-bold">1. Descoberta</h2>
-      <p>Consultamos fontes bibliográficas por API oficial (no beta, o PubMed via NCBI E-utilities), com consultas versionadas por tema e janela de datas sobreposta para captar indexação tardia. Não pedimos a modelos de linguagem que “encontrem” ou lembrem estudos.</p>
-      <h2 className="font-serif text-2xl font-bold">2. Triagem</h2>
-      <p>Regras explícitas: tipo de publicação (ensaios, revisões sistemáticas, metanálises, diretrizes, estudos observacionais), idioma, presença de resumo e status de retratação. Resultado negativo nunca é motivo de exclusão. Registros duplicados são unidos por DOI, PMID ou PMCID; títulos parecidos viram candidatos para revisão, sem fusão automática.</p>
-      <h2 className="font-serif text-2xl font-bold">3. Extração e síntese</h2>
-      <p>Um modelo de IA (OpenAI) recebe apenas o material autorizado — no beta, o abstract — e devolve um objeto estruturado: desenho, população, desfechos, medidas de efeito, intervalos de confiança, p-valores, limitações e de onde cada informação saiu. Uma segunda etapa redige a manchete e o resumo usando só os dados já validados.</p>
-      <h2 className="font-serif text-2xl font-bold">4. Validação</h2>
-      <p>Verificações automáticas: limites do intervalo coerentes com a estimativa, p-valor entre 0 e 1, desigualdades preservadas (p &lt; 0,001 não vira p = 0,001), cada número presente no texto de origem, trechos citados encontrados literalmente, sinais de instruções maliciosas no documento. Divergências bloqueiam ou sinalizam o item para revisão — nunca são “corrigidas” pela máquina.</p>
-      <h2 className="font-serif text-2xl font-bold">5. Revisão editorial</h2>
-      <p>Nada real é publicado sem aprovação de um editor, registrada com identidade interna e horário. Correções geram nova versão e um aviso visível; retratações aparecem destacadas e tiram o estudo das recomendações.</p>
-      <h2 className="font-serif text-2xl font-bold">6. Força da evidência (A1 a C3)</h2>
-      <p>Cada estudo recebe uma nota de A1 (mais forte) a C3 (mais fraca), calculada por regras fixas, sem IA. A letra vem do desenho: <strong>A</strong> para metanálise, revisão sistemática e ensaio randomizado; <strong>B</strong> para coorte, caso-controle, acurácia diagnóstica, diretriz e avaliação econômica; <strong>C</strong> para os demais. O número (1 a 3) piora quando o resultado principal não tem intervalo de confiança nem p-valor, quando a amostra tem menos de 500 participantes (ou não é informada) e quando a validação encontrou incerteza nos números. Estudo retratado é sempre C3. Cada nota mostra o motivo.</p>
-      <p>A manchete e os destaques são os estudos com a melhor nota.</p>
-      <h2 className="font-serif text-2xl font-bold">O que não fazemos</h2>
-      <p>Não aplicamos automaticamente instrumentos formais (RoB 2, ROBINS-I, AMSTAR 2, GRADE); a nota A1–C3 é uma triagem editorial simples, não um GRADE. Mostramos apenas sinais preliminares de viés quando o texto os traz. Não usamos o prestígio do periódico, o p-valor ou a popularidade como prova de validade.</p>
-    </Wrap>
+    <div className="mx-auto grid max-w-[1280px] gap-8 px-4 pt-8 pb-12 xl:grid-cols-[15.5rem_minmax(0,51rem)] xl:gap-14 xl:px-20 xl:pt-14 xl:pb-16">
+      {/* Figma 14.3: índice "Nesta página" numerado à esquerda; no celular vira lista curta acima do texto. */}
+      <aside>
+        <nav aria-label="Nesta página" className="xl:sticky xl:top-24">
+          <p className="kicker m-0 pt-[3px] text-[10px] tracking-[0.1em] text-primary">Nesta página</p>
+          <ol className="m-0 grid list-none gap-0 p-0 py-4">
+            {METODOLOGIA.map(([id, titulo], i) => (
+              <li key={id}>
+                <a href={`#${id}`} className="flex gap-3 py-2.5 text-xs leading-5 text-muted no-underline hover:text-primary hover:underline">
+                  <span className="w-[22px] shrink-0 text-[11px] font-semibold text-primary tnum">{String(i + 1).padStart(2, '0')}</span>
+                  <span>{titulo}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </aside>
+      <div className="min-w-0">
+        <header className="grid gap-[18px] pb-3">
+          <p className="kicker m-0 text-[11px] tracking-[0.1em] text-primary">Como trabalhamos</p>
+          <h1 className="m-0 font-serif text-[46px] leading-[54px] font-semibold">Metodologia e fontes</h1>
+          <p className="m-0 text-[17px] leading-[29px] hyphens-auto md:text-justify">O Index Discovery (INDI) é uma plataforma de descoberta, organização e comunicação científica voltada à disseminação do conhecimento nas áreas da saúde. Sua metodologia busca facilitar o acesso à produção científica, respeitando a integridade das informações, os princípios da comunicação científica e os direitos de propriedade intelectual.</p>
+        </header>
+        {METODOLOGIA.map(([id, titulo, paras], i) => (
+          <section key={id} id={id} aria-labelledby={`${id}-t`} className="grid scroll-mt-24 gap-4 border-t border-line pt-7 pb-8">
+            <h2 id={`${id}-t`} className="m-0 font-serif text-[28px] leading-[34px] font-semibold">{i + 1}. {titulo}</h2>
+            {paras.map((p) => <p key={p.slice(0, 40)} className="m-0 text-base leading-[27px] hyphens-auto md:text-justify">{p}</p>)}
+          </section>
+        ))}
+      </div>
+    </div>
   );
 }
 
