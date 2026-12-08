@@ -39,6 +39,8 @@ export const taxonomy: T[] = [
       { slug: 'reumatologia', label: 'Reumatologia', en: 'Rheumatology', enabled: true, query: q('"Rheumatic Diseases"[MeSH Terms] OR "rheumatoid arthritis"[ti] OR lupus[ti] OR gout[ti]') },
       { slug: 'neurologia', label: 'Neurologia', en: 'Neurology', enabled: true, query: q('"Stroke"[MeSH Terms] OR stroke[ti] OR epilepsy[ti] OR migraine[ti]') },
       { slug: 'geriatria', label: 'Geriatria', en: 'Geriatrics', enabled: true, query: q('"Aged, 80 and over"[MeSH Terms] AND (frailty[tiab] OR delirium[tiab] OR falls[tiab] OR deprescribing[tiab])') },
+      { slug: 'oftalmologia', label: 'Oftalmologia', en: 'Ophthalmology', enabled: true, query: q('"Eye Diseases"[MeSH Terms] OR glaucoma[ti] OR "macular degeneration"[ti] OR "diabetic retinopathy"[ti] OR cataract[ti]') },
+      { slug: 'otorrinolaringologia', label: 'Otorrinolaringologia', en: 'Otolaryngology', enabled: true, query: q('"Otorhinolaryngologic Diseases"[MeSH Terms] OR "hearing loss"[ti] OR sinusitis[ti] OR "otitis media"[ti] OR tonsillectomy[ti]') },
     ],
   },
   {
