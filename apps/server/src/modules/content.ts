@@ -361,7 +361,9 @@ export function articleDetail(db: Db, slug: string, opts: { userId?: string | nu
  */
 export function fillSections(db: Db, e: EditionDto, userId: string | null, target = 3): EditionDto {
   const used = new Set([e.headline, ...e.secondary, ...e.sections.flatMap((x) => x.items)].filter(Boolean).map((c) => c!.id)); // id do artigo
-  const v = visibility(db, userId);
+  // Edição publicada só se completa com análises aprovadas por editor; a prévia (rotulada) pode usar as em revisão.
+  const vis = visibility(db, userId);
+  const v = e.isPreview ? vis : { sql: vis.sql.replace("a.status IN ('published','in_review')", "a.status = 'published'"), params: vis.params };
   const one = oneVisiblePerArticle(db, v);
   const sections = e.sections.map((sec) => {
     const need = target - sec.items.length;

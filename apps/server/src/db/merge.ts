@@ -158,6 +158,12 @@ export function mergeContent(src: Db, dst: Db): MergeResult {
   const remapArticle = (r: Row) => ({ ...r, article_id: artMap.get(r.article_id as string) });
   const articleSources = src.all<Row & { article_id: string; source_id: string }>('SELECT * FROM article_sources')
     .filter((r) => artMap.has(r.article_id) && sourceMap.has(r.source_id)).map((r) => ({ ...remapArticle(r), source_id: sourceMap.get(r.source_id) }));
+  // Mesma fonte/ID/versão com texto diferente no destino: o INSERT OR IGNORE manteria o texto do destino, e o rascunho
+  // importado ficaria apoiado num texto que não é o que a IA leu. Esses rascunhos entram bloqueados (ver abaixo).
+  const dstSourceHash = new Map(dst.all<{ k: string; content_hash: string }>("SELECT source_id || '|' || external_id || '|' || version AS k, content_hash FROM article_sources").map((r) => [r.k, r.content_hash]));
+  const divergentArticles = new Set(articleSources
+    .filter((r: Row) => { const h = dstSourceHash.get(`${String(r.source_id)}|${String(r.external_id)}|${String(r.version)}`); return h !== undefined && h !== r.content_hash; })
+    .map((r) => r.article_id as string));
   const articleTopics = src.all<Row & { article_id: string; topic_id: string }>('SELECT * FROM article_topics')
     .filter((r) => artMap.has(r.article_id) && topicMap.has(r.topic_id)).map((r) => ({ ...remapArticle(r), topic_id: topicMap.get(r.topic_id) }));
   const corrections = src.all<Row & { article_id: string }>('SELECT * FROM article_corrections').filter((r) => artMap.has(r.article_id)).map(remapArticle);
@@ -185,10 +191,12 @@ export function mergeContent(src: Db, dst: Db): MergeResult {
     // é revalidado aqui, contra o abstract que ficou no banco de produção. Reprovou → entra bloqueado, com o motivo.
     for (const an of newAnalyses) {
       if (an.status !== 'in_review') continue;
-      const rep = revalidateStored(dst, an.id as string);
-      if (!rep.errors.length) continue;
+      const errors = divergentArticles.has(an.article_id as string)
+        ? ['texto da fonte no destino difere do usado nesta análise (hash divergente); reanalise antes de revisar']
+        : revalidateStored(dst, an.id as string).errors;
+      if (!errors.length) continue;
       dst.run("UPDATE analyses SET status = 'blocked', validation = ? WHERE id = ? AND status = 'in_review'",
-        JSON.stringify(rep.errors.map((e) => `Revalidação na fusão: ${e}`)), an.id as string);
+        JSON.stringify(errors.map((e) => `Revalidação na fusão: ${e}`)), an.id as string);
       res.revalidatedBlocked++;
     }
     insertIgnore(dst, 'journal_classifications', classifications);

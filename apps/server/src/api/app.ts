@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ZodError } from 'zod';
 import type { Config } from '../config.ts';
-import { REPO_ROOT, type Db } from '../db/index.ts';
+import { REPO_ROOT, pendingMigrations, type Db } from '../db/index.ts';
 import { AppError } from '../lib/util.ts';
 import { userFromToken, type SessionUser } from '../modules/auth.ts';
 import { publicRoutes } from './routes-public.ts';
@@ -53,7 +53,11 @@ export function setSessionCookie(reply: FastifyReply, cfg: Config, token: string
 export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
   const { db, cfg } = ctx;
   const app = Fastify({
-    logger: cfg.NODE_ENV === 'test' ? false : { level: 'info', redact: ['req.headers.cookie', 'req.headers.authorization'] },
+    logger: cfg.NODE_ENV === 'test' ? false : {
+      level: 'info', redact: ['req.headers.cookie', 'req.headers.authorization'],
+      // Link de recuperação (?token=...) não vai para o log.
+      serializers: { req: (r: { method: string; url: string; id: string }) => ({ id: r.id, method: r.method, url: r.url.replace(/([?&]token=)[^&#]*/gi, '$1[redacted]') }) },
+    },
     trustProxy: cfg.NODE_ENV === 'production',
     bodyLimit: 256 * 1024,
     genReqId: () => crypto.randomUUID(),
@@ -109,8 +113,11 @@ export async function buildApp(ctx: Ctx): Promise<FastifyInstance> {
   app.get('/health', async () => ({ status: 'ok' }));
   app.get('/ready', async (_req, reply) => {
     try {
-      db.get('SELECT 1');
-      return { status: 'ready' };
+      // Esquema completo e tabela essencial legível; vitrine efêmera se declara (o que se grava ali pode se perder).
+      const pending = pendingMigrations(db);
+      db.get('SELECT 1 FROM feature_flags LIMIT 1');
+      if (pending.length) return reply.status(503).send({ status: 'schema_outdated', pending: pending.length });
+      return { status: 'ready', mode: cfg.ephemeral ? 'showcase' : 'persistent' };
     } catch {
       return reply.status(503).send({ status: 'unavailable' });
     }

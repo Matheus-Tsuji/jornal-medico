@@ -8,7 +8,7 @@ import { loadPricing } from '../ai/analysis.ts';
 import { audit, IMPLEMENTED_FLAGS } from '../modules/audit.ts';
 import { listPlans } from '../modules/billing.ts';
 import { editionDto } from '../modules/content.ts';
-import { composeEdition, decide, publishEdition, reviewDetail, reviewQueue } from '../modules/editorial.ts';
+import { composeEdition, decide, editionRevision, publishEdition, reviewDetail, reviewQueue } from '../modules/editorial.ts';
 import { automaticSources, importOfficial, officialInput } from '../modules/monitor.ts';
 import { enqueue, requeue } from '../modules/jobs.ts';
 import { defaultDeps, workOnce } from '../worker/runner.ts';
@@ -143,8 +143,8 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = editor(req);
     const { date } = dateParam.parse(req.params);
     const e = db.get("SELECT * FROM editions WHERE edition_date = ? AND is_demo = 0 ORDER BY version DESC LIMIT 1", date);
-    if (!e) return { status: null, editionId: null, edition: null };
-    return { status: e.status, editionId: e.id as string, edition: editionDto(db, e, u.id) };
+    if (!e) return { status: null, editionId: null, revision: null, edition: null };
+    return { status: e.status, editionId: e.id as string, revision: editionRevision(db, e.id as string), edition: editionDto(db, e, u.id) };
   });
   // Montar edição: só no rascunho. Sobe/desce dentro do mesmo bloco, vira manchete (a antiga desce para o topo dos secundários) ou sai da edição.
   app.patch('/admin/editions/:id/items/:item', async (req) => {
@@ -186,8 +186,9 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const u = editor(req);
     // editionId (opcional): o rascunho exibido na prévia. Sem ele, publica o rascunho mais novo da data
     // (compatibilidade com chamadas antigas por data); com ele, 409 se o rascunho mudou desde a prévia.
-    const { editionId } = adminPublishEditionInput.parse(req.body ?? {});
-    return publishEdition(db, u, dateParam.parse(req.params).date, editionId);
+    // revision (opcional): composição conferida na prévia; 409 se alguém mexeu na manchete/ordem depois.
+    const { editionId, revision } = adminPublishEditionInput.parse(req.body ?? {});
+    return publishEdition(db, u, dateParam.parse(req.params).date, editionId, revision);
   });
 
   // ---------- Fontes, custos, relatos ----------

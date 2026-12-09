@@ -281,9 +281,9 @@ function Editions() {
   const qc = useQueryClient();
   const [date, setDate] = useState(today());
   const list = useAdmin<{ items: Row[] }>('/admin/editions');
-  const preview = useQuery({ queryKey: ['admin', 'preview', date], queryFn: () => api<{ status: string | null; editionId: string | null; edition: { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] } | null }>(`/admin/editions/${date}/preview`), retry: false });
+  const preview = useQuery({ queryKey: ['admin', 'preview', date], queryFn: () => api<{ status: string | null; editionId: string | null; revision?: string | null; edition: { headline: ArticleCard | null; secondary: ArticleCard[]; sections: { topic: { label: string }; items: ArticleCard[] }[] } | null }>(`/admin/editions/${date}/preview`), retry: false });
   const act = useMutation({
-    mutationFn: (a: 'compose' | 'publish') => api(`/admin/editions/${date}/${a}`, a === 'publish' ? { method: 'POST', body: preview.data?.editionId ? { editionId: preview.data.editionId } : {} } : { method: 'POST' }),
+    mutationFn: (a: 'compose' | 'publish') => api(`/admin/editions/${date}/${a}`, a === 'publish' ? { method: 'POST', body: preview.data?.editionId ? { editionId: preview.data.editionId, ...(preview.data.revision ? { revision: preview.data.revision } : {}) } : {} } : { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
   });
   return (

@@ -95,7 +95,7 @@ export async function userRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     const { id: uid } = z.object({ id: z.string().max(64) }).parse(req.params);
     const r = db.get<{ avatar_mime: string | null; avatar_data_base64: string | null; profile_public: number }>("SELECT avatar_mime, avatar_data_base64, profile_public FROM users WHERE id = ? AND status = 'active'", uid);
     if (!r?.avatar_mime || !r.avatar_data_base64 || (r.profile_public !== 1 && req.user?.id !== uid)) throw new AppError(404, 'not_found', 'Sem foto.');
-    reply.header('content-type', r.avatar_mime).header('cache-control', r.profile_public === 1 ? 'public, max-age=86400' : 'private, max-age=86400').header('x-content-type-options', 'nosniff');
+    reply.header('content-type', r.avatar_mime).header('cache-control', r.profile_public === 1 ? 'public, max-age=300' : 'private, max-age=300').header('x-content-type-options', 'nosniff');
     return reply.send(Buffer.from(r.avatar_data_base64, 'base64'));
   });
 

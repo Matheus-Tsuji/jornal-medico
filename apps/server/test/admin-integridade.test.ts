@@ -78,7 +78,7 @@ describe('A2: publicação presa ao rascunho da prévia', () => {
 
     const empty = await app.inject({ url: `/api/v1/admin/editions/${date}/preview`, cookies: admin });
     expect(empty.statusCode).toBe(200);
-    expect(empty.json()).toEqual({ status: null, editionId: null, edition: null });
+    expect(empty.json()).toEqual({ status: null, editionId: null, revision: null, edition: null });
 
     await app.inject({ method: 'POST', url: `/api/v1/admin/editions/${date}/compose`, headers: H, cookies: admin });
     const present = await app.inject({ url: `/api/v1/admin/editions/${date}/preview`, cookies: admin });

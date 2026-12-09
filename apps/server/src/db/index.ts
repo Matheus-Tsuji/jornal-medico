@@ -85,6 +85,12 @@ export class Db {
   }
 }
 
+/** Migrações do código que o banco ainda não tem (prontidão: esquema incompleto não recebe tráfego). */
+export function pendingMigrations(db: Db): string[] {
+  const done = new Set(db.all<{ name: string }>('SELECT name FROM schema_migrations').map((r) => r.name));
+  return readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql') && !done.has(f));
+}
+
 export function migrate(db: Db): string[] {
   db.raw.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   const done = new Set(db.all<{ name: string }>('SELECT name FROM schema_migrations').map((r) => r.name));

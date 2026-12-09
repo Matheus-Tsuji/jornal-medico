@@ -1,4 +1,5 @@
 // Fluxo editorial: fila, decisão humana auditada, composição e publicação de edições.
+import { createHash } from 'node:crypto';
 import type { AiAnalysis } from '@jm/contracts';
 import type { Db, Row } from '../db/index.ts';
 import { json } from '../db/index.ts';
@@ -114,7 +115,7 @@ export function decide(
       db.run("UPDATE analyses SET status = 'superseded' WHERE article_id = ? AND status = 'published'", a.article_id as string);
       if (prev.n > 0) {
         db.run('INSERT INTO article_corrections (id, article_id, kind, note, created_at) VALUES (?,?,?,?,?)', id(), a.article_id as string, 'correction',
-          `Análise atualizada para a versão ${a.version}: ${input.justification}`, now);
+          `Análise atualizada para a versão ${a.version}.`, now); // a justificativa do editor é interna (editorial_reviews)
       }
       db.run('UPDATE analyses SET status = ?, payload = ?, published_at = ? WHERE id = ?', a.is_demo === 1 ? 'demo' : 'published', JSON.stringify(payload), now, analysisId);
     } else if (input.decision === 'reject') {
@@ -168,13 +169,20 @@ export function composeEdition(db: Db, date: string, opts: { maxItems?: number; 
   });
 }
 
-export function publishEdition(db: Db, user: { id: string; role: string }, date: string, expectedEditionId?: string) {
+/** Revisão da composição do rascunho: muda a cada troca de manchete, ordem ou remoção de item. */
+export function editionRevision(db: Db, editionId: string): string {
+  const items = db.all('SELECT analysis_id, article_id, slot, section_topic_id, position FROM edition_items WHERE edition_id = ? ORDER BY position, article_id', editionId);
+  return createHash('sha256').update(JSON.stringify(items)).digest('hex').slice(0, 16);
+}
+
+export function publishEdition(db: Db, user: { id: string; role: string }, date: string, expectedEditionId?: string, expectedRevision?: string) {
   if (user.role !== 'editor' && user.role !== 'admin') throw new AppError(403, 'forbidden', 'Apenas editores publicam edições.');
   return db.tx(() => {
     const draft = db.get<Row>("SELECT * FROM editions WHERE edition_date = ? AND status = 'draft' AND is_demo = 0 ORDER BY version DESC LIMIT 1", date);
     if (!draft) throw new AppError(404, 'no_draft', 'Não há rascunho para esta data. Componha a edição primeiro.');
     if (expectedEditionId && draft.id !== expectedEditionId) throw new AppError(409, 'draft_changed', 'O rascunho mudou desde a prévia. Recarregue e confira antes de publicar.');
-    const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM edition_items WHERE edition_id = ?', draft.id as string)!.n;
+    if (expectedRevision && editionRevision(db, draft.id as string) !== expectedRevision) throw new AppError(409, 'draft_changed', 'A composição mudou desde a prévia. Recarregue e confira antes de publicar.');
+    const n =db.get<{ n: number }>('SELECT COUNT(*) AS n FROM edition_items WHERE edition_id = ?', draft.id as string)!.n;
     if (n === 0) throw new AppError(409, 'empty_edition', 'Edição sem itens aprovados não é publicada.');
     // Só itens com análise publicada (aprovada por humano) podem sair.
     const unapproved = db.get<{ n: number }>(
@@ -186,6 +194,10 @@ export function publishEdition(db: Db, user: { id: string; role: string }, date:
       "SELECT COUNT(*) AS n FROM edition_items i JOIN articles ar ON ar.id = i.article_id WHERE i.edition_id = ? AND ar.retraction_status = 'retracted'", draft.id as string,
     )!.n;
     if (retracted > 0) throw new AppError(409, 'retracted_items', 'A edição contém artigo retratado. Recomponha a edição antes de publicar.');
+    const held = db.get<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM edition_items i JOIN articles ar ON ar.id = i.article_id WHERE i.edition_id = ? AND (ar.blocked_at IS NOT NULL OR ar.archived_at IS NOT NULL)', draft.id as string,
+    )!.n;
+    if (held > 0) throw new AppError(409, 'held_items', 'A edição contém artigo bloqueado ou arquivado. Recomponha a edição antes de publicar.');
     db.run("UPDATE editions SET status = 'superseded' WHERE edition_date = ? AND status = 'published' AND is_demo = 0", date);
     db.run("UPDATE editions SET status = 'published', published_at = ?, published_by = ? WHERE id = ?", nowIso(), user.id, draft.id as string);
     audit(db, user.id, 'edition.published', 'edition', draft.id as string, { date, items: n });
