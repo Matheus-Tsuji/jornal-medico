@@ -299,10 +299,12 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
     return db.tx(() => {
       const target = db.get<{ role: string; verified_at: string | null }>('SELECT role, verified_at FROM users WHERE id = ? AND is_guest = 0', id);
       if (!target) throw new AppError(404, 'not_found', 'Usuário não encontrado.');
-      // Equipe só com e-mail comprovado: senão a sessão de quem cadastrou o e-mail alheio por senha herdaria o papel.
-      if (body.role && body.role !== 'reader' && !target.verified_at) throw new AppError(409, 'unverified', 'O usuário precisa comprovar o e-mail (login por código) antes de virar editor ou admin.');
-      db.run('UPDATE users SET role = COALESCE(?, role), status = COALESCE(?, status) WHERE id = ?', body.role ?? null, body.status ?? null, id);
-      if (body.status === 'disabled' || (body.role && body.role !== target.role)) db.run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), id);
+      // Promover vale como comprovação do e-mail: quem promove responde por ele (Matheus, 2026-12-08). Sem código por e-mail
+      // e sem sair da conta: a pessoa vira equipe na hora. Rebaixar ou desativar ainda derruba as sessões.
+      const promote = !!body.role && body.role !== 'reader';
+      db.run(`UPDATE users SET role = COALESCE(?, role), status = COALESCE(?, status)${promote ? ', verified_at = COALESCE(verified_at, ?)' : ''} WHERE id = ?`, body.role ?? null, body.status ?? null, ...(promote ? [nowIso()] : []), id);
+      const rank: Record<string, number> = { reader: 0, editor: 1, admin: 2 };
+      if (body.status === 'disabled' || (body.role && rank[body.role]! < (rank[target.role] ?? 0))) db.run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', nowIso(), id);
       audit(db, u.id, 'user.changed', 'user', id, body);
       return { ok: true };
     });

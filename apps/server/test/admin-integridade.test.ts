@@ -2,31 +2,30 @@
 import { describe, expect, it } from 'vitest';
 import { H, login, setup } from './helpers.ts';
 
-describe('A1: equipe só com e-mail comprovado', () => {
-  it('promover conta cadastrada só por senha é 409 e a sessão dela não ganha papel', async () => {
+describe('A1: promover à equipe vale na hora', () => {
+  it('conta só com senha (sem código) vira editora e segue logada, sem precisar entrar de novo', async () => {
     const { app, db } = await setup();
     const admin = await login(app, db, 'admin@example.com');
     const r = await app.inject({ method: 'POST', url: '/api/v1/auth/register', headers: H, payload: { email: 'colega@example.com', password: 'senha-forte-1', displayName: 'Colega' } });
     const sess = r.cookies.find((c) => c.name === 'jm_session')!.value;
     const uid = db.get<{ id: string }>("SELECT id FROM users WHERE email = 'colega@example.com'")!.id;
     const p = await app.inject({ method: 'PATCH', url: `/api/v1/admin/users/${uid}`, headers: H, cookies: admin, payload: { role: 'editor' } });
-    expect(p.statusCode).toBe(409);
-    expect(p.json().code).toBe('unverified');
-    // Promoção feita direto no banco também não vale para a sessão não verificada.
-    db.run("UPDATE users SET role = 'editor' WHERE id = ?", uid);
-    expect((await app.inject({ url: '/api/v1/admin/overview', cookies: { jm_session: sess } })).statusCode).toBe(401);
+    expect(p.statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/admin/overview', cookies: { jm_session: sess } })).statusCode).toBe(200);
+    // Entrar de novo com a senha também funciona (não pede código).
+    const again = await app.inject({ method: 'POST', url: '/api/v1/auth/login', headers: H, payload: { email: 'colega@example.com', password: 'senha-forte-1' } });
+    expect(again.statusCode).toBe(200);
   });
 
-  it('promover conta verificada funciona e derruba as sessões anteriores dela', async () => {
+  it('rebaixar derruba as sessões', async () => {
     const { app, db } = await setup();
     const admin = await login(app, db, 'admin@example.com');
     const old = await login(app, db, 'leitor@example.com');
     const uid = db.get<{ id: string }>("SELECT id FROM users WHERE email = 'leitor@example.com'")!.id;
-    const p = await app.inject({ method: 'PATCH', url: `/api/v1/admin/users/${uid}`, headers: H, cookies: admin, payload: { role: 'editor' } });
-    expect(p.statusCode).toBe(200);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/users/${uid}`, headers: H, cookies: admin, payload: { role: 'editor' } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/admin/overview', cookies: old })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/admin/users/${uid}`, headers: H, cookies: admin, payload: { role: 'reader' } })).statusCode).toBe(200);
     expect((await app.inject({ url: '/api/v1/me', cookies: old })).statusCode).toBe(401);
-    const fresh = await login(app, db, 'leitor@example.com');
-    expect((await app.inject({ url: '/api/v1/admin/overview', cookies: fresh })).statusCode).toBe(200);
   });
 
   it('id inexistente é 404', async () => {

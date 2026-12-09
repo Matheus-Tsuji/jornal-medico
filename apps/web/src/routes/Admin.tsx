@@ -506,7 +506,7 @@ function InvitePerson({ onClose }: { onClose: () => void }) {
             <li key={r.id} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2">
               <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-[#EAE3D4] text-xs font-semibold">{initials(r.display_name || r.email)}</span>
               <span className="grid min-w-0 flex-1"><span className="truncate text-sm font-semibold">{r.display_name || r.email}</span><span className="truncate text-xs text-muted">{r.email}{!r.verified_at && ' · e-mail não comprovado'}</span></span>
-              <button type="button" className="btn btn-ghost !min-h-9 text-sm" disabled={m.isPending || !r.verified_at} title={r.verified_at ? undefined : 'A pessoa precisa comprovar o e-mail antes'} onClick={() => m.mutate(r.id)}>Adicionar</button>
+              <button type="button" className="btn btn-ghost !min-h-9 text-sm" disabled={m.isPending} onClick={() => m.mutate(r.id)}>Adicionar</button>
             </li>
           ))}
         </ul>
