@@ -54,6 +54,8 @@ const schema = z.object({
   PAYMENT_PROVIDER: z.enum(['sandbox']).default('sandbox'),
   PAYMENT_WEBHOOK_SECRET: optStr,
   PAYWALL_ENABLED: bool,
+  /** Enquanto não há cobrança, todo leitor com conta tem o Pro (Matheus, 2026-12-08). Desligue com PRO_FOR_ALL=false. */
+  PRO_FOR_ALL: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
   BILLING_GRACE_DAYS: z.coerce.number().int().min(0).default(3),
   RECOMMENDER_URL: optStr,
   /** Token compartilhado com o serviço Python (o mesmo valor em RECOMMENDER_TOKEN lá). */

@@ -8,8 +8,7 @@ import { takeSlot } from '../lib/rate-limits.ts';
 import { allFlags, flag } from '../modules/audit.ts';
 import { createGuest, loginWithPassword, registerWithPassword, requestCode, requestPasswordReset, resetPassword, revokeAllSessions, revokeSession, verifyCode } from '../modules/auth.ts';
 import { listMonitor } from '../modules/monitor.ts';
-import { entitled } from '../modules/billing.ts';
-import { readAccess, requirePro } from '../modules/plan.ts';
+import { isPro, readAccess, requirePro } from '../modules/plan.ts';
 import { visibleAnalysisIdsForArticles, articleDetail, cardMap, cards, editionDto, editionList, fillSections, oneVisiblePerArticle, previewEdition, publishedEdition, visibility } from '../modules/content.ts';
 import { recommend } from '../modules/ranking.ts';
 import { aiReady, explainFeedback, generateDeepDive, readDeepDive } from '../ai/deepdive.ts';
@@ -241,7 +240,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/articles/:slug', async (req) => {
     const { slug } = slugParam.parse(req.params);
     const u = req.user;
-    return articleDetail(db, slug, { userId: u?.id, entitled: !!u && !u.isGuest && entitled(db, cfg, u), staff: !!u && u.role !== 'reader', access: (aid) => readAccess(db, cfg, u, aid) });
+    return articleDetail(db, slug, { userId: u?.id, entitled: isPro(db, cfg, u), staff: !!u && u.role !== 'reader', access: (aid) => readAccess(db, cfg, u, aid) });
   });
 
   // ---------- Modo aprofundamento ----------

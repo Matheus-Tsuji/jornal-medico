@@ -74,6 +74,15 @@ describe('plano Grátis', () => {
     expect((await app.inject({ url: '/api/v1/articles/demo-001/highlights', cookies: ck })).json().items).toHaveLength(0);
     expect((await app.inject({ url: '/api/v1/me/plan', cookies: ck })).json()).toMatchObject({ plan: 'pro', readsLimit: null, savesLimit: null });
   });
+
+  it('PRO_FOR_ALL (padrão enquanto não há cobrança): leitor sem assinatura tem o Pro; visitante não', async () => {
+    const { app, db } = await setup({ PRO_FOR_ALL: 'true' });
+    const ck = await login(app, db, 'teste@example.com');
+    expect((await app.inject({ url: '/api/v1/congresses', cookies: ck })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/articles/demo-001', cookies: ck })).json().pro).toBe(true);
+    expect((await app.inject({ url: '/api/v1/me/plan', cookies: ck })).json()).toMatchObject({ plan: 'pro', readsLimit: null });
+    expect((await app.inject({ url: '/api/v1/congresses' })).statusCode).toBe(401);
+  });
 });
 
 describe('Modo Interativo no painel', () => {

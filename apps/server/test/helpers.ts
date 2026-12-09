@@ -14,7 +14,7 @@ export const H = { 'x-requested-with': 'jornal-medico' };
 export const fixtureXml = readFileSync(join(import.meta.dirname, 'fixtures/pubmed-synthetic.xml'), 'utf8');
 
 export function testConfig(over: Record<string, string> = {}): Config {
-  return loadConfig({ NODE_ENV: 'test', ADMIN_EMAILS: 'admin@example.com', ...over } as NodeJS.ProcessEnv);
+  return loadConfig({ NODE_ENV: 'test', ADMIN_EMAILS: 'admin@example.com', PRO_FOR_ALL: 'false', ...over } as NodeJS.ProcessEnv);
 }
 
 export async function setup(over: Record<string, string> = {}): Promise<{ db: Db; cfg: Config; app: FastifyInstance }> {

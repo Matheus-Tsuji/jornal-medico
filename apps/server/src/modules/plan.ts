@@ -10,7 +10,7 @@ export const FREE_SAVES = 20;
 
 type U = { id: string; role: string; isGuest?: boolean } | null | undefined;
 
-export const isPro = (db: Db, cfg: Config, u: U) => !!u && !u.isGuest && entitled(db, cfg, u);
+export const isPro = (db: Db, cfg: Config, u: U) => !!u && !u.isGuest && (cfg.PRO_FOR_ALL || entitled(db, cfg, u));
 
 export function requirePro(db: Db, cfg: Config, u: U, message: string) {
   if (!u || u.isGuest) throw new AppError(401, 'unauthenticated', 'Entre na sua conta.');
