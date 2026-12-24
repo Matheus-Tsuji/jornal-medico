@@ -382,6 +382,8 @@ export interface EditionDto {
   /** Prévia: quantos estudos o ciclo diário trouxe nas últimas 36 h (vêm primeiro na capa). */
   freshCount?: number;
   todayCount?: number;
+  /** Prévia: data da última análise quando não há nada novo há mais de 14 dias; null = em dia. */
+  staleSince?: string | null;
   coverageNote: string | null;
   headline: ArticleCard | null;
   secondary: ArticleCard[];

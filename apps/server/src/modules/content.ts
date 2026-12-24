@@ -385,18 +385,31 @@ export function fillSections(db: Db, e: EditionDto, userId: string | null, targe
 
 export function previewEdition(db: Db, userId: string | null, today: string): EditionDto | null {
   const v = visibility(db);
-  const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
-  const rows = db.all<{ aid: string; section: string | null; created_at: string }>(
+  const one = oneVisiblePerArticle(db);
+  const daysBefore = (t: number) => new Date(t - 14 * 86_400_000).toISOString();
+  const load = (since: string) => db.all<{ aid: string; section: string | null; created_at: string }>(
     `SELECT a.id AS aid, a.created_at,
             (SELECT CASE WHEN t.level = 'tema' THEN t.parent_id ELSE t.id END FROM article_topics at JOIN topics t ON t.id = at.topic_id
               WHERE at.article_id = a.article_id ORDER BY at.confidence DESC LIMIT 1) AS section
        FROM analyses a JOIN articles ar ON ar.id = a.article_id
       WHERE ${v.sql} AND ar.retraction_status <> 'retracted' AND a.created_at >= ?
-        AND ${oneVisiblePerArticle(db).sql}
+        AND ${one.sql}
       ORDER BY a.created_at DESC LIMIT 300`,
-    ...v.params, since, ...oneVisiblePerArticle(db).params,
+    ...v.params, since, ...one.params,
   );
-  if (!rows.length) return null;
+  let rows = load(daysBefore(Date.now()));
+  // Coleta parada há mais de 14 dias: a capa não some; mostra os 14 dias até a análise visível mais recente, com aviso.
+  let staleSince: string | null = null;
+  if (!rows.length) {
+    const last = db.get<{ m: string | null }>(
+      `SELECT MAX(a.created_at) AS m FROM analyses a JOIN articles ar ON ar.id = a.article_id
+        WHERE ${v.sql} AND ar.retraction_status <> 'retracted' AND ${one.sql}`,
+      ...v.params, ...one.params,
+    )?.m;
+    if (!last) return null;
+    staleSince = localDate('America/Sao_Paulo', new Date(last));
+    rows = load(daysBefore(Date.parse(last)));
+  }
   // Capa do dia: primeiro o que o ciclo diário trouxe nas últimas 36 h, depois o restante dos 14 dias.
   // Dentro de cada grupo, os mais bem avaliados (força da evidência, depois Qualis, depois prioridade editorial).
   const freshSince = new Date(Date.now() - FRESH_HOURS * 3_600_000).toISOString();
@@ -421,6 +434,7 @@ export function previewEdition(db: Db, userId: string | null, today: string): Ed
     id: `preview-${today}`, date: today, number: 0, version: 1, publishedAt: null, isDemo: false, isPreview: true,
     coverageNote: 'Prévia automática: análises de IA ainda sem revisão editorial.',
     freshCount: fresh.size,
+    staleSince,
     // Estudos analisados hoje (fuso de Brasília): o número objetivo do dia para a linha da edição.
     todayCount: rows.filter((r) => localDate('America/Sao_Paulo', new Date(r.created_at)) === localDate('America/Sao_Paulo')).length,
     headline: all[0] ?? null, secondary: all.slice(1, 4), sections, forYou: [],

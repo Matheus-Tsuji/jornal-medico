@@ -27,5 +27,6 @@ export function bucket(s: string): number {
 }
 
 export function allFlags(db: Db): Record<string, boolean> {
-  return Object.fromEntries(db.all<{ key: string; enabled: number }>('SELECT key, enabled FROM feature_flags').map((r) => [r.key, r.enabled === 1]));
+  // Apelido obrigatório: no Turso a coluna `key` (palavra reservada) volta sem esse nome e as flags viravam "undefined".
+  return Object.fromEntries(db.all<{ flag_key: string; enabled: number }>('SELECT key AS flag_key, enabled FROM feature_flags').map((r) => [r.flag_key, r.enabled === 1]));
 }

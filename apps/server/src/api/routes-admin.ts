@@ -258,7 +258,10 @@ export async function adminRoutes(app: FastifyInstance, { db, cfg }: Ctx) {
   // ---------- Somente admin ----------
   app.get('/admin/flags', async (req) => {
     admin(req);
-    return { items: db.all('SELECT key, enabled, rollout_percent, description, updated_at FROM feature_flags ORDER BY key'), implemented: IMPLEMENTED_FLAGS };
+    // Mesmo motivo de allFlags: `key` precisa de apelido para voltar com nome no Turso.
+    const items = db.all('SELECT key AS flag_key, enabled, rollout_percent, description, updated_at FROM feature_flags ORDER BY key')
+      .map(({ flag_key, ...r }) => ({ key: flag_key, ...r }));
+    return { items, implemented: IMPLEMENTED_FLAGS };
   });
   app.patch('/admin/flags/:key', async (req) => {
     const u = admin(req);

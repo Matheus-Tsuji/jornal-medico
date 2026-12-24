@@ -97,7 +97,13 @@ export function loadProfile(db: Db, userId: string | null): Profile {
 export function loadCandidates(db: Db, userId: string | null, days = 30): Candidate[] {
   const v = visibility(db);
   const one = oneVisiblePerArticle(db, v);
-  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  // A janela termina hoje ou, se a coleta parou, na publicação visível mais recente: a seleção não esvazia com o tempo.
+  const last = db.get<{ d: string | null }>(
+    `SELECT MAX(ar.pub_date) AS d FROM analyses a JOIN articles ar ON ar.id = a.article_id
+      WHERE ${v.sql} AND ar.retraction_status <> 'retracted'`, ...v.params,
+  )?.d;
+  const end = Math.min(Date.now(), Date.parse(last ?? '') || Date.now());
+  const since = new Date(end - days * 86_400_000).toISOString().slice(0, 10);
   const rows = userId
     ? db.all<{ aid: string; article_id: string; pub_date: string | null; priority: number; source: string; has_read: number }>(
         `SELECT a.id AS aid, a.article_id, ar.pub_date, a.editorial_priority AS priority, s.slug AS source,

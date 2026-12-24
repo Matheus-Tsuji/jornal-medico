@@ -121,5 +121,18 @@ describe('ciclo diário autônomo (retroalimentação)', () => {
     expect(topo.map(pmid).sort()).toEqual(['99999904', '99999905', '99999906']);
     expect(pmid(topo[2]!)).toBe('99999905');
     expect(topo[2]!.evidence.grade[0]).toBe('B');
+    expect(capa2.staleSince).toBeNull();
+
+    // ---- A coleta para por 20 dias: a capa continua com a seleção mais recente, com a data da última análise.
+    db.run('UPDATE analyses SET created_at = ? WHERE is_demo = 0', hoursAgo(20 * 24));
+    const parada = previewEdition(db, null, '2026-12-07')!;
+    expect(parada.headline).not.toBeNull();
+    expect(parada.freshCount).toBe(0);
+    expect(parada.todayCount).toBe(0);
+    expect(parada.staleSince).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    // Sem nenhuma análise visível, continua sem capa.
+    db.run("UPDATE analyses SET status = 'blocked' WHERE is_demo = 0");
+    expect(previewEdition(db, null, '2026-12-07')).toBeNull();
   });
 });

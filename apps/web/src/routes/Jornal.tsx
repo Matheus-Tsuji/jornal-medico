@@ -48,6 +48,11 @@ export default function Jornal() {
             A edição de hoje ainda não foi publicada; esta é a mais recente disponível.
           </p>
         )}
+        {e.isPreview && e.staleSince && (
+          <p className="m-0 border-b border-line py-2 text-sm text-muted">
+            Sem estudos novos desde {fmtDate(e.staleSince, { day: 'numeric', month: 'long' })}; esta é a seleção mais recente disponível.
+          </p>
+        )}
         {e.coverageNote && !e.isDemo && !e.isPreview && <p className="m-0 border-b border-line py-2 text-sm text-warning">{e.coverageNote}</p>}
 
 
