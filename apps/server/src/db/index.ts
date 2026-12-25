@@ -21,9 +21,11 @@ const clean = <T>(r: unknown): T => {
 
 export class Db {
   readonly raw: Database.Database;
+  private readonly remote: boolean;
   private readonly statements = new Map<string, Database.Statement<Params>>();
   constructor(path: string, authToken?: string) {
-    if (isRemote(path)) {
+    this.remote = isRemote(path);
+    if (this.remote) {
       // authToken é aceito pela conexão remota (libsql/index.js), mas falta nos tipos publicados.
       this.raw = new Database(path, { authToken } as Database.Options);
       this.raw.exec('PRAGMA foreign_keys = ON;');
@@ -37,6 +39,9 @@ export class Db {
   }
   // Reutiliza apenas o SQL compilado. Cada execução consulta os dados atuais.
   private prepare(sql: string) {
+    // Banco remoto: comando preparado antes do BEGIN fica preso ao fluxo antigo e, reutilizado dentro da transação,
+    // a encerra ("cannot commit/rollback - no transaction is active"). Em transação, sempre um comando novo.
+    if (this.remote && this.depth > 0) return this.raw.prepare<Params>(sql);
     const cached = this.statements.get(sql);
     if (cached) {
       this.statements.delete(sql);
@@ -75,7 +80,10 @@ export class Db {
       this.raw.exec('COMMIT');
       return out;
     } catch (e) {
-      this.raw.exec('ROLLBACK');
+      // O ROLLBACK pode falhar se o servidor já encerrou a transação; o erro que interessa é o original.
+      try {
+        this.raw.exec('ROLLBACK');
+      } catch { /* transação já encerrada */ }
       throw e;
     }
   }

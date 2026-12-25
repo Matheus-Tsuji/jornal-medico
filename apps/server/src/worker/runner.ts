@@ -50,7 +50,8 @@ export async function runJob(db: Db, cfg: Config, job: ValidJob, deps: Deps): Pr
       if (!rows.length) return { checked: 0, retracted: 0 };
       const recs = await deps.adapter.fetchDetails(rows.map((r) => r.pmid));
       const checkedAt = nowIso();
-      db.tx(() => rows.forEach((r) => db.run('UPDATE articles SET retraction_checked_at = ? WHERE id = ?', checkedAt, r.id)));
+      // Um comando só: até 500 UPDATEs numa transação passariam do limite de 5 s do Turso.
+      db.run(`UPDATE articles SET retraction_checked_at = ? WHERE id IN (${rows.map(() => '?').join(',')})`, checkedAt, ...rows.map((r) => r.id));
       let retracted = 0;
       for (const r of recs) {
         const row = rows.find((x) => x.pmid === r.pmid);

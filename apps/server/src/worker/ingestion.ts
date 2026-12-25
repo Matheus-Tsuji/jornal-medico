@@ -162,8 +162,9 @@ export async function discover(db: Db, cfg: Config, adapter: ScientificSourceAda
         );
       }
       db.run('UPDATE sources SET last_success_at = ?, last_error = NULL WHERE id = ?', nowIso(), source.id);
-      syncQualis(db); // revistas novas que já estão na tabela consultada ganham o Qualis
     });
+    // Fora da transação: são dezenas de consultas e o Turso encerra transações longas (5 s). É idempotente.
+    if (inserted) syncQualis(db); // revistas novas que já estão na tabela consultada ganham o Qualis
     return { runId, found, fetched: records.length, inserted, duplicates, queuedForAnalysis: queued, incomplete };
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
